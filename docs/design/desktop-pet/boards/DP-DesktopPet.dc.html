@@ -3249,12 +3249,10 @@ class Component extends DCLogic {
 
   fanCell(f, pose) { return this.cells[FANS[f].sheet][FANS[f].cells.indexOf(pose)]; }
 
-  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler, in the 直播 of: a change of its pose there plays its
-  // in-betweens (FANTRANS) either way round (tweenNow); in the next 直播 it comes in as it comes. The fox in disguise (p.as)
-  // is drawn as that one, idle.
-  drawFan(g, p, of) {
-    const rt = performance.now(), was = this.fanPv?.[p.key];
-    const pv = was && was.of === of ? was : (this.fanPv ??= {})[p.key] = { pose: p.pose, at: -1e9, tween: null, flip: p.flip, of };
+  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler: a change of its pose from how it last stood (pvs, its
+  // 直播's) plays its in-betweens (FANTRANS) either way round (tweenNow). The fox in disguise (p.as) is drawn as that one, idle.
+  drawFan(g, p, pvs) {
+    const rt = performance.now(), pv = pvs[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
     const [, f] = this.tweenNow(pv, p, (a, b) => either(this.fanTweens[p.key], a, b), rt);
     if (!p.a) return;
     const c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
@@ -4085,11 +4083,16 @@ class Component extends DCLogic {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / ANCHOR * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt)) * this.cfg.speed;
     this.rt = rt;
-    // the 直播 daily's ring light and fans (of: the 直播 they are in); cut short by an event or by another 直播, the fans fly
-    // back the way they came and the light shrinks away in LIVE_GO ms (they used to vanish), as the next one's come in
-    const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring, of: this.cur }, rt, LIVE_GO), gone = back && ease(back.u);
-    const leaving = back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
-    for (const ring of [back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) }, st.ring]) if (ring) this.drawPopped(g, this.props.ringlight, ring);
+    // the 直播 daily's ring light and fans, each 直播's own (of: which it is; pv: how each fan last stood in it); cut short by an
+    // event or by another 直播, the fans fly back the way they came and the light shrinks away in LIVE_GO ms (they used to
+    // vanish), each 直播's going on as it was
+    const live = st.fans && { fans: st.fans, ring: st.ring, of: this.cur, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
+    const lives = [...this.letGo('live', live, rt, LIVE_GO).map(({ u, ...b }) => {
+      const gone = ease(u);
+      return { ...b, fans: b.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) }),
+        ring: { ...b.ring, a: b.ring.a * (1 - gone), s: b.ring.s * (1 - 0.3 * gone) } };
+    }), live].filter(Boolean);
+    for (const { ring } of lives) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
     const bub = st.bubble?.text && this.bubbleBox(g, st, her, this.bubSide);
     this.bubSide = bub?.side;
@@ -4100,8 +4103,7 @@ class Component extends DCLogic {
     if (st.bill) this.drawBill(g, st.bill);   // behind her: a long card comes down behind her hair
     if (st.intel) this.drawIntel(g, st.intel);
     // cut off by a bigger show, the card rolls itself up where it hung, as at its own end (it used to vanish)
-    const intel = this.letGo('intel', st.intel, rt, INTEL.roll[1] - INTEL.roll[0]);
-    if (intel) this.drawIntel(g, { ...intel, reveal: intel.reveal * (1 - ease(intel.u)) });
+    for (const intel of this.letGo('intel', st.intel, rt, INTEL.roll[1] - INTEL.roll[0])) this.drawIntel(g, { ...intel, reveal: intel.reveal * (1 - ease(intel.u)) });
     if (sp && st.sBehind) this.drawSprite(g, st, sp, now);
     if (!st.hide) this.drawHer(g, herSt, now);
     // the hot-pot table in front of her, over her legs; what she holds over it (her drawings at it) over it again
@@ -4114,7 +4116,7 @@ class Component extends DCLogic {
       if (u >= 1) this.signBack = null; else flying({ x: f.x + (to.x - f.x) * u, y: f.y + (to.y - f.y) * u, a: f.a * (1 - u), k: 1 - 0.85 * u }, f.words);
     }
     if (sp && !st.sBehind && !st.sOver) this.drawSprite(g, st, sp, now);
-    for (const [fans, of] of [[leaving, back?.of], [st.fans, this.cur]]) for (const f of fans || []) if (f) this.drawFan(g, f, of);
+    for (const { fans, pv } of lives) for (const f of fans) if (f) this.drawFan(g, f, pv);
     if (st.gift) this.drawGift(g, st.gift);
     for (const f of st.fx) if (!BACK.has(f[0])) this.drawFx(g, f, st, her, now);
     if (this.cfg.game) { this.drawGame(g, st, now, her, bub); this.drawBuzzer(g, now); }
@@ -4125,15 +4127,14 @@ class Component extends DCLogic {
   }
 
   // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another (or by another of its own, for
-  // a v saying which show it is in, of), lets go of from where it was over ms (this[name + 'Back']): what it was with u, how
-  // far it has gone (0 to 1); null when there is none going.
+  // a v saying which show it is in, of), lets go of from where it was over ms (this[name + 'Back']): each one still going,
+  // what it was with u, how far it has gone (0 to 1).
   letGo(name, v, rt, ms) {
     const held = name + 'Held', back = name + 'Back';
-    if (this[held] && (!v || v.of !== this[held].of)) { this[back] = { ...this[held], at: rt }; this[held] = null; }
+    if (this[held] && (!v || v.of !== this[held].of)) { this[back] = [...this[back] || [], { ...this[held], at: rt }]; this[held] = null; }
     if (v) this[held] = v;
-    const u = this[back] && k01((rt - this[back].at) * this.cfg.speed, 0, ms);
-    if (u >= 1) this[back] = null;
-    return this[back] && { ...this[back], u };
+    this[back] = this[back]?.map(b => ({ ...b, u: k01((rt - b.at) * this.cfg.speed, 0, ms) })).filter(b => b.u < 1);
+    return this[back] || [];
   }
 
   cell(name, set = POSE) {

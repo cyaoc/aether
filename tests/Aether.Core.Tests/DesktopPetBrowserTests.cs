@@ -430,24 +430,27 @@ public sealed class DesktopPetBrowserTests
     [InlineData("captain")]
     // a 试演 of the 直播 in the middle of one: the next one's ring light and 捧场大哥 only come after 1.3 s and 2 s
     [InlineData("liveStream")]
-    public Task Another_show_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms(string cutter) =>
-        // When the ring light and the 捧场大哥 were drawn last, in ms after the show came: they fly and shrink away for 450 ms
-        // (LIVE_GO) from the frame after, the first of the show, then nothing of the 直播 is left.
+    // and that one cut by a 舰长 0.1 s on, the first one's still flying off
+    [InlineData("liveStream,captain")]
+    public Task Another_show_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms(string cutters) =>
+        // When the ring light and the 捧场大哥 were drawn last, in ms after the first of the shows (one every 0.1 s) came: they
+        // fly and shrink away for 450 ms (LIVE_GO) from the frame after, the first of the show, then nothing of the 直播 is left.
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
               const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), last = { ring: null, fans: null };
-              let cut = null, fanPictures = null;
+              const cutters = '{{cutters}}'.split(',');
+              let cut = null, fanPictures = null, next = 0;
               g.drawImage = (im, ...rest) => {
                 if (cut != null && im === pet.props.ringlight) last.ring = performance.now() - cut;
                 if (cut != null && fanPictures.has(im)) last.fans = performance.now() - cut;
                 drawImage(im, ...rest);
               };
               await playDaily('liveStream', false, 9600, t => {
-                if (cut == null && t >= 9000) {
-                  fanPictures = new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
+                if (next < cutters.length && t >= 9000 + 100 * next) {
+                  fanPictures ??= new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
                     ...Object.values(pet.fanTweens).flatMap(tweens => Object.values(tweens).flat().map(c => c.im))]);
-                  pet.start('{{cutter}}', { nickname: '星河' }); cut = performance.now();
+                  pet.start(cutters[next++], { nickname: '星河' }); cut ??= performance.now();
                 }
               });
               return JSON.stringify([last.ring, last.fans].map(ms => ms > 400 && ms < 450 + 1000 / 60));
@@ -460,27 +463,32 @@ public sealed class DesktopPetBrowserTests
     [InlineData(12000, 0)]
     // and first drawn when all nine are in, the last one's still flying off
     [InlineData(12000, 9100)]
-    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them(int lastMs, int from) =>
+    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_and_turns_them_as_they_turn(int lastMs, int from) =>
         // The last 直播 left each 捧场大哥 cheering; in the next, drawn from `from`, none of its own shows an in-between till it
-        // first changes its pose there (all nine have come in by 9 s, in an order of that 直播's own).
+        // first changes its pose there (early), and each change of theirs that has in-betweens (either way round, facing the same
+        // way, not hidden) shows them (turns of them, missed): all nine have come in by 9 s, in an order of that 直播's own.
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
               const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), draw = pet.draw.bind(pet), drawFan = pet.drawFan.bind(pet);
-              let tweens = new Set(), cameAs = {}, st = null, coming = false, drawn = false;
+              let tweens = new Set(), cameAs = {}, was = {}, st = null, inBetween = false, early = false, turns = 0, missed = 0;
               pet.draw = (g, s, now) => { st = s; draw(g, s, now); };
               pet.drawFan = (g, p, ...rest) => {
-                const own = !!st.fans?.includes(p);
-                if (own && (cameAs[p.key] ??= p.pose) !== p.pose) cameAs[p.key] = false;
-                coming = own && cameAs[p.key] === p.pose; drawFan(g, p, ...rest); coming = false;
+                const own = !!st.fans?.includes(p), last = own && was[p.key], tw = pet.fanTweens[p.key];
+                if (own) { was[p.key] = p; if ((cameAs[p.key] ??= p.pose) !== p.pose) cameAs[p.key] = false; }
+                const turning = last && last.pose !== p.pose && !!last.flip === !!p.flip && p.a > 0 && !!(tw[`${last.pose}>${p.pose}`] || tw[`${p.pose}>${last.pose}`]);
+                inBetween = false; drawFan(g, p, ...rest);
+                early ||= own && cameAs[p.key] === p.pose && inBetween;
+                if (turning) { turns++; missed += !inBetween; }
               };
-              g.drawImage = (im, ...rest) => { drawn ||= coming && tweens.has(im); drawImage(im, ...rest); };
+              g.drawImage = (im, ...rest) => { inBetween ||= tweens.has(im); drawImage(im, ...rest); };
               await playDaily('liveStream', false, {{lastMs}}, () => {});
-              tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im))); cameAs = {};
+              tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im)));
+              cameAs = {}; was = {}; early = false; turns = missed = 0;
               await playDaily('liveStream', false, 9000 + {{from}}, () => {}, {{from}});
-              return JSON.stringify(drawn);
+              return JSON.stringify({ early, turns: turns > 0, missed });
             })()
-            """, "false");
+            """, """{"early":false,"turns":true,"missed":0}""");
 
     [Theory]
     [InlineData("pkOpponent", "intelHeld", "intelBack")]

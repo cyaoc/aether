@@ -81,7 +81,7 @@ async function gamePoseChanges(character) {
 
 // The in-betweens her 桌宠页 plays as fan goes from one pose to another, as drawFan finds them (drawn faded out: nothing to
 // draw on), or null.
-const fanRoute = (pet, fan, from, to) => { for (const pose of [from, to]) pet.drawFan(null, { key: fan, pose, a: 0 }); return pet.fanPv[fan].tween; };
+const fanRoute = (pet, fan, from, to) => { const pvs = {}; for (const pose of [from, to]) pet.drawFan(null, { key: fan, pose, a: 0 }, pvs); return pvs[fan].tween; };
 
 // Each change of a 捧场大哥's pose in a 直播 (each of 40 seeds, done and gone wrong: the fox looks like each of the others in
 // some) as fan:from>to, the 直播 it first comes in, and whether it is ever seen (both drawings shown, facing the same way:
