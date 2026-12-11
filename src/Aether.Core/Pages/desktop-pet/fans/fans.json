@@ -1,0 +1,65 @@
+{
+  "candy": {
+    "sheets": { "fanCandy": "fan-candy-poses.webp" },
+    "poses": { "idle": ["fanCandy", 0], "cheer": ["fanCandy", 1], "laugh": ["fanCandy", 2], "surprised": ["fanCandy", 3], "puff": ["fanCandy", 4] },
+    "transitions": { "idle>cheer": "fnCandyCheer", "cheer>laugh": "fnCandyLaugh", "idle>puff": "fnCandyPuff", "idle>surprised": "fnCandySurprise" },
+    "cuts": [],
+    "frames": { "fnCandyCheer": "frames/fnCandyCheer.webp", "fnCandyLaugh": "frames/fnCandyLaugh.webp", "fnCandyPuff": "frames/fnCandyPuff.webp", "fnCandySurprise": "frames/fnCandySurprise.webp" }
+  },
+  "catfish": {
+    "sheets": { "fanCatfish": "fan-catfish-poses.webp" },
+    "poses": { "idle": ["fanCatfish", 0], "cheer": ["fanCatfish", 1], "laugh": ["fanCatfish", 2], "surprised": ["fanCatfish", 3], "run": ["fanCatfish", 4], "gift": ["fanCatfish", 5] },
+    "transitions": { "idle>cheer": "fnCatfishCheer", "idle>gift": "fnCatfishGift", "cheer>laugh": "fnCatfishLaugh", "idle>surprised": "fnCatfishSurprise" },
+    "cuts": ["run>idle"],
+    "frames": { "fnCatfishCheer": "frames/fnCatfishCheer.webp", "fnCatfishGift": "frames/fnCatfishGift.webp", "fnCatfishLaugh": "frames/fnCatfishLaugh.webp", "fnCatfishSurprise": "frames/fnCatfishSurprise.webp" }
+  },
+  "bear": {
+    "sheets": { "fanBear": "fan-bear-poses.webp" },
+    "poses": { "idle": ["fanBear", 0], "cheer": ["fanBear", 1], "laugh": ["fanBear", 2], "surprised": ["fanBear", 3], "forgot": ["fanBear", 4], "remember": ["fanBear", 5] },
+    "transitions": { "remember>idle": "fnBearBack", "idle>cheer": "fnBearCheer", "idle>forgot": "fnBearForgot", "cheer>laugh": "fnBearLaugh", "forgot>remember": "fnBearRemember", "idle>surprised": "fnBearSurprise" },
+    "cuts": [],
+    "frames": { "fnBearBack": "frames/fnBearBack.webp", "fnBearCheer": "frames/fnBearCheer.webp", "fnBearForgot": "frames/fnBearForgot.webp", "fnBearLaugh": "frames/fnBearLaugh.webp", "fnBearRemember": "frames/fnBearRemember.webp", "fnBearSurprise": "frames/fnBearSurprise.webp" }
+  },
+  "star": {
+    "sheets": { "fanStar": "fan-star-poses.webp" },
+    "poses": { "idle": ["fanStar", 0], "cheer": ["fanStar", 1], "laugh": ["fanStar", 2], "surprised": ["fanStar", 3], "toss": ["fanStar", 4] },
+    "transitions": { "idle>cheer": "fnStarCheer", "cheer>laugh": "fnStarLaugh", "idle>surprised": "fnStarSurprise", "idle>toss": "fnStarToss" },
+    "cuts": [],
+    "frames": { "fnStarCheer": "frames/fnStarCheer.webp", "fnStarLaugh": "frames/fnStarLaugh.webp", "fnStarSurprise": "frames/fnStarSurprise.webp", "fnStarToss": "frames/fnStarToss.webp" }
+  },
+  "fox": {
+    "sheets": { "fanFox": "fan-fox-poses.webp" },
+    "poses": { "idle": ["fanFox", 0], "cheer": ["fanFox", 1], "laugh": ["fanFox", 2], "reveal": ["fanFox", 4] },
+    "transitions": { "reveal>cheer": "fnFoxCheer", "cheer>laugh": "fnFoxLaugh" },
+    "cuts": ["disguise>reveal"],
+    "frames": { "fnFoxCheer": "frames/fnFoxCheer.webp", "fnFoxLaugh": "frames/fnFoxLaugh.webp" }
+  },
+  "drone": {
+    "sheets": { "fanDrone": "fan-drone-poses.webp" },
+    "poses": { "idle": ["fanDrone", 0], "cheer": ["fanDrone", 1], "laugh": ["fanDrone", 2], "surprised": ["fanDrone", 3], "fly": ["fanDrone", 4] },
+    "transitions": { "idle>cheer": "fnDroneCheer", "cheer>laugh": "fnDroneLaugh", "idle>surprised": "fnDroneSurprise" },
+    "cuts": ["fly>idle"],
+    "frames": { "fnDroneCheer": "frames/fnDroneCheer.webp", "fnDroneLaugh": "frames/fnDroneLaugh.webp", "fnDroneSurprise": "frames/fnDroneSurprise.webp" }
+  },
+  "nova": {
+    "sheets": { "fanNova": "fan-nova-poses.webp" },
+    "poses": { "idle": ["fanNova", 0], "cheer": ["fanNova", 1], "laugh": ["fanNova", 2], "surprised": ["fanNova", 3], "float": ["fanNova", 4], "bat": ["fanNova", 5] },
+    "transitions": { "idle>bat": "fnNovaBat", "idle>cheer": "fnNovaCheer", "cheer>laugh": "fnNovaLaugh", "idle>surprised": "fnNovaSurprise" },
+    "cuts": ["float>idle"],
+    "frames": { "fnNovaBat": "frames/fnNovaBat.webp", "fnNovaCheer": "frames/fnNovaCheer.webp", "fnNovaLaugh": "frames/fnNovaLaugh.webp", "fnNovaSurprise": "frames/fnNovaSurprise.webp" }
+  },
+  "submarine": {
+    "sheets": { "fanSubmarine": "fan-submarine-poses.webp" },
+    "poses": { "idle": ["fanSubmarine", 0], "cheer": ["fanSubmarine", 1], "laugh": ["fanSubmarine", 2], "surprised": ["fanSubmarine", 3], "swim": ["fanSubmarine", 4], "look": ["fanSubmarine", 5] },
+    "transitions": { "idle>cheer": "fnSubCheer", "cheer>laugh": "fnSubLaugh", "idle>look": "fnSubLook", "look>cheer": "fnSubLookCheer", "idle>surprised": "fnSubSurprise" },
+    "cuts": ["swim>idle"],
+    "frames": { "fnSubCheer": "frames/fnSubCheer.webp", "fnSubLaugh": "frames/fnSubLaugh.webp", "fnSubLook": "frames/fnSubLook.webp", "fnSubLookCheer": "frames/fnSubLookCheer.webp", "fnSubSurprise": "frames/fnSubSurprise.webp" }
+  },
+  "monkey": {
+    "sheets": { "fanMonkey": "fan-monkey-poses.webp" },
+    "poses": { "idle": ["fanMonkey", 0], "cheer": ["fanMonkey", 1], "laugh": ["fanMonkey", 2], "surprised": ["fanMonkey", 3], "hop": ["fanMonkey", 4], "ball": ["fanMonkey", 5] },
+    "transitions": { "idle>ball": "fnMonkeyBall", "idle>cheer": "fnMonkeyCheer", "cheer>laugh": "fnMonkeyLaugh", "idle>surprised": "fnMonkeySurprise" },
+    "cuts": ["hop>idle"],
+    "frames": { "fnMonkeyBall": "frames/fnMonkeyBall.webp", "fnMonkeyCheer": "frames/fnMonkeyCheer.webp", "fnMonkeyLaugh": "frames/fnMonkeyLaugh.webp", "fnMonkeySurprise": "frames/fnMonkeySurprise.webp" }
+  }
+}

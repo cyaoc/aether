@@ -1,7 +1,7 @@
 // The 桌宠 on the 桌宠页's canvas, drawn as the design package's board draws her (DP-DesktopPet.dc.html), from the current
 // character's Q 版 pictures and the numbers in her manifest (characters/README.md, desktopPet).
 import { canvasOf, loadImage } from '../video/animations/toolkit.mjs';
-import { BALL, BAR, BURST, CHEST, DONE, DROP, Engine, FOOT, GACHA, GAME, GLOW, H, HANG, HOOK, HOP, INTEL, LUCK, NOTICE, PAGE, PK_H, PK_SIGN, SPRITE_H, TWEEN, bump, clamp, ease, k01, seeded, xfade } from './engine.mjs';
+import { BALL, BAR, BURST, CHEST, DONE, DROP, Engine, FAN_H, FANS, FOOT, GACHA, GAME, GLOW, H, HANG, HOOK, HOP, INTEL, LIVE_GO, LUCK, NOTICE, PAGE, PK_H, PK_SIGN, SPRITE_H, TWEEN, bump, clamp, ease, k01, seeded, xfade } from './engine.mjs';
 import { BACK, drawFx, drawStar, giftBox } from './effects.mjs';
 import { PK_INTEL } from './pk-intel.mjs';
 import { SIGN } from './sign.mjs';
@@ -20,16 +20,19 @@ const CARRY = new Set(['crown', 'glow', 'lift', 'lift2', 'lid', 'sCarry', 'sGive
 const UNPROP = 250;
 // The sheets a show or 日常小动作 needs beyond those she always has: they load when it starts (the lottery's too as she waits
 // through one, the chest game's when the 捣蛋鬼 is to come), not with the page, which would decode all her pictures at once
-// (design package README 11); a cos only its costume's, cosplay/<costume>.
+// (design package README 11); a cos only its costume's, cosplay/<costume>; a 直播 the 捧场大哥's too (fans: FANS_DIR, not hers).
 const SEGMENTS = { hum: ['daily1'], gym: ['gym10'], hike: ['hike11'], bike: ['cycle12'], ski: ['ski9'], castle: ['castleSheet'],
   gacha: ['gacha19', 'gacha20', 'gacha22', 'sp4'], hotpot: ['daily23', 'hotpot24', 'hotpot25'], mobileGame: ['daily23', 'hotpot25', 'sofa26'], captain: ['voyage'], admiral: ['voyage'], governor: ['voyage'], lottery: ['lottery'], game: ['game13', 'game14', 'game15', 'game16', 'game17', 'sp3'],
   pkCondition: ['pkSign'], pkDouble: ['pkSign'], pkDoubleEnding: ['pkSign'], pkLastSeconds: ['pkSign'],
   pkOpponent: ['lottery'], pkResult: ['lottery'], pkSwing: ['lottery'], pkChallenge: ['lottery'],
   'cosplay/ninja': ['ninja27', 'ninja28', 'sp6'], 'cosplay/fire': ['fire29', 'fire30', 'sp6'], 'cosplay/ice': ['ice31', 'ice32', 'sp6'], 'cosplay/miao': ['miao33', 'miao34', 'sp6'],
-  'cosplay/esports': ['esports35', 'esports36', 'sp6'], 'cosplay/warlord': ['warlord37', 'warlord38', 'sp6'], 'cosplay/fighter': ['fighter39', 'fighter40', 'sp6'] };
+  'cosplay/esports': ['esports35', 'esports36', 'sp6'], 'cosplay/warlord': ['warlord37', 'warlord38', 'sp6'], 'cosplay/fighter': ['fighter39', 'fighter40', 'sp6'],
+  liveStream: ['live41', 'fans'] };
 const LATER = Object.values(SEGMENTS).flat();
 // The 捣蛋鬼's drawings and the chest's, the same for every character (prankster/prankster.json).
 const PRANKSTER = '/desktop-pet/prankster/';
+// The 直播's 捧场大哥, the room's and not any character's: each one's drawings as the 捣蛋鬼's are (fans/fans.json).
+const FANS_DIR = '/desktop-pet/fans/';
 // The tug's two sides, hers 1 and the 捣蛋鬼's -1: B站's own icons of their gifts, 人气票 and 小花花 (giftConfig?platform=pc,
 // 2026-11-16), from B站's CDN; her side red, its blue, each with a light one for its numbers and its 发「1」 / 发「2」.
 export const SIDE_ICON = { 1: 'https://s1.hdslb.com/bfs/live/7d78646ee4ecc900cebbe46cb963f421079548f0.png', '-1': 'https://s1.hdslb.com/bfs/live/5126973892625f3a43a8290be6b625b5e54261a5.png' };
@@ -176,6 +179,19 @@ const sheetCells = (im, signs = []) => {
 // A strip's four frames drawn from cell c: each keeps its anchor and ruler, so only the moving part moves.
 const framesFrom = (im, c) => [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
 
+// The in-betweens of tweens from pose a to pose b: drawn for the two, or the other way round played backwards.
+const either = (tweens, a, b) => tweens[`${a}>${b}`] || tweens[`${b}>${a}`]?.slice().reverse();
+
+// A figure's in-betweens as its pose changes (the 捣蛋鬼's, a 捧场大哥's), 90 ms each, as hers do: pv keeps the pose it was in;
+// a change to p's plays what route finds, but turning round (p.flip changes) changes at once, the in-betweens being drawn
+// facing one way. The number of the frame now, and the frame while they play.
+const tweenNow = (pv, p, route, rt) => {
+  if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && route(pv.pose, p.pose) || null, pose: p.pose, at: rt });
+  pv.flip = p.flip;
+  const i = Math.floor((rt - pv.at) / 90);
+  return [i, pv.tween?.[i]];
+};
+
 const pixels = c => {
   const cv = document.createElement('canvas'); cv.width = c.w; cv.height = c.h;
   const g = cv.getContext('2d'); g.drawImage(c.im, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
@@ -317,12 +333,9 @@ export class Pet extends Engine {
   async measureGame() {
     for (const url of Object.values(SIDE_ICON)) this.remote(url);   // (not waited for: with none to be had a side's gift is a small box)
     const prankster = this.prankster = await (await fetch(PRANKSTER + 'prankster.json')).json(), picture = name => loadImage(PRANKSTER + name);
-    await Promise.all([...SEGMENTS.game.map(k => this.loadSheet(k)),
-      ...Object.entries(prankster.sheets).map(async ([k, file]) => { this.cells[k] = sheetCells(await picture(file)); }),
+    [this.pkTweens] = await Promise.all([this.figure(prankster, PRANKSTER), ...SEGMENTS.game.map(k => this.loadSheet(k)),
       ...Object.entries(prankster.props).map(async ([k, file]) => { this.props[k] = await picture(file); })]);
-    await Promise.all([
-      ...Object.entries(prankster.strips).map(async ([pose, s]) => { this.pkstrips[pose] = framesFrom(await picture(prankster.frames[s.f]), this.pkCell(pose)); }),
-      ...Object.entries(prankster.transitions).map(async ([pair, f]) => { this.pkTweens[pair] = framesFrom(await picture(prankster.frames[f]), this.pkCell(pair.split('>')[0])).slice(1, 3); })]);
+    await Promise.all(Object.entries(prankster.strips).map(async ([pose, s]) => { this.pkstrips[pose] = framesFrom(await picture(prankster.frames[s.f]), this.pkCell(pose)); }));
     // the chest's size on the page (its closed drawing), and its drawings' px to the page
     const { chest, chestOpen, paperball } = this.props;
     this.chestBox = { w: chest.width * H / prankster.anchor, h: chest.height * H / prankster.anchor, open: chestOpen.height * H / prankster.anchor, k: H / prankster.anchor };
@@ -336,10 +349,29 @@ export class Pet extends Engine {
     this.gameLoaded = true;
   }
 
+  // A figure's sheets, in cells, and its in-betweens (frames 2 and 3 of a strip drawn in the first pose's cell), from its
+  // bundle b at dir: sheets, poses, transitions and frames, as prankster.json has them.
+  async figure(b, dir) {
+    const picture = name => loadImage(dir + name);
+    await Promise.all(Object.entries(b.sheets).map(async ([k, file]) => { this.cells[k] = sheetCells(await picture(file)); }));
+    return Object.fromEntries(await Promise.all(Object.entries(b.transitions).map(async ([pair, f]) =>
+      [pair, framesFrom(await picture(b.frames[f]), this.still(pair.split('>')[0], b.poses)).slice(1, 3)])));
+  }
+
+  // The 捧场大哥 (fans.json: each one's bundle, as figure reads it), their in-betweens by fan.
+  async measureFans() {
+    const fans = await (await fetch(FANS_DIR + 'fans.json')).json();
+    const tweens = await Promise.all(Object.entries(fans).map(async ([f, b]) => [f, await this.figure(b, FANS_DIR)]));
+    Object.assign(this, { fanArt: fans, fanTweens: Object.fromEntries(tweens) });
+  }
+
+  // A part of SEGMENTS: one of her sheets, or the 捧场大哥 (fans).
+  loadPart(k) { return k === 'fans' ? this.load(k, () => this.measureFans()) : this.loadSheet(k); }
+
   // (after it has started: a cos loads the costume it picked)
   start(name, opts) {
     super.start(name, opts);
-    if (this.cur?.name === name) for (const k of this.segments(name, this.cur.opts)) this.loadSheet(k);
+    if (this.cur?.name === name) for (const k of this.segments(name, this.cur.opts)) this.loadPart(k);
   }
 
   update(now) {
@@ -350,8 +382,9 @@ export class Pet extends Engine {
   receive(state) {
     super.receive(state);
     // switched off, her pose and what she held are forgotten with the rest: back on, she starts afresh as at boot, and no card
-    // rolls up, no sign flies home, no in-between from the pose she was in draws its sign again and no prop stays for her
-    if (!state.enabled) this.hv = this.signWords = this.intelHeld = this.intelBack = this.signHeld = this.signBack = this.drawn = this.unprop = null;
+    // rolls up, no sign flies home, no 捧场大哥 fly off, no in-between from the pose she was in draws its sign again and no prop
+    // stays for her
+    if (!state.enabled) this.hv = this.signWords = this.intelHeld = this.intelBack = this.signHeld = this.signBack = this.liveHeld = this.liveBack = this.drawn = this.unprop = null;
     if (this.lot) for (const k of SEGMENTS.lottery) this.loadSheet(k);
   }
 
@@ -395,6 +428,11 @@ export class Pet extends Engine {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / this.art.anchor * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt));
     this.rt = rt;
+    // the 直播's ring light and 捧场大哥; cut short by an event, they fly back the way they came and it shrinks away
+    const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring }, rt, LIVE_GO), gone = back && ease(back.u);
+    const fans = st.fans || back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
+    const ring = st.ring || back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) };
+    if (ring) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
     const bub = st.bubble?.text && this.bubbleBox(g, st, her, this.bubSide);
     this.bubSide = bub?.side;
@@ -404,13 +442,10 @@ export class Pet extends Engine {
     if (sp) { this.trail = this.trail.filter(q => rt - q.rt < 420); if (st.sprite === 'glow') this.trail.push({ x: sp.x, y: sp.y, rt }); }
     for (const f of st.fx) if (BACK.has(f[0])) drawFx(g, f, st, her, now, this);
     if (st.bill?.reveal > 0) this.drawBill(g, st.bill, bill);   // behind her: a long card comes down behind her hair
-    if (st.intel) { this.drawIntel(g, st.intel); this.intelHeld = st.intel; }
+    if (st.intel) this.drawIntel(g, st.intel);
     // cut off by a bigger show, the card rolls itself up where it hung, as at its own end (it used to vanish)
-    else if (this.intelHeld) { this.intelBack = { ...this.intelHeld, at: rt }; this.intelHeld = null; }
-    if (this.intelBack) {
-      const f = this.intelBack, u = k01(rt - f.at, 0, INTEL.roll[1] - INTEL.roll[0]);
-      if (u >= 1) this.intelBack = null; else this.drawIntel(g, { ...f, reveal: f.reveal * (1 - ease(u)) });
-    }
+    const intel = this.letGo('intel', st.intel, rt, INTEL.roll[1] - INTEL.roll[0]);
+    if (intel) this.drawIntel(g, { ...intel, reveal: intel.reveal * (1 - ease(intel.u)) });
     if (sp && st.sBehind) this.drawSprite(g, st, sp, now);
     this.drawHer(g, herSt, now);
     // the hot-pot table in front of her, over her legs; what she holds over it (her drawings at it) over it again
@@ -424,12 +459,24 @@ export class Pet extends Engine {
       if (u >= 1) this.signBack = null; else flying({ x: f.x + (to.x - f.x) * u, y: f.y + (to.y - f.y) * u, a: f.a * (1 - u), k: 1 - 0.85 * u }, f.words);
     }
     if (sp && !st.sBehind && !st.sOver) this.drawSprite(g, st, sp, now);
+    if (fans) for (const f of fans) if (f) this.drawFan(g, f);
     if (st.gift) this.drawGift(g, st.gift);
     for (const f of st.fx) if (!BACK.has(f[0])) drawFx(g, f, st, her, now, this);
     this.drawGame(g, st, now, her, bub); this.drawBuzzer(g, now);
     if (sp && st.sOver) this.drawSprite(g, st, sp, now);   // its fists on what the game draws (the chest's lid)
     if (bub) this.drawBubble(g, st.bubble, bub);
     g.restore();
+  }
+
+  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another, lets go of from where it was
+  // over ms (this[name + 'Back']): what it was with u, how far it has gone (0 to 1); null when there is none going.
+  letGo(name, v, rt, ms) {
+    const held = name + 'Held', back = name + 'Back';
+    if (v) this[held] = v;
+    else if (this[held]) { this[back] = { ...this[held], at: rt }; this[held] = null; }
+    const u = this[back] && k01(rt - this[back].at, 0, ms);
+    if (u >= 1) this[back] = null;
+    return this[back] && { ...this[back], u };
   }
 
   cell(name, set = this.art.poses) {
@@ -548,18 +595,19 @@ export class Pet extends Engine {
 
   // The sheets the show name loads as it first plays (SEGMENTS), a cos its costume's; and whether they are all there.
   segments(name, { costume } = {}) { return SEGMENTS[costume ? `${name}/${costume}` : name] ?? []; }
-  loaded(name, opts) { return this.segments(name, opts).every(k => this.cells[k]); }
+  loaded(name, opts) { return this.segments(name, opts).every(k => k === 'fans' ? this.fanArt : this.cells[k]); }
 
   // Her sign's sheet loads as her first sign show starts (SEGMENTS): until it is there she stands as she was and no sign flies.
   signShow(name, t, st, opts, say) { if (this.loaded(name)) super.signShow(name, t, st, opts, say); }
 
-  // Her 扭蛋's sheets (her sprite's carrying the battery and the plush too), her 火锅's, her 手游's and a cos costume's (her
-  // sprite's carrying what she drops) load as each first plays (SEGMENTS): until they are there she stands as she was and no
-  // cabinet, table or sofa comes, nor the sprite to dress her.
+  // Her 扭蛋's sheets (her sprite's carrying the battery and the plush too), her 火锅's, her 手游's, a cos costume's (her
+  // sprite's carrying what she drops) and her 直播's with the 捧场大哥 load as each first plays (SEGMENTS): until they are there
+  // she stands as she was and no cabinet, table, sofa or ring light comes, nor the sprite to dress her.
   gacha(t, st, o, line) { return this.loaded('gacha') ? super.gacha(t, st, o, line) : st; }
   hotpot(t, st, o, line) { return this.loaded('hotpot') ? super.hotpot(t, st, o, line) : st; }
   mobile(t, st, o, line) { return this.loaded('mobileGame') ? super.mobile(t, st, o, line) : st; }
   cosplay(t, st, o, line) { return this.loaded('cosplay', o) ? super.cosplay(t, st, o, line) : st; }
+  live(t, st, o, line) { return this.loaded('liveStream') ? super.live(t, st, o, line) : st; }
 
   // The sprite flies to where it is wanted instead of jumping there; its speed decides which way it faces.
   follow(target, dt, st) {
@@ -804,7 +852,7 @@ export class Pet extends Engine {
   // pulling its rope (tug), the in-betweens to it, its drawing and those on, as she goes by her standing (route): a gift
   // landing just after another, or the fight won while it laughs, chains what is drawn. None: a switch.
   pkRoute(a, b) {
-    const tw = (x, y) => this.pkTweens[`${x}>${y}`] || this.pkTweens[`${y}>${x}`]?.slice().reverse();
+    const tw = (x, y) => either(this.pkTweens, x, y);
     if (tw(a, b)) return tw(a, b);
     return a !== 'tug' && b !== 'tug' && tw(a, 'tug') && tw('tug', b) ? [...tw(a, 'tug'), this.pkCell('tug'), ...tw('tug', b)] : null;
   }
@@ -815,14 +863,28 @@ export class Pet extends Engine {
   // way.
   drawPk(g, p) {
     const rt = performance.now(), pv = this.pv ??= { pose: p.pose, at: -1e9, tween: null, rot: p.rot, flip: p.flip };
-    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && this.pkRoute(pv.pose, p.pose) || null, pose: p.pose, at: rt, from: pv.rot });
-    pv.flip = p.flip;
-    const i = Math.floor((rt - pv.at) / 90), tw = pv.tween?.[i];
+    if (p.pose !== pv.pose) pv.from = pv.rot;
+    const [i, tw] = tweenNow(pv, p, (a, b) => this.pkRoute(a, b), rt);
     const c = tw || this.pkFrame(p.pose), rot = tw ? pv.from + (p.rot - pv.from) * (i + 1) / (pv.tween.length + 1) : p.rot;
     const s = PK_H / c.ruler * p.scale, t = p.trim || 0;   // trim: that much of the rope it holds, at the drawing's left, is left off
     pv.rot = rot;
     g.save(); g.globalAlpha = p.a; g.translate(p.x, p.y); g.rotate(rot); g.scale(p.flip ? -s : s, s);
     g.drawImage(c.im, c.x + t, c.y, c.w - t, c.h, c.x + t - c.cx, c.y - c.cy, c.w - t, c.h); g.restore();
+  }
+
+  // A 捧场大哥's drawing of pose (fans.json).
+  fanCell(f, pose) { return this.still(pose, this.fanArt[f].poses); }
+
+  // A 捧场大哥 at p, its drawing's centre, FAN_H tall by its idle ruler: a change of its pose plays its in-betweens either way
+  // round (tweenNow). The fox in disguise (p.as) is drawn as that one, idle.
+  drawFan(g, p) {
+    const rt = performance.now(), pv = (this.fanPv ??= {})[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
+    const [, f] = tweenNow(pv, p, (a, b) => either(this.fanTweens[p.key], a, b), rt);
+    if (!p.a) return;
+    const c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
+    g.save(); g.globalAlpha = p.a; g.translate(p.x, p.y); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
+    g.drawImage(c.im, c.x, c.y, c.w, c.h, (c.x - c.cx) * k, (c.y - c.cy) * k, c.w * k, c.h * k);
+    g.restore();
   }
 
   // A ring of the chest, hung from the link at p and swung to point along ux, uy (straight down when nothing holds it).

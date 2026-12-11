@@ -66,7 +66,8 @@
       "warlord38": "desktop-pet/pose-38-cos-warlord2.webp",
       "fighter39": "desktop-pet/pose-39-cos-fighter.webp",
       "fighter40": "desktop-pet/pose-40-cos-fighter2.webp",
-      "sp6": "desktop-pet/sprite-pose-6.webp"
+      "sp6": "desktop-pet/sprite-pose-6.webp",
+      "live41": "desktop-pet/pose-41-live.webp"
     },
     "views": "desktop-pet/sprite-views.webp",
     "props": {
@@ -85,7 +86,8 @@
       "sofa": "desktop-pet/sofa.webp",
       "fan": "desktop-pet/fan.webp",
       "cap": "desktop-pet/cap.webp",
-      "gun": "desktop-pet/gun.webp"
+      "gun": "desktop-pet/gun.webp",
+      "ringlight": "desktop-pet/ringlight.webp"
     },
     "points": {
       "flagship": { "deck": [250, 530], "mast": [450, 60] },
@@ -270,7 +272,10 @@
       "ftKick": ["fighter40", 1],
       "ftWipe": ["fighter40", 2],
       "ftSplit": ["fighter40", 3],
-      "ftRub": ["fighter40", 4]
+      "ftRub": ["fighter40", 4],
+      "lvHeartL": ["live41", 1],
+      "lvHeartR": ["live41", 2],
+      "lvFrozen": ["live41", 4]
     },
     "sameSpot": {
       "gymRub": "gymHurt",
@@ -569,9 +574,14 @@
       "miOpen>miFinger": "miFingerIn",
       "miOpen>miBug": "miBugIn",
       "miBug>miCower": "miCowerGo",
-      "miCower>miRelief": "miReliefIn"
+      "miCower>miRelief": "miReliefIn",
+      "idle>lvHeartL": "lvHeartIn",
+      "lvHeartR>idle": "lvHeartOut",
+      "lvHeartL>lvHeartR": "lvHeartSwap",
+      "lvFrozen>surprised": "lvStartle",
+      "surprised>shy": "lvBlush"
     },
-    "cuts": ["govPoint>govJump", "govJump>govPoint", "idle>capSalute", "idle>spyglass", "pIdle>idle", "idle>spin", "tug>tugZap", "signCheer>signJump", "signJump>signCheer"],
+    "cuts": ["govPoint>govJump", "govJump>govPoint", "idle>capSalute", "idle>spyglass", "pIdle>idle", "idle>spin", "tug>tugZap", "signCheer>signJump", "signJump>signCheer", "idle>lvFrozen", "cheer>lvFrozen"],
     "noWayThrough": ["gShake>gTwist", "gTwist>gHug", "gTwist>gEmpty",
       "hSit>hPickClear", "hSit>hPickRed", "hPickClear>hBlow", "hPickRed>hBlow", "hBlow>hYum", "hYum>hFeed", "hFeed>hSit", "hYum>hSpicy",
       "hSpicy>hDrink", "hDrink>hPray", "mPlay>mWin", "mPlay>mStunned", "mStunned>mSmack", "mSmack>mOuch"],
@@ -791,6 +801,11 @@
       "kneeRise": "desktop-pet/frames/kneeRise.webp",
       "lookBackIn": "desktop-pet/frames/lookBackIn.webp",
       "lookBackOut": "desktop-pet/frames/lookBackOut.webp",
+      "lvBlush": "desktop-pet/frames/lvBlush.webp",
+      "lvHeartIn": "desktop-pet/frames/lvHeartIn.webp",
+      "lvHeartOut": "desktop-pet/frames/lvHeartOut.webp",
+      "lvHeartSwap": "desktop-pet/frames/lvHeartSwap.webp",
+      "lvStartle": "desktop-pet/frames/lvStartle.webp",
       "mDrop": "desktop-pet/frames/mDrop.webp",
       "mLieBack": "desktop-pet/frames/mLieBack.webp",
       "mOuch": "desktop-pet/frames/mOuch.webp",

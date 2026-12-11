@@ -1002,16 +1002,16 @@ DAILY.手游 = [MOBILE.t.won.end, MOBILE.t.lost.end - MOBILE.t.won.end];
 // phone loading); the fans are not frozen, they laugh and take screenshots (flashes); the sprite, behind the camera,
 // bumps the phone and the stream goes on: she hides her face, the fans cheer again, she bows. enter: how long a fan takes
 // to fly, run or hop in to its seat (the fox drops in, foxIn).
-const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, right: 5200, mid: 8400, enter: 700, foxIn: 600,
+const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, enter: 700, foxIn: 600, cheer: 10700,
   // the fox, from when it lands: the one it looks like turns round (mark), it goes poof and is the fox (poof); she is
   // startled from mark[0] and cheers from `cheer`
   fox: { mark: [300, 1500], poof: 900, cheer: 1500 },
   // startled by the twins she gets over it as she cheers with them (LIVE.fox), and only then bows (用户：“桌宠吃惊时间太短了、然后马上
   // 过度到下播、不太自然”)
-  calm: { cheer: 10700, bow: 11800, leave: 13100, spin: 13100, gone: [13500, 13800], end: 14400 },
+  calm: { bow: 11800, leave: 13100, gone: [13500, 13800], end: 14400 },
   // gone wrong: frozen (freeze), the fans laugh (laugh), the sprite bumps the phone (bonk), it goes on and she starts (thaw),
   // holding her startled face till she hides it (blush: 用户：“主播吃惊的样子不够明显”, it was one in-between frame)
-  fall: { cheer: 10700, freeze: 11500, laugh: 11700, bonk: 12700, thaw: 12900, blush: 13600, recheer: 14600, bow: 14800, leave: 16000, spin: 16000, gone: [16400, 16700], end: 17300 } };
+  fall: { freeze: 11500, laugh: 11700, bonk: 12700, thaw: 12900, blush: 13600, recheer: 14600, bow: 14800, leave: 16000, gone: [16400, 16700], end: 17300 } };
 DAILY.直播 = [LIVE.calm.end, LIVE.fall.end - LIVE.calm.end];
 // The fans (textures/fan-<name>-poses.webp, 3 x 2, its first cell the idle ruler, FAN_H tall on the page): sheet, its
 // cells by name (idle, cheer, laugh, surprised, and the two of its own), its place on the arc (at, 0 to 8 from her left),
@@ -1040,6 +1040,9 @@ for (const f of Object.values(FANS)) {
   const A = SEAT_ARC, th = (A.from + (A.to - A.from) * f.at / 8) * Math.PI / 180;
   f.seat = [Math.round(A.cx + A.rx * Math.cos(th)), Math.round(A.cy - A.ry * Math.sin(th))];
 }
+// she turns to her right as the first on her right comes (right); the fox comes after all the others (mid)
+LIVE.right = LIVE.first + Object.values(FANS).filter(f => f.half < 0).length * LIVE.every;
+LIVE.mid = LIVE.first + (Object.keys(FANS).length - 1) * LIVE.every;
 // A fan's in-betweens, as her TRANS ('<fan>:<pose>><pose>': strip; the other way round backwards), drawn by
 // tools/pk-inbetween.py --fan. Turning round (coming in sideways, then facing the viewer) changes at once.
 const FANTRANS = {
@@ -1199,6 +1202,8 @@ const SANS = '"Noto Sans SC", "PingFang SC", sans-serif';
 // Her speech bubble, all of it, at 28 px text instead of 18, legible on a phone at 1080p (README 7).
 const BUBBLE_SCALE = 28 / 18, BUBBLE_FONT = `500 ${18 * BUBBLE_SCALE}px ${SANS}`;
 const at = (t, list) => { let v = list[0][1]; for (const [s, x] of list) if (t >= s) v = x; return v; };
+// The in-betweens of tweens from pose a to pose b: drawn for the two, or the other way round played backwards.
+const either = (tweens, a, b) => tweens[`${a}>${b}`] || tweens[`${b}>${a}`]?.slice().reverse();
 
 class Component extends DCLogic {
   componentDidMount() {
@@ -1265,21 +1270,17 @@ class Component extends DCLogic {
         sign: signAt(SIGN_AT[f]?.[i], i * fw, 0), prop: c.prop }));
     };
     this.strips = {}; this.tweens = {}; this.sstrips = {}; this.pkstrips = {}; this.pkTweens = {}; this.pkCut = PKCUT;
-    // the prankster's loops, each frame lined up on its cell's centre like her strips
-    for (const [pose, s] of Object.entries(PKSTRIP)) {
-      const im = img['f:' + s.f], c = this.pkCell(pose);
-      if (im) this.pkstrips[pose] = [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
-    }
+    // a strip's four frames drawn from cell c, each lined up on its centre and ruler like her strips
+    const framesFrom = (im, c) => [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+    // the prankster's loops
+    for (const [pose, s] of Object.entries(PKSTRIP)) { const im = img['f:' + s.f]; if (im) this.pkstrips[pose] = framesFrom(im, this.pkCell(pose)); }
     // its in-betweens: frames 2 and 3 of a strip drawn in the first pose's cell (tools/pk-inbetween.py)
-    for (const [pair, f] of Object.entries(PKTRANS)) {
-      const im = img['f:' + f], c = this.pkCell(pair.split('>')[0]);
-      if (im) this.pkTweens[pair] = [1, 2].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
-    }
-    // the 直播 fans' in-betweens (FANTRANS), lined up on the first pose's cell like the prankster's
-    this.fanTweens = {};
+    for (const [pair, f] of Object.entries(PKTRANS)) { const im = img['f:' + f]; if (im) this.pkTweens[pair] = framesFrom(im, this.pkCell(pair.split('>')[0])).slice(1, 3); }
+    // the 直播 fans' in-betweens (FANTRANS) by fan, as the prankster's
+    this.fanTweens = Object.fromEntries(Object.keys(FANS).map(fan => [fan, {}]));
     for (const [pair, f] of Object.entries(FANTRANS)) {
-      const [fan, poses] = pair.split(':'), im = img['f:' + f], c = this.fanCell(fan, poses.split('>')[0]);
-      if (im) this.fanTweens[pair] = [1, 2].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+      const [fan, poses] = pair.split(':'), im = img['f:' + f];
+      if (im) this.fanTweens[fan][poses] = framesFrom(im, this.fanCell(fan, poses.split('>')[0])).slice(1, 3);
     }
     for (const [pose, s] of Object.entries(STRIP)) if (img['f:' + s.f] && (!s.f2 || img['f:' + s.f2])) this.strips[pose] = [...framesOf(s.f, pose), ...(s.f2 ? framesOf(s.f2, pose) : [])];
     for (const [pair, f] of Object.entries(TRANS)) if (img['f:' + f]) {
@@ -1288,7 +1289,7 @@ class Component extends DCLogic {
     }
     for (const [key, [f]] of Object.entries(SSTRIP)) {
       const im = img['f:' + f], c = key[0] === 'v' ? this.cells.views[+key[1]] : key in SPRITE ? this.cells[SPRITE[key][0]][SPRITE[key][1]] : this.cells[key][0];
-      if (im) this.sstrips[key] = [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+      if (im) this.sstrips[key] = framesFrom(im, c);
     }
     this.castle = { closed: img.castleClosed, open: img.castleOpen, box: box(img.castleClosed, 0, 0, img.castleClosed.width, img.castleClosed.height) };
     this.props = { flagship: img.flagship, admship: img.admship, emblem: img.emblem, giftbox: img.giftbox, giftboxOpen: img.giftboxOpen, balloons: img.balloons, chest: img.chest, chestOpen: img.chestOpen, chestRing: img.chestRing,
@@ -2366,21 +2367,29 @@ class Component extends DCLogic {
   // else by way of pulling its rope (tug), the in-betweens to it, its drawing and those on, as she goes by her standing
   // (route): a gift landing just after another, or the fight won while it laughs, chains what is drawn. None: a switch.
   pkRoute(a, b) {
-    const tw = (x, y) => this.pkTweens[`${x}>${y}`] || this.pkTweens[`${y}>${x}`]?.slice().reverse();
+    const tw = (x, y) => either(this.pkTweens, x, y);
     if (tw(a, b)) return tw(a, b);
     return a !== 'tug' && b !== 'tug' && tw(a, 'tug') && tw('tug', b) ? [...tw(a, 'tug'), this.pkCell('tug'), ...tw('tug', b)] : null;
+  }
+
+  // A figure's in-betweens as its pose changes (the prankster's, a 直播 fan's), 90 ms each, as hers do: pv keeps the pose it
+  // was in; a change to p's plays what route finds, but turning round (p.flip changes) changes at once, the in-betweens being
+  // drawn facing one way. The number of the frame now, and the frame while they play.
+  tweenNow(pv, p, route, rt) {
+    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && route(pv.pose, p.pose) || null, pose: p.pose, at: rt });
+    pv.flip = p.flip;
+    const i = Math.floor((rt - pv.at) * this.cfg.speed / 90);
+    return [i, pv.tween?.[i]];
   }
 
   // The prankster at p, its drawing's centre: every sheet's first cell is its idle drawing, the ruler that brings its
   // sheets to one size.
   drawPk(g, p) {
-    // A change of its pose plays its in-betweens (pkRoute), 90 ms each, as hers do, and the lean it pulls at (rot) goes
-    // over to the new one with them.
-    // Turning round (its flip changes) it changes at once: the in-betweens are drawn facing one way.
+    // A change of its pose plays its in-betweens (pkRoute, tweenNow), and the lean it pulls at (rot) goes over to the new one
+    // with them.
     const rt = performance.now(), pv = this.pv ??= { pose: p.pose, at: -1e9, tween: null, rot: p.rot, flip: p.flip };
-    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && this.pkRoute(pv.pose, p.pose) || null, pose: p.pose, at: rt, from: pv.rot });
-    pv.flip = p.flip;
-    const i = Math.floor((rt - pv.at) * this.cfg.speed / 90), tw = pv.tween?.[i];
+    if (p.pose !== pv.pose) pv.from = pv.rot;
+    const [i, tw] = this.tweenNow(pv, p, (a, b) => this.pkRoute(a, b), rt);
     const c = tw || this.pkFrame(p.pose), rot = tw ? pv.from + (p.rot - pv.from) * (i + 1) / (pv.tween.length + 1) : p.rot;
     const s = PK_H / c.ruler * p.scale, t = p.trim || 0;   // trim: that much of the rope it holds, at the drawing's left, is left off
     pv.rot = rot;
@@ -2899,7 +2908,7 @@ class Component extends DCLogic {
     const T = GACHA.t, W = T.won, L = T.lost, k = H / ANCHOR, im = this.props.gacha, left = GACHA.x - im.width * k / 2, top = FOOT.y - im.height * k;
     const at2 = (px, py) => ({ x: left + px * k, y: top + py * k });   // a point of the cabinet's picture on the page
     // each line for its own stretch only (until): the show is 14 s, and its first line hung over the whole of it
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const press = this.gachaX('gPress'), turn = this.gachaX('gTurn'), take = this.gachaX('gTake');
     // hopping from x0 to x1 between a and b in n hops
     const hops = (a, b, x0, x1, n) => { const w = k01(t, a, b); st.x = x0 + (x1 - x0) * w; st.y -= HOP * 0.45 * Math.abs(Math.sin(Math.PI * n * w)); };
@@ -2998,35 +3007,48 @@ class Component extends DCLogic {
     return { a: k01(t, up, up + 200) * (1 - k01(t, gone[0], gone[1])), s: 0.85 + 0.15 * ease(k01(t, up, up + 300)) + 0.06 * bump(t, up + 150, up + 450) - 0.3 * ease(k01(t, gone[0], gone[1])) };
   }
 
+  // A prop the sprite brings (popped) at p, its bottom middle (x, y) and size (w, h), with a flash at its middle as it comes
+  // (up) and as it goes (gone).
+  brought(st, t, p, [up, gone]) {
+    st.fx.push(['flash', up, 0.8, { x: p.x, y: p.y - p.h / 2 }], ['flash', gone[0], 0.8, { x: p.x, y: p.y - p.h / 2 }]);
+    return { ...p, ...this.popped(t, up, gone) };
+  }
+
+  // The sprite sitting at the page point p in its drawing sprite.
+  sat(st, sprite, p) { st.sprite = sprite; st.sp = ['at', p.x, p.y]; }
+
+  // say(from, until, key) of a daily at t: from `from` until `until` she says a line of its kind key, or the show's own line.
+  sayer(st, t, o, line) {
+    return (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+  }
+
   // The 火锅 daily (HOTPOT): yum (o.mishap false) or spicy. Her spot is FOOT.x, back px up while the table is there.
   hotpot(t, st, o, line) {
     st._t = t;
     const T = HOTPOT.t, E = o.mishap ? T.spicy : T.yum, k = H / ANCHOR, y0 = FOOT.y - HOTPOT.back;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const im = this.props.table, base = this.fromSpot(PROP_SPOT.table.sheet, PROP_SPOT.table.at, FOOT.x, y0), w = im.width * k, h = im.height * k;
-    const tb = st.table = { x: base.x + w / 2, y: base.y, w, h, ...this.popped(t, T.up, E.gone) };
     const pot = this.fromSpot(PROP_SPOT.table.sheet, HOTPOT.pot, FOOT.x, y0), end = { x: base.x - 0.16 * SPRITE_H, y: base.y - 0.62 * h };   // the pot; the table's left end
     if (t >= T.up + 200 && t < E.gone[0]) st.fx.push(['potSteam', T.up + 200, { x: pot.x, y: pot.y }]);
-    st.fx.push(['flash', T.up, 0.8, { x: tb.x, y: tb.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: tb.x, y: tb.y - h / 2 }]);
+    const tb = st.table = this.brought(st, t, { x: base.x + w / 2, y: base.y, w, h }, [T.up, E.gone]);
     const spin = a => this.spinAt(st, t, a, { x: tb.x, y: tb.y - h * 0.6 });
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
 
     // ---- hungry; she watches the table come; she kneels and says grace; the bowl and chopsticks come
     if (t < T.kneel) { st.pose = t < T.spin ? 'hHungry' : 'idle'; if (t < T.spin) st.sprite = 'nod'; else spin(T.spin); say(200, T.kneel + 600); return this.atTable(st, y0); }
     say(200, T.kneel + 600);
-    if (t < T.ready) { st.pose = 'hPray'; sat(t < T.bowl - 300 ? 'sHappy' : 'glow', end); if (t >= T.bowl - 100) st.fx.push(['sparkles', T.bowl - 100]); return this.atTable(st, y0); }
-    if (t < T.pick) { st.pose = 'hSit'; sat('sHappy', end); return this.atTable(st, y0); }
-    if (t < T.blow) { st.pose = o.mishap ? 'hPickRed' : 'hPickClear'; sat('sLook', end); return this.atTable(st, y0); }
-    if (t < T.eat) { st.pose = 'hBlow'; sat('sDrool', end); return this.atTable(st, y0); }
+    if (t < T.ready) { st.pose = 'hPray'; this.sat(st, t < T.bowl - 300 ? 'sHappy' : 'glow', end); if (t >= T.bowl - 100) st.fx.push(['sparkles', T.bowl - 100]); return this.atTable(st, y0); }
+    if (t < T.pick) { st.pose = 'hSit'; this.sat(st, 'sHappy', end); return this.atTable(st, y0); }
+    if (t < T.blow) { st.pose = o.mishap ? 'hPickRed' : 'hPickClear'; this.sat(st, 'sLook', end); return this.atTable(st, y0); }
+    if (t < T.eat) { st.pose = 'hBlow'; this.sat(st, 'sDrool', end); return this.atTable(st, y0); }
 
     if (!o.mishap) {
       // it is good: she eats; she feeds the sprite a meatball (it flies to her chopsticks, mouth open, and chews); grace
       const Y = T.yum, tip = { x: FOOT.x - 0.34 * H, y: y0 - 0.66 * H };   // the meatball on her chopsticks (hFeed)
       st.pose = at(t, [[T.eat, 'hYum'], [Y.feed, 'hFeed'], [Y.chew + 400, 'hSit'], [Y.grace, 'hPray'], [Y.stand, 'idle']]);
-      if (t < Y.feed) { sat('sDrool', end); st.fx.push(['hearts', T.eat + 200, 3]); }
-      else if (t < Y.chew) sat(t < Y.open - 150 ? 'sHappy' : 'sOpen', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H });
-      else if (t < Y.grace) { sat('sChew', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H - 6 * Math.abs(Math.sin(Math.PI * (t - Y.chew) / 300)) }); st.fx.push(['hearts', Y.chew, 2]); }
-      else if (t < Y.spin) { sat(t < Y.grace + 300 ? 'glow' : 'sHappy', end); if (t >= Y.grace) st.fx.push(['sparkles', Y.grace]); }
+      if (t < Y.feed) { this.sat(st, 'sDrool', end); st.fx.push(['hearts', T.eat + 200, 3]); }
+      else if (t < Y.chew) this.sat(st, t < Y.open - 150 ? 'sHappy' : 'sOpen', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H });
+      else if (t < Y.grace) { this.sat(st, 'sChew', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H - 6 * Math.abs(Math.sin(Math.PI * (t - Y.chew) / 300)) }); st.fx.push(['hearts', Y.chew, 2]); }
+      else if (t < Y.spin) { this.sat(st, t < Y.grace + 300 ? 'glow' : 'sHappy', end); if (t >= Y.grace) st.fx.push(['sparkles', Y.grace]); }
       else if (t < Y.gone[1]) spin(Y.spin);
       else st.sprite = 'sHappy';
       say(T.eat + 200, Y.feed, '好吃');
@@ -3038,14 +3060,14 @@ class Component extends DCLogic {
     const hand = { x: bottle.x - G.sprite[0] * SPRITE_H / sp5.ruler, y: bottle.y - G.sprite[1] * SPRITE_H / sp5.ruler };   // the sprite there
     st.pose = at(t, [[T.eat, 'hYum'], [S.burn, 'hSpicy'], [S.drink, 'hDrink'], [S.grace, 'hPray'], [S.stand, 'idle']]);
     if (t >= S.burn && t < S.drink) st.fx.push(['flame', S.burn], ['steam', S.burn + 150, S.drink - S.burn], ['tears', S.burn + 100, S.drink - S.burn], ['sweat', S.burn + 200, 1200]);
-    if (t < S.burn) sat('sDrool', end);
-    else if (t < S.fly) sat('surprised', end);
+    if (t < S.burn) this.sat(st, 'sDrool', end);
+    else if (t < S.fly) this.sat(st, 'surprised', end);
     else if (t < S.back) { st.sprite = 'sHappy'; st.sp = ['at', -90, y0 - 0.5 * H]; }
     // it lets go 60 ms before the bottle shows in her hand (its drawing fades over 150 ms: the two bottles are never seen
     // apart), stays a moment, and flies up to pat her head
-    else if (t < S.drink + 350) sat(t < S.give ? 'sBottle' : t < S.drink - 60 ? 'sGiveBottle' : 'sHappy', hand);
+    else if (t < S.drink + 350) this.sat(st, t < S.give ? 'sBottle' : t < S.drink - 60 ? 'sGiveBottle' : 'sHappy', hand);
     else if (t < S.grace) { st.sprite = 'pat'; st.sp = 'head'; }
-    else if (t < S.spin) { sat(t < S.grace + 300 ? 'glow' : 'sHappy', end); if (t >= S.grace) st.fx.push(['sparkles', S.grace]); }
+    else if (t < S.spin) { this.sat(st, t < S.grace + 300 ? 'glow' : 'sHappy', end); if (t >= S.grace) st.fx.push(['sparkles', S.grace]); }
     else if (t < S.gone[1]) spin(S.spin);
     else st.sprite = 'sHappy';
     say(S.burn + 100, S.drink, '辣到了'); say(S.drink + 1100, S.grace + 600, '得救了');
@@ -3064,25 +3086,23 @@ class Component extends DCLogic {
   mobile(t, st, o, line) {
     st._t = t;
     const T = MOBILE.t, E = o.mishap ? T.lost : T.won, k = H / ANCHOR;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const im = this.props.sofa, base = this.fromSpot(PROP_SPOT.sofa.sheet, PROP_SPOT.sofa.at, FOOT.x, FOOT.y), w = im.width * k, h = im.height * k;
-    const so = st.sofa = { x: base.x + w / 2, y: base.y, w, h, ...this.popped(t, T.up, E.gone) };
-    st.fx.push(['flash', T.up, 0.8, { x: so.x, y: so.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: so.x, y: so.y - h / 2 }]);
+    const so = st.sofa = this.brought(st, t, { x: base.x + w / 2, y: base.y, w, h }, [T.up, E.gone]);
     const spin = a => this.spinAt(st, t, a, { x: so.x, y: so.y - h * 0.55 });
     // on the backrest's top over her legs, watching the phone from her feet's side (by her head it sat on her face and phone)
     const perch = { x: base.x + 0.32 * w, y: base.y - 1.0 * h + 3 * Math.sin(t / 400) };
     const seat = { x: base.x + 0.15 * w, y: base.y - 0.42 * h + 2 * Math.sin(t / 500) };   // on the seat at her left while she sits
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
     say(200, T.lie);
     if (t < T.sit) { st.pose = 'mPhone'; if (t < T.spin) st.sprite = 'nod'; else spin(T.spin); return st; }
-    if (t < T.lie) { st.pose = 'mSit'; sat('sHappy', seat); return st; }
+    if (t < T.lie) { st.pose = 'mSit'; this.sat(st, 'sHappy', seat); return st; }
     const play = o.mishap ? E.stun : E.win;
-    if (t < play) { st.pose = 'mPlay'; sat('nod', perch); st.fx.push(['sweat', T.lie + 1200, 1600]); return st; }
+    if (t < play) { st.pose = 'mPlay'; this.sat(st, 'nod', perch); st.fx.push(['sweat', T.lie + 1200, 1600]); return st; }
     if (!o.mishap) {
       st.pose = at(t, [[E.win, 'mWin'], [E.sit, 'mSit'], [E.stand, 'mPhone']]);
       // waving its flag over the left armrest: over her legs it sat on the phone she holds up and on her kicking feet
-      if (t < E.sit) { sat('flag', { x: base.x + 0.04 * w, y: base.y - 1.05 * h + 3 * Math.sin(t / 300) }); st.fx.push(['confetti', E.win + 100], ['sparkles', E.win]); }
-      else if (t < E.spin) sat('sHappy', seat);
+      if (t < E.sit) { this.sat(st, 'flag', { x: base.x + 0.04 * w, y: base.y - 1.05 * h + 3 * Math.sin(t / 300) }); st.fx.push(['confetti', E.win + 100], ['sparkles', E.win]); }
+      else if (t < E.spin) this.sat(st, 'sHappy', seat);
       else if (t < E.gone[1]) spin(E.spin);
       else st.sprite = 'sHappy';
       say(E.win + 100, E.sit + 400, '赢了');
@@ -3093,10 +3113,10 @@ class Component extends DCLogic {
     if (t >= E.smack) st.fx.push(['impact', E.smack + 40, [0.5, 0.42]], ['dizzy', E.smack + 300, 1100, [0.7, 0.05]]);
     if (t >= E.ouch && t < E.sit) st.fx.push(['tears', E.ouch + 100, E.sit - E.ouch]);
     if (t >= E.smack) st.shake = [[E.smack + 40, 2, 200]];
-    if (t < E.smack) sat('surprised', perch);
-    else if (t < E.ouch) sat('hide', perch);
+    if (t < E.smack) this.sat(st, 'surprised', perch);
+    else if (t < E.ouch) this.sat(st, 'hide', perch);
     else if (t < E.sit) { st.sprite = 'pat'; st.sp = ['rel', 0.8, -0.2]; }   // over her head, at the armrest end
-    else if (t < E.spin) sat('sHappy', seat);
+    else if (t < E.spin) this.sat(st, 'sHappy', seat);
     else if (t < E.gone[1]) spin(E.spin);
     else st.sprite = 'sHappy';
     say(E.stun + 100, E.smack, '输了'); say(E.smack + 300, E.sit, '砸到脸');
@@ -3107,16 +3127,14 @@ class Component extends DCLogic {
   live(t, st, o, line) {
     st._t = t;
     const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / ANCHOR;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
-    const im = this.props.ringlight, w = im.width * k, h = im.height * k;
-    const ring = st.ring = { x: L.ring, y: FOOT.y, w, h, ...this.popped(t, L.up, E.gone) };
-    st.fx.push(['flash', L.up, 0.8, { x: ring.x, y: ring.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: ring.x, y: ring.y - h / 2 }]);
+    const say = this.sayer(st, t, o, line);
+    const im = this.props.ringlight, w = im.width * k, h = im.height * k, ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w, h }, [L.up, E.gone]);
     // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
     // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
     const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
     const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), 'fox'];
     const mark = order[Math.floor(r() * (order.length - 2))];
-    const foxU = t - L.first - (order.length - 1) * L.every - L.foxIn;   // since the fox landed
+    const foxU = t - L.mid - L.foxIn;   // since the fox landed
     const turned = foxU >= L.fox.mark[0] && foxU < L.fox.mark[1];
     st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E, turned && f === mark, mark, o.mishap));
     // two of one fan: it starts (a hop and a !, its surprised drawing alone was too small to see) and so does she, till the
@@ -3137,16 +3155,15 @@ class Component extends DCLogic {
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
     const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, phone = { x: ring.x, y: ring.y - 0.8 * h };
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
     const spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
     if (t < L.spin) st.sprite = 'nod';
     else if (t < L.up + 400) spin(L.spin);
     else if (t < E.leave) {
-      if (!o.mishap || t < E.freeze + 300 || t >= E.thaw) sat(t >= L.first - 200 && t < E.cheer ? 'flag' : 'sHappy', top);
-      else if (t < E.bonk - 450) sat('surprised', top);
-      else sat('hide', { x: phone.x + 0.55 * SPRITE_H - 10 * bump(t, E.bonk - 120, E.bonk + 120), y: phone.y });
+      if (!o.mishap || t < E.freeze + 300 || t >= E.thaw) this.sat(st, t >= L.first - 200 && t < L.cheer ? 'flag' : 'sHappy', top);
+      else if (t < E.bonk - 450) this.sat(st, 'surprised', top);
+      else this.sat(st, 'hide', { x: phone.x + 0.55 * SPRITE_H - 10 * bump(t, E.bonk - 120, E.bonk + 120), y: phone.y });
     }
-    else if (t < E.gone[1]) spin(E.spin);
+    else if (t < E.gone[1]) spin(E.leave);
     else st.sprite = 'sHappy';
     if (o.mishap) {
       // her bubble stops mid-word as the picture does; blocks over her and the buffering wheel on her; the fans' flashes
@@ -3222,23 +3239,20 @@ class Component extends DCLogic {
         break;
     }
     // all of them cheering, then laughing at her frozen picture till it goes on
-    if (t >= E.cheer) fan.pose = mishap && t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
+    if (t >= L.cheer) fan.pose = mishap && t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
     else if (marked) fan.pose = 'surprised';
     return fan;
   }
 
   fanCell(f, pose) { return this.cells[FANS[f].sheet][FANS[f].cells.indexOf(pose)]; }
 
-  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler: a change of its pose plays its in-betweens
-  // (FANTRANS, either way round) 90 ms each, as hers do; turning round (flip) it changes at once. The fox in disguise
-  // (p.as) is drawn as that one, idle.
+  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler: a change of its pose plays its in-betweens (FANTRANS)
+  // either way round (tweenNow). The fox in disguise (p.as) is drawn as that one, idle.
   drawFan(g, p) {
     const rt = performance.now(), pv = (this.fanPv ??= {})[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
-    const tw = (x, y) => this.fanTweens[`${p.key}:${x}>${y}`] || this.fanTweens[`${p.key}:${y}>${x}`]?.slice().reverse();
-    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && tw(pv.pose, p.pose) || null, pose: p.pose, at: rt });
-    pv.flip = p.flip;
+    const [, f] = this.tweenNow(pv, p, (a, b) => either(this.fanTweens[p.key], a, b), rt);
     if (!p.a) return;
-    const f = pv.tween?.[Math.floor((rt - pv.at) * this.cfg.speed / 90)], c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
+    const c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
     g.save(); g.globalAlpha = p.a; g.translate(p.x, p.y); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
     g.drawImage(c.im, c.x, c.y, c.w, c.h, (c.x - c.cx) * k, (c.y - c.cy) * k, c.w * k, c.h * k);
     g.restore();
@@ -3439,7 +3453,7 @@ class Component extends DCLogic {
   cos(t, st, o, line) {
     st._t = t;
     const c = COS[costumeOf(o)], end = DAILY.cos[0] + (o.mishap ? DAILY.cos[1] : 0), back = end - 900;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     st.fx.push(['flash', 700, 0.8], ['flash', back + 700, 0.8]);
     if (t < 700) { this.dress(st, t, 0, 700); return st; }
     if (t >= back + 700) { st.sprite = 'sHappy'; return st; }
@@ -4070,12 +4084,9 @@ class Component extends DCLogic {
     this.rt = rt;
     // the 直播 daily's ring light and fans; cut short by an event, the fans fly back the way they came and the light
     // shrinks away in LIVE_GO ms (they used to vanish)
-    if (st.fans) this.liveHeld = { fans: st.fans, ring: st.ring };
-    else if (this.liveHeld) { this.liveBack = { ...this.liveHeld, at: rt }; this.liveHeld = null; }
-    const gone = this.liveBack && ease(k01((rt - this.liveBack.at) * this.cfg.speed, 0, LIVE_GO));
-    if (gone >= 1) this.liveBack = null;
-    const fans = st.fans || this.liveBack?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
-    const ring = st.ring || this.liveBack && { ...this.liveBack.ring, a: this.liveBack.ring.a * (1 - gone), s: this.liveBack.ring.s * (1 - 0.3 * gone) };
+    const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring }, rt, LIVE_GO), gone = back && ease(back.u);
+    const fans = st.fans || back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
+    const ring = st.ring || back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) };
     if (ring) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
     const bub = st.bubble?.text && this.bubbleBox(g, st, her, this.bubSide);
@@ -4085,13 +4096,10 @@ class Component extends DCLogic {
     if (sp) { this.trail = (this.trail || []).filter(q => rt - q.rt < 420); if (st.sprite === 'glow') this.trail.push({ x: sp.x, y: sp.y, rt }); }
     for (const f of st.fx) if (BACK.has(f[0])) this.drawFx(g, f, st, her, now);
     if (st.bill) this.drawBill(g, st.bill);   // behind her: a long card comes down behind her hair
-    if (st.intel) { this.drawIntel(g, st.intel); this.intelHeld = st.intel; }
+    if (st.intel) this.drawIntel(g, st.intel);
     // cut off by a bigger show, the card rolls itself up where it hung, as at its own end (it used to vanish)
-    else if (this.intelHeld) { this.intelBack = { ...this.intelHeld, at: rt }; this.intelHeld = null; }
-    if (this.intelBack) {
-      const f = this.intelBack, u = k01((rt - f.at) * this.cfg.speed, 0, INTEL.roll[1] - INTEL.roll[0]);
-      if (u >= 1) this.intelBack = null; else this.drawIntel(g, { ...f, reveal: f.reveal * (1 - ease(u)) });
-    }
+    const intel = this.letGo('intel', st.intel, rt, INTEL.roll[1] - INTEL.roll[0]);
+    if (intel) this.drawIntel(g, { ...intel, reveal: intel.reveal * (1 - ease(intel.u)) });
     if (sp && st.sBehind) this.drawSprite(g, st, sp, now);
     if (!st.hide) this.drawHer(g, herSt, now);
     // the hot-pot table in front of her, over her legs; what she holds over it (her drawings at it) over it again
@@ -4112,6 +4120,17 @@ class Component extends DCLogic {
     if (bub) this.drawBubble(g, st.bubble, bub);
     g.restore();
     if (this.cfg.caption) this.drawCaption(g, st, now, px, py);
+  }
+
+  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another, lets go of from where it was
+  // over ms (this[name + 'Back']): what it was with u, how far it has gone (0 to 1); null when there is none going.
+  letGo(name, v, rt, ms) {
+    const held = name + 'Held', back = name + 'Back';
+    if (v) this[held] = v;
+    else if (this[held]) { this[back] = { ...this[held], at: rt }; this[held] = null; }
+    const u = this[back] && k01((rt - this[back].at) * this.cfg.speed, 0, ms);
+    if (u >= 1) this[back] = null;
+    return this[back] && { ...this[back], u };
   }
 
   cell(name, set = POSE) {

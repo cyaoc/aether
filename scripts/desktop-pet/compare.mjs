@@ -13,7 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { NAME, ROUTES, STAR, STEP, VIEWERS, announced, drive, end, frames, itemsOf, send, spendOf, told, walk } from './routes.mjs';
-import { COS, DAILY, GACHA, HOTPOT, MOBILE, TWEEN } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
+import { COS, DAILY, GACHA, HOTPOT, LIVE, MOBILE, TWEEN } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
 
 const here = new URL('.', import.meta.url).pathname, eval_ = here + '../../docs/design/desktop-pet/tools/cdp-eval.mjs';
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i < 0 ? d : args.splice(i, 2)[1]; };
@@ -24,7 +24,7 @@ const RESULT = { Gain: '赚', Even: '平', Loss: '亏', Jackpot: '大奖', BigWi
 // A 盲盒查询's 试演 on the board: its result as the board names it, with the page's numbers where they are not the board's own
 // (投入 15, 赚 4.5).
 const QUERY = { Gain: { result: '赚' }, Even: { result: '回本', profit: 0 }, Loss: { result: '亏', spend: 45, profit: -12.5 }, None: { result: '没有记录' } };
-const KIND = { hum: '哼歌', gym: '举哑铃', hike: '爬山', bike: '骑车', ski: '滑雪', gacha: '扭蛋', hotpot: '火锅', mobileGame: '手游', cosplay: 'cos' };
+const KIND = { hum: '哼歌', gym: '举哑铃', hike: '爬山', bike: '骑车', ski: '滑雪', gacha: '扭蛋', hotpot: '火锅', mobileGame: '手游', cosplay: 'cos', liveStream: '直播' };
 // A cos's costumes (COS) as the board names them.
 const COSTUME = { ninja: '白眼格斗忍者', fire: '火焰扇子女忍者', ice: '冰系女将军', miao: '苗疆蛊毒少女', esports: '电竞少女', warlord: '绿袍女武将', fighter: '格斗少女' };
 const MOOD = { calm: 0, happy: 0, bored: 15, gloomy: 40, sleepy: 60 };
@@ -58,6 +58,10 @@ const cosMoments = (costume, mishap) => {
   return at(end, [...poses.slice(1).flatMap(([ms, pose], i) => slow(ms, `${poses[i][1]}>${pose}`)), ...fx.flatMap(ms => [ms, ms + 100]),
     ...sprite.flatMap(ms => [ms, ms + 200]), ...(I ? [I.pop + 250, I.pop + 500, ...I.pick] : [])]);
 };
+// The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; her
+// standing up from her bow, the 捧场大哥 leaving one after another and the light shrinking away. Gone wrong it is the same till
+// the stream freezes.
+const LV = LIVE, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
 const MOMENTS = {
   gacha: at(DAILY.gacha[0], [...give, ...up, T.open - 20, T.open, T.open + W.rise, T.open + W.down - 20, W.hug - 100, W.hug, ...gone(W.gone)]),
   'gacha-Mishap': at(DAILY.gacha[0] + DAILY.gacha[1], [...give, ...up, L.wail, L.wail + 130, L.wail + 260, ...gone(L.gone)]),
@@ -65,7 +69,9 @@ const MOMENTS = {
   'hotpot-Mishap': at(DAILY.hotpot[0] + DAILY.hotpot[1], [...table, HS.burn, HS.fly, HS.back, HS.give, HS.drink - 70, HS.drink - 60,
     ...slow(HS.drink, 'hSpicy>hDrink'), ...slow(HS.stand, 'hPray>idle'), ...gone(HS.gone)]),
   mobileGame: at(DAILY.mobileGame[0], [...lying, MW.win, MW.win + 90, ...slow(MW.sit, 'mWin>mSit'), MW.stand, MW.stand + SLOW['mSit>mPhone'], ...gone(MW.gone)]),
-  'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)])
+  'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)]),
+  liveStream: [...opening, LV.calm.leave - 400, ...slow(LV.calm.leave, 'bow>idle'), LV.calm.leave + 300, ...gone(LV.calm.gone), DAILY.liveStream[0] - 150],
+  'liveStream-Mishap': opening
 };
 
 // Each case: what to do on the board and on the page at its start, and the moments to compare, in ms from its start.
@@ -112,9 +118,10 @@ cases.push({ id: 'pkOpponent-cut', ms: [1000, 1400, 3000, 6150, 6250, 6400, 6550
 // it (won) and twisting it open (empty): she goes into her bow without opening it, no plush nor empty halves on the way. The
 // 火锅 holding her bowl: she gets up through her in-betweens, the table there till she is up; eating the chili's beef (spicy):
 // the gift's pose comes in at once and the table goes with it. The 手游 lying playing: she sits up, stands and puts her phone
-// away, the sofa there till she is up; the phone on her face (lost): her bow comes in at once and the sofa goes with it.
+// away, the sofa there till she is up; the phone on her face (lost): her bow comes in at once and the sofa goes with it. The
+// 直播 as the first 捧场大哥 has landed: it flies back the way it came and the ring light shrinks away.
 for (const [show, mishap, cut] of [['gacha', false, 8500], ['gacha', true, 10100], ['hotpot', false, 3400], ['hotpot', true, 5800], ['mobileGame', false, 4000],
-  ['mobileGame', true, 7600]]) cases.push({
+  ['mobileGame', true, 7600], ['liveStream', false, LIVE.first + LIVE.enter + 50]]) cases.push({
   id: `${show}${mishap ? '-Mishap' : ''}-cut`, ms: [cut - 100, ...Array.from({ length: 11 }, (_, i) => cut + i * 100)],
   board: `dc.start('日常', { kind: ${JSON.stringify(KIND[show])}, mishap: ${mishap} }); later(${cut}, () => dc.start('普通礼物', {}))`,
   page: `pet.start(${JSON.stringify(show)}, { mishap: ${mishap} }); later(${cut}, () => pet.start('gift', { nickname: '星河' }))` });
@@ -147,7 +154,7 @@ const SIDES = {
         clear(...a); for (let y = 0; y < 1080; y += 40) for (let x = 0; x < 1920; x += 40) { g.fillStyle = (x + y) / 40 % 2 ? '#9a9a9a' : '#b4b4b4'; g.fillRect(x, y, 40, 40); }
         g.save(); g.setLineDash([10, 8]); g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 2; g.strokeRect(1400, 420, 480, 640); g.restore();
       };
-      await Promise.all([...Object.keys(pet.art.sheets).map(k => pet.loadSheet(k)), pet.loadGame()]);
+      await Promise.all([...Object.keys(pet.art.sheets).map(k => pet.loadSheet(k)), pet.loadGame(), pet.loadPart('fans')]);
       const names = ${JSON.stringify({ NAME, STEP, VIEWERS, STAR })}, { STAR } = names, faces = names.VIEWERS.map(viewer => viewer.faceUrl);
       ${SETTLED}
       await settled(() => [...pet.icons.values()].every(Boolean));
@@ -167,8 +174,8 @@ const SNAP = `async (c, m, keep, res) => {
 // Starting a case afresh: what the board's reset leaves of the case before (the sprite's flight and drawing, her in-betweens,
 // the 捣蛋鬼's, the chest's swing, the hair she had patted and the line she waited to say, the 心情 the game left her in, the PK
 // sign she held and the one flying back, the 对手情报卡 hung and the one rolling up, her drawing at a prop and her going over
-// from the prop kept for it).
-const AFRESH = `reset(); x.sv = x.hv = x.sc = x.orb = x.bubSide = x.pv = x.sw = x.pat = x.lineWait = x.sTarget = x.moodHold = x.signHeld = x.signBack = x.intelHeld = x.intelBack = x.drawn = x.unprop = null; x.rt = undefined; x.trail = []; x.nextDaily = Infinity;`;
+// from the prop kept for it, the 捧场大哥's last poses and the 直播 flying off).
+const AFRESH = `reset(); x.sv = x.hv = x.sc = x.orb = x.bubSide = x.pv = x.sw = x.pat = x.lineWait = x.sTarget = x.moodHold = x.signHeld = x.signBack = x.intelHeld = x.intelBack = x.drawn = x.unprop = x.fanPv = x.liveHeld = x.liveBack = null; x.rt = undefined; x.trail = []; x.nextDaily = Infinity;`;
 
 // Plays one case from T0 on a grid of 60 frames a second, a gift or a result in the frame at or after its time, and keeps
 // each moment's hash (and picture, for the moments of keep) in the first frame at or after it.

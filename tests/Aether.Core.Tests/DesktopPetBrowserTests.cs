@@ -36,9 +36,9 @@ public sealed class DesktopPetBrowserTests
         """;
     private static readonly string[] DailySheets = ["pose-3-daily-1", "pose-9-ski", "pose-10-gym", "pose-11-hike", "pose-12-cycle", "pose-19-gacha", "pose-20-gacha2", "pose-22-gacha3", "sprite-pose-4", "pose-23-daily", "pose-24-hotpot", "pose-25-hotpot2", "pose-26-sofa",
         "pose-27-cos-ninja", "pose-28-cos-ninja2", "pose-29-cos-fire", "pose-30-cos-fire2", "pose-31-cos-ice", "pose-32-cos-ice2", "pose-33-cos-miao", "pose-34-cos-miao2",
-        "pose-35-cos-esports", "pose-36-cos-esports2", "pose-37-cos-warlord", "pose-38-cos-warlord2", "pose-39-cos-fighter", "pose-40-cos-fighter2", "sprite-pose-6"];
+        "pose-35-cos-esports", "pose-36-cos-esports2", "pose-37-cos-warlord", "pose-38-cos-warlord2", "pose-39-cos-fighter", "pose-40-cos-fighter2", "sprite-pose-6", "pose-41-live"];
     // Her in-betweens from standing into each 日常小动作's first pose: they come with that daily's sheets, not with the page.
-    private static readonly string[] DailyInBetweens = ["humIn", "gymIn", "hikeIn", "bikeIn", "skiIn", "gPointIn", "hHungryIn", "hKneel", "mPhoneIn", "njIn", "fnIn", "icIn", "miIn", "esIn", "wlIn", "ftIn"];
+    private static readonly string[] DailyInBetweens = ["humIn", "gymIn", "hikeIn", "bikeIn", "skiIn", "gPointIn", "hHungryIn", "hKneel", "mPhoneIn", "njIn", "fnIn", "icIn", "miIn", "esIn", "wlIn", "ftIn", "lvHeartIn"];
 
     [Fact]
     public async Task The_page_is_transparent_while_the_desktop_pet_is_off_and_scales_with_the_browser_source_at_three_to_four()
@@ -283,6 +283,7 @@ public sealed class DesktopPetBrowserTests
         Assert.Contains(page.Browser.Requests, url => url.EndsWith("/characters/current/desktop-pet/pose-1-common.webp", StringComparison.Ordinal));
         Assert.DoesNotContain(page.Browser.Requests, url => DailySheets.Any(sheet => url.EndsWith(sheet + ".webp", StringComparison.Ordinal)));
         Assert.DoesNotContain(page.Browser.Requests, url => DailyInBetweens.Any(frames => url.EndsWith("/frames/" + frames + ".webp", StringComparison.Ordinal)));
+        Assert.DoesNotContain(page.Browser.Requests, url => url.Contains("/desktop-pet/fans/", StringComparison.Ordinal));
 
         await page.H.Client.WebService.TestShowAsync("gym", null, "星河");
 
@@ -308,6 +309,22 @@ public sealed class DesktopPetBrowserTests
         await page.Browser.EvaluateAsync("pet.start('cosplay', { costume: 'fighter' }), true");
 
         await AssertLoadsAsync(page, "frames/ftIn", ["pose-39-cos-fighter", "pose-40-cos-fighter2", "sprite-pose-6"], others);
+    }
+
+    [Fact]
+    public async Task A_直播_loads_her_sheet_41_and_the_捧场大哥_as_it_starts()
+    {
+        await using var page = await StartAsync();
+        await page.OpenAsync(480, 640);
+        var fans = (await page.Browser.EvaluateAsync("""
+            fetch('/desktop-pet/fans/fans.json').then(r => r.json()).then(fans => Object.values(fans).flatMap(b => Object.values(b.sheets)).map(file => file.replace(/\.webp$/, '')))
+            """)).EnumerateArray().Select(file => file.ToString()).ToArray();
+
+        await page.Browser.EvaluateAsync("pet.start('liveStream', {}), true");
+
+        // her in-between into her heart comes with her sheet; each fan's in-betweens after its sheet, all sheets asked at once
+        await AssertLoadsAsync(page, "frames/lvHeartIn", ["pose-41-live"], DailySheets.Where(sheet => sheet != "pose-41-live").ToArray());
+        await AssertLoadsAsync(page, "frames/fnMonkeyCheer", fans, []);
     }
 
     /// <summary>Waits for the page to ask for <paramref name="last"/> as the show just started loads its pictures, then checks
@@ -360,8 +377,10 @@ public sealed class DesktopPetBrowserTests
     [InlineData("gacha", "sp4", "gacha")]
     [InlineData("hotpot", "hotpot24", "table")]
     [InlineData("mobileGame", "sofa26", "sofa")]
-    public Task A_first_扭蛋_火锅_or_手游_while_its_pictures_still_load_has_her_stand_as_she_was(string show, string sheet, string prop) =>
-        // (its sheets, the 扭蛋's with her sprite's carrying the battery, load as it starts, not with the page; no prop comes)
+    [InlineData("liveStream", "live41", "ring")]
+    public Task A_first_扭蛋_火锅_手游_or_直播_while_its_pictures_still_load_has_her_stand_as_she_was(string show, string sheet, string prop) =>
+        // (its sheets, the 扭蛋's with her sprite's carrying the battery and the 直播's with the 捧场大哥, load as it starts, not with
+        // the page; no prop comes)
         AssertOnAFreshPageAsync($$"""
             (() => {
               const loaded = !!pet.cells.{{sheet}};
@@ -407,11 +426,37 @@ public sealed class DesktopPetBrowserTests
             })()
             """, seen);
 
+    [Fact]
+    public Task A_captain_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms() =>
+        // When the ring light and the 捧场大哥 were drawn last, in ms after the 舰长 came: they fly and shrink away for 450 ms
+        // (LIVE_GO) from the frame after, the first without the 直播, then nothing of it is left.
+        AssertOnAFreshPageAsync($$"""
+            (async () => {
+              {{PlayDaily}}
+              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), last = { ring: null, fans: null };
+              let cut = null, fanPictures = null;
+              g.drawImage = (im, ...rest) => {
+                if (cut != null && im === pet.props.ringlight) last.ring = performance.now() - cut;
+                if (cut != null && fanPictures.has(im)) last.fans = performance.now() - cut;
+                drawImage(im, ...rest);
+              };
+              await playDaily('liveStream', false, 9600, t => {
+                if (cut == null && t >= 9000) {
+                  fanPictures = new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
+                    ...Object.values(pet.fanTweens).flatMap(tweens => Object.values(tweens).flat().map(c => c.im))]);
+                  pet.start('captain', { nickname: '星河' }); cut = performance.now();
+                }
+              });
+              return JSON.stringify([last.ring, last.fans].map(ms => ms > 400 && ms < 450 + 1000 / 60));
+            })()
+            """, "[true,true]");
+
     [Theory]
     [InlineData("pkOpponent", "intelHeld", "intelBack")]
     [InlineData("pkLastSeconds", "signHeld", "signBack")]
     // behind her sign: her way back to standing goes through in-betweens with the sign in them
     [InlineData("pkCondition", "signHeld", "signBack")]
+    [InlineData("liveStream", "liveHeld", "liveBack")]
     public async Task The_desktop_pet_turned_off_while_she_holds_a_card_or_her_sign_does_not_bring_it_back_turned_on(string show, string held, string back)
     {
         await using var page = await StartAsync();

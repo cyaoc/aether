@@ -25,7 +25,7 @@ const costumes = [...board.matchAll(/^  (\S+): \{ steps:/gm)].map(m => m[1]);
 // What it plays on, as x, how x starts over, and its runs, each [label, show, options].
 const target = page ? `
   const { pet: x } = await import('/desktop-pet/page.mjs'), { COS, MOOD, seeded } = await import('/desktop-pet/engine.mjs');
-  await Promise.all(Object.keys(x.art.sheets).map(k => x.loadSheet(k)));
+  await Promise.all([...Object.keys(x.art.sheets).map(k => x.loadSheet(k)), x.loadPart('fans')]);
   const reset = () => x.reset(seeded(7)), runs = [];
   for (const row of (await (await fetch('/desktop-pet/shows.json')).json()).shows.filter(row => row.group !== MOOD))
     for (const variant of row.tests) for (const costume of row.id === 'cosplay' ? Object.keys(COS) : [undefined])
