@@ -5,12 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { COS, MOOD } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
+import { COS, DAILY, MOOD } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
 import { gamePet } from './Support/DesktopPetGame.mjs';
 import { NAME, ROUTES, STAR, STEP, VIEWERS, drive, frames, walk } from '../../scripts/desktop-pet/routes.mjs';
 
 const pages = new URL('../../src/Aether.Core/Pages/', import.meta.url), read = path => JSON.parse(readFileSync(new URL(path, pages), 'utf8'));
-const { shows } = read('desktop-pet/shows.json'), prankster = read('desktop-pet/prankster/prankster.json');
+const { shows } = read('desktop-pet/shows.json'), prankster = read('desktop-pet/prankster/prankster.json'), fans = read('desktop-pet/fans/fans.json');
 // Her sprite's own pictures (the character's sprite section) by the names the shows give them.
 const SINGLES = ['sIdle', 'sBlink', 'sHappy', 'sLook'];
 // Each show the page plays with each of its 试演 variants, and a cos in each costume of COS (as the design package's
@@ -79,9 +79,43 @@ async function gamePoseChanges(character) {
   return changes;
 }
 
-test('every picture prankster.json names ships with the 桌宠页', () => {
-  for (const file of [...Object.values(prankster.sheets), ...Object.values(prankster.props), ...Object.values(prankster.frames)])
-    assert.ok(existsSync(new URL('desktop-pet/prankster/' + file, pages)), file);
+// Each change of a 捧场大哥's pose in a 直播 (each of 40 seeds, done and gone wrong: the fox looks like each of the others in
+// some) as fan:from>to, the 直播 it first comes in, and whether it is ever seen (both drawings shown, facing the same way:
+// turning round it simply switches, its in-betweens drawn facing one way), as the design package's tools/check-board.mjs
+// plays the board's.
+function fanChanges(character) {
+  const pet = gamePet(character), changes = {};
+  for (const mishap of [false, true]) for (let seed = 0; seed < 40; seed++) {
+    const last = {}, end = DAILY.liveStream[0] + (mishap ? DAILY.liveStream[1] : 0);
+    for (let t = 0; t <= end; t += 20) for (const f of pet.eventState('liveStream', t, { mishap, seed }, 'x').fans.filter(Boolean)) {
+      const q = last[f.key], seen = q && q.flip === f.flip && q.a > 0 && f.a > 0;
+      if (q && q.pose !== f.pose) (changes[`${f.key}:${q.pose}>${f.pose}`] ??= { where: `seed ${seed}${mishap ? '·Mishap' : ''}`, seen: false }).seen ||= seen;
+      last[f.key] = f;
+    }
+  }
+  return changes;
+}
+
+test('every picture prankster.json and fans.json name ships with the 桌宠页', () => {
+  const pictures = (dir, b) => [...Object.values(b.sheets), ...Object.values(b.props ?? {}), ...Object.values(b.frames)].map(file => dir + file);
+  for (const file of [...pictures('desktop-pet/prankster/', prankster), ...Object.values(fans).flatMap(b => pictures('desktop-pet/fans/', b))])
+    assert.ok(existsSync(new URL(file, pages)), file);
+});
+
+test('fans.json names each 捧场大哥\'s cells, in-betweens and cuts by its own poses (the fox comes in disguise, drawn as another)', () => {
+  for (const [fan, { sheets, poses, transitions, cuts, frames }] of Object.entries(fans)) {
+    for (const [pose, [sheet, cell]] of Object.entries(poses)) assert.ok(sheets[sheet] && cell >= 0 && cell < 6, `${fan}:${pose}`);
+    for (const [pair, strip] of Object.entries(transitions)) assert.ok(pair.split('>').every(pose => poses[pose]) && frames[strip], `${fan}:${pair}`);
+    for (const pair of cuts) assert.ok(pair.split('>').every(pose => poses[pose] || pose === 'disguise'), `${fan}:${pair}`);
+  }
+});
+
+test('each 捧场大哥 has a way across every change of its pose seen in a 直播: its in-betweens either way round, or a cut written down', () => {
+  const none = Object.entries(fanChanges(read('characters/1/character.json'))).filter(([key, { seen }]) => {
+    const [fan, pair] = key.split(':'), [from, to] = pair.split('>'), { transitions, cuts } = fans[fan];
+    return seen && !transitions[pair] && !transitions[`${to}>${from}`] && !cuts.includes(pair);
+  });
+  assert.deepEqual(none.map(([key, { where }]) => `${key}（${where}）`), []);
 });
 
 for (const folder of readdirSync(new URL('characters/', pages), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)) {
@@ -89,7 +123,7 @@ for (const folder of readdirSync(new URL('characters/', pages), { withFileTypes:
     const character = read(`characters/${folder}/character.json`), art = character.desktopPet, states = everyState(character);
     for (const pose of new Set(states.map(st => st.pose))) assert.ok(art.sheets[art.poses[pose]?.[0]], `pose ${pose}`);
     for (const drawing of new Set(states.flatMap(st => [st.sprite, st.sView ?? 'v1']))) assert.ok(SINGLES.includes(drawing) || art.sprite[drawing] || art.spriteStrips[drawing], `sprite ${drawing}`);
-    const props = { gift: ['giftbox', 'giftboxOpen', 'balloons'], castle: ['castleClosed', 'castleOpen'], ship: ['flagship'], admShip: ['admship'], emblem: ['emblem'], gacha: ['gacha', 'battery'], pop: ['plush'], table: ['table'], sofa: ['sofa'] };
+    const props = { gift: ['giftbox', 'giftboxOpen', 'balloons'], castle: ['castleClosed', 'castleOpen'], ship: ['flagship'], admShip: ['admship'], emblem: ['emblem'], gacha: ['gacha', 'battery'], pop: ['plush'], table: ['table'], sofa: ['sofa'], ring: ['ringlight'] };
     for (const [thing, names] of Object.entries(props)) if (states.some(st => st[thing])) for (const prop of names) assert.ok(art.props[prop], `prop ${prop}`);
   });
 

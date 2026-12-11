@@ -118,7 +118,10 @@ flying round her `fanFly`, its flames `fireAt` and the smoke after them `smoke`,
 land, where the fan leaves her hand and comes back to it, where a shot leaves the muzzle and an arrow lies in its groove,
 where her sprite takes her hand, puts her cap back on and blows, and where what she drops pops from, lands and is handed
 back, are her `points.cos.<costume>` (her sprite's lips as it blows, the same in every costume, `points.cos.lips`), its timelines, effects (the ice pillars' places, in her heights from her feet) and her
-sprite's ways stay in `COS`), entries, gifts, blind boxes,
+sprite's ways stay in `COS`; the 直播's is the stream freezing: `LIVE`, `live` (the board's 直播), her ring light, and the nine
+捧场大哥, `FANS`, each coming in its own way (`fanState`) to its seat on one arc over her head (`SEAT_ARC`, `FAN_H` tall), her left
+half first, then her right, the fox last, by the show's seed; cut short, they fly back the way they came and the light shrinks
+away in `LIVE_GO` ms (`letGo`, as the 对手情报卡 rolls up)), entries, gifts, blind boxes,
 castles, 大航海, a new first place on the 礼物榜 (found by the 礼物榜页's `../gift-board/changes.mjs`), each step of a lottery,
 a 盲盒查询's 账单卡 and, in a PK, the 对手情报卡 her sprite prints (`pkMatch`, `intelShow`, the card `pk-intel.mjs`, the design
 package's `lib/pk-intel.js`), her 举牌 (`pkCondition`, `pkDouble`, `pkCountdown`: the double bonus's condition, the double on, a
@@ -145,12 +148,13 @@ cabinet does (`popped`, `drawPopped`).
 
 The page is 480 × 640 design px, scaled with the browser source and standing on its bottom edge, and draws her pictures at
 their own resolution. It loads her pictures and props at once but for the sheets of the 日常小动作 (the 扭蛋's with her sprite's
-carrying the battery and the plush, and a cos only its costume's two and her sprite's sheet 6), the castle, 大航海, the lottery and her PK sign, each with its strips and the in-betweens
+carrying the battery and the plush, a cos only its costume's two and her sprite's sheet 6, and the 直播's sheet 41 and the
+捧场大哥, `fans`), the castle, 大航海, the lottery and her PK sign, each with its strips and the in-betweens
 into it from a pose she always has (`tweenSheet`) when it first plays (the lottery's too when she first waits through one,
 and with a PK's other shows, which have poses of it), and the 宝箱小游戏's, hers and the 捣蛋鬼's, when it is first to come: all of them decoded take about 584 MB, the 扭蛋's 110 MB more, the 火锅's and
 the 手游's 147 MB, a cos costume's about 12 MB and its in-betweens (all seven 84 MB) and the game's more. Her sprite's sheet of the 火锅 (`sp5`) loads with the page all the same: its chewing is
 one of the sprite's moving drawings, which are measured on their cells as the page loads. A pose whose sheet is still loading keeps her in the drawing she has, her sign waits for its sheet to fly, and through a
-扭蛋, a 火锅, a 手游 or a cos she stands as she was until its sheets are there. A load that fails, as when the web service restarts, is tried again when
+扭蛋, a 火锅, a 手游, a cos or a 直播 she stands as she was until its sheets are there. A load that fails, as when the web service restarts, is tried again when
 next asked for, at the soonest a second later: the game's while it is still to come, a sheet's when its show next plays.
 
 ## The 宝箱小游戏
@@ -172,6 +176,11 @@ The 捣蛋鬼's drawings, its loops and in-betweens, and the chest's are the sam
 | `ring` | In the chest's px: the link a ring hangs from, in from the chest's side and up from its foot; the point of the ring's picture it hangs from; from there to the middle of its band on the far side |
 | `lid` | Where her sprite takes hold of the open lid to pull with her, in from the chest's side and up from its foot |
 
+The 直播's 捧场大哥 are the room's too, the same for every character, in `fans/`; `fans.json` has each one's drawings by its
+key in `FANS` as `prankster.json` has the 捣蛋鬼's (`sheets`, `poses`, `transitions`, `frames`, and `cuts`: it turns to face the
+viewer once at its seat, the fox's own drawing comes in at its poof, `disguise>reveal`, where it was drawn as another). Each
+one's first cell is its idle drawing, the ruler; a change of its pose plays its in-betweens either way round (`drawFan`).
+
 Her chest at home, 连守 and what the 捣蛋鬼 remembers (who hit it last, whether it got away with the chest) live in the page
 alone: they start from nothing in a room and are gone when it disconnects, the page reloads or the 桌宠 is switched off. Amounts
 come from Core in 金瓜子 and are counted in 电池, as the board says them.
@@ -181,8 +190,9 @@ the page beside the board, as the web service serves it, telling it it is on in 
 `node docs/design/desktop-pet/tools/server.mjs 8820`.
 
 - `DesktopPetCharacters.test.mjs` (`node --test`) finds every change of pose in her shows (a cos in each costume) with no way across, and on the
-  宝箱小游戏's routes every change of hers with none and of the 捣蛋鬼's with neither in-betweens nor a cut written down, and
-  any picture `prankster.json` names that is not there. `DesktopPetGame.test.mjs` checks when the 捣蛋鬼 comes and goes, the
+  宝箱小游戏's routes every change of hers with none and of the 捣蛋鬼's with neither in-betweens nor a cut written down, every
+  change of a 捧场大哥's in a 直播 (40 seeds, as the design package's `tools/check-board.mjs` plays them) with neither, and
+  any picture `prankster.json` or `fans.json` names that is not there. `DesktopPetGame.test.mjs` checks when the 捣蛋鬼 comes and goes, the
   tug bar's rules (the sides, 秒杀, time-up and 绝杀, what danmaku do), what scares it off and what goes into her chest.
 - `scripts/desktop-pet/compare.mjs --port 8820` plays every show, 心情 and round, and the 宝箱小游戏's routes of the design
   package's `tools/check-game.mjs` (played on the page by `scripts/desktop-pet/routes.mjs`), on the page and the board from one
