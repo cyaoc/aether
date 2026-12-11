@@ -1002,25 +1002,27 @@ DAILY.手游 = [MOBILE.t.won.end, MOBILE.t.lost.end - MOBILE.t.won.end];
 // phone loading); the fans are not frozen, they laugh and take screenshots (flashes); the sprite, behind the camera,
 // bumps the phone and the stream goes on: she hides her face, the fans cheer again, she bows. enter: how long a fan takes
 // to fly, run or hop in to its seat (the fox drops in, foxIn).
-const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, right: 5200, mid: 8400, enter: 700, foxIn: 600,
-  // the fox, from when it lands: the one it looks like turns round (mark), it goes poof and is the fox (poof); she is
-  // startled from mark[0] and cheers from `cheer`
-  fox: { mark: [300, 1500], poof: 900, cheer: 1500 },
+const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, enter: 700, foxIn: 600, cheer: 10700,
+  // her phone in the ring light's picture, in its px: the middle across, a fifth of its height down
+  phone: [73.5, 74.6],
+  // the fox, from when it lands: the one it looks like turns round startled (mark), and so does she, till she cheers with
+  // them (cheer); it goes poof and is the fox (poof)
+  fox: { mark: 300, poof: 900, cheer: 1500 },
   // startled by the twins she gets over it as she cheers with them (LIVE.fox), and only then bows (用户：“桌宠吃惊时间太短了、然后马上
   // 过度到下播、不太自然”)
-  calm: { cheer: 10700, bow: 11800, leave: 13100, spin: 13100, gone: [13500, 13800], end: 14400 },
+  calm: { bow: 11800, leave: 13100, gone: [13500, 13800], end: 14400 },
   // gone wrong: frozen (freeze), the fans laugh (laugh), the sprite bumps the phone (bonk), it goes on and she starts (thaw),
   // holding her startled face till she hides it (blush: 用户：“主播吃惊的样子不够明显”, it was one in-between frame)
-  fall: { cheer: 10700, freeze: 11500, laugh: 11700, bonk: 12700, thaw: 12900, blush: 13600, recheer: 14600, bow: 14800, leave: 16000, spin: 16000, gone: [16400, 16700], end: 17300 } };
+  fall: { freeze: 11500, laugh: 11700, bonk: 12700, thaw: 12900, blush: 13600, recheer: 14600, bow: 14800, leave: 16000, gone: [16400, 16700], end: 17300 } };
 DAILY.直播 = [LIVE.calm.end, LIVE.fall.end - LIVE.calm.end];
 // The fans (textures/fan-<name>-poses.webp, 3 x 2, its first cell the idle ruler, FAN_H tall on the page): sheet, its
 // cells by name (idle, cheer, laugh, surprised, and the two of its own), its place on the arc (at, 0 to 8 from her left),
-// which half of her it is on, where it comes in from and goes back to, and how it moves (go); enter: the drawing it
-// comes in as (facing the viewer's left as drawn; coming from the left it is turned round), else its idle; the fox comes
-// in as another fan (disguise: drawn as that one, see live()). Seats (seat, worked out below): one arc over her head
-// (SEAT_ARC, angles from `from` to `to`, evenly), its two ends above her bubble (from y 295) and above the sprite on the
-// ring light (from y 305); the wide ones at its ends, where it runs up and down, the narrow ones at its top (用户：
-// “为啥成正方形排列？不是应该是弧形的么”).
+// which half of her it is on (the fox in the middle, 0, comes last), where it comes in from and goes back to, and how it
+// moves (go); enter: the drawing it comes in as (facing the viewer's left as drawn; coming from the left it is turned
+// round), else its idle; the fox comes in as another fan (disguise: drawn as that one, see live()). Seats (seat, worked
+// out below): one arc over her head (SEAT_ARC, angles from `from` to `to`, evenly), its two ends above her bubble (from
+// y 295) and above the sprite on the ring light (from y 305); the wide ones at its ends, where it runs up and down, the
+// narrow ones at its top (用户：“为啥成正方形排列？不是应该是弧形的么”).
 const FAN_H = 68;
 const SEAT_ARC = { cx: 240, cy: 272, rx: 198, ry: 214, from: 172, to: 8 };
 const FANS = {
@@ -1040,6 +1042,13 @@ for (const f of Object.values(FANS)) {
   const A = SEAT_ARC, th = (A.from + (A.to - A.from) * f.at / 8) * Math.PI / 180;
   f.seat = [Math.round(A.cx + A.rx * Math.cos(th)), Math.round(A.cy - A.ry * Math.sin(th))];
 }
+// she turns to her right as the first on her right comes (right); the fox comes after all the others (mid)
+LIVE.right = LIVE.first + Object.values(FANS).filter(f => f.half < 0).length * LIVE.every;
+LIVE.mid = LIVE.first + (Object.keys(FANS).length - 1) * LIVE.every;
+// the fox lands at mid + foxIn: from fox.mark on, the one it looks like and she start (twin), till they cheer with the rest
+// (delight)
+LIVE.twin = LIVE.mid + LIVE.foxIn + LIVE.fox.mark;
+LIVE.delight = LIVE.mid + LIVE.foxIn + LIVE.fox.cheer;
 // A fan's in-betweens, as her TRANS ('<fan>:<pose>><pose>': strip; the other way round backwards), drawn by
 // tools/pk-inbetween.py --fan. Turning round (coming in sideways, then facing the viewer) changes at once.
 const FANTRANS = {
@@ -1058,6 +1067,21 @@ const FANTRANS = {
 const FANCUT = new Set(['drone:fly>idle', 'submarine:swim>idle', 'monkey:hop>idle', 'nova:float>idle', 'catfish:run>idle',
   'fox:disguise>reveal']);   // (the fox's own drawing comes in at the height of its puff of smoke: fanFx poof)
 const LIVE_GO = 450;
+// A fan's way in (p 0 to 1; out it goes the same way back): runners and hoppers at an even pace, fliers slowing down. The
+// shooting star's trail of sparkles (fanFx starTrail) follows it too.
+const fanWay = (F, p) => {
+  const [sx, sy] = F.seat, [ex, ey] = F.from, v = ease(p), even = ['run', 'hop', 'bounce'].includes(F.go), x = ex + (sx - ex) * (even ? p : v), y = ey + (sy - ey) * v;
+  switch (F.go) {
+    case 'dive': return { x, y, rot: (1 - v) * 4 * Math.PI };
+    case 'bounce': return { x, y: y - 34 * Math.abs(Math.sin(3 * Math.PI * p)) * (1 - 0.5 * p) };
+    case 'hop': return { x, y: y - 26 * Math.abs(Math.sin(2 * Math.PI * p)) };
+    case 'run': return { x, y: y - 3 * Math.abs(Math.sin(14 * Math.PI * p)) };
+    case 'fly': return { x, y, rot: -0.18 * (1 - v) };
+    case 'drift': return { x, y, rot: 0.22 * Math.sin(5 * p) * (1 - v) };
+    case 'swim': return { x, y: y + 7 * Math.sin(8 * p) * (1 - v) };
+    case 'leap': return { x, y: ey + (sy - ey) * p * p };
+  }
+};
 // The cos daily (#418, README 18): the sprite dresses her as one costume (o.costume, picked when it starts), she
 // strikes its pose, does its move and settles, or it goes wrong (o.mishap); the sprite dresses her back. Every costume
 // fits DAILY.cos: dressed by 700 ms, dressed back from the end less 900. steps: [ms, pose] either way, then calm or fall;
@@ -1199,6 +1223,8 @@ const SANS = '"Noto Sans SC", "PingFang SC", sans-serif';
 // Her speech bubble, all of it, at 28 px text instead of 18, legible on a phone at 1080p (README 7).
 const BUBBLE_SCALE = 28 / 18, BUBBLE_FONT = `500 ${18 * BUBBLE_SCALE}px ${SANS}`;
 const at = (t, list) => { let v = list[0][1]; for (const [s, x] of list) if (t >= s) v = x; return v; };
+// The in-betweens of tweens from pose a to pose b: drawn for the two, or the other way round played backwards.
+const either = (tweens, a, b) => tweens[`${a}>${b}`] || tweens[`${b}>${a}`]?.slice().reverse();
 
 class Component extends DCLogic {
   componentDidMount() {
@@ -1265,21 +1291,17 @@ class Component extends DCLogic {
         sign: signAt(SIGN_AT[f]?.[i], i * fw, 0), prop: c.prop }));
     };
     this.strips = {}; this.tweens = {}; this.sstrips = {}; this.pkstrips = {}; this.pkTweens = {}; this.pkCut = PKCUT;
-    // the prankster's loops, each frame lined up on its cell's centre like her strips
-    for (const [pose, s] of Object.entries(PKSTRIP)) {
-      const im = img['f:' + s.f], c = this.pkCell(pose);
-      if (im) this.pkstrips[pose] = [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
-    }
+    // a strip's four frames drawn from cell c, each lined up on its centre and ruler like her strips
+    const framesFrom = (im, c) => [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+    // the prankster's loops
+    for (const [pose, s] of Object.entries(PKSTRIP)) { const im = img['f:' + s.f]; if (im) this.pkstrips[pose] = framesFrom(im, this.pkCell(pose)); }
     // its in-betweens: frames 2 and 3 of a strip drawn in the first pose's cell (tools/pk-inbetween.py)
-    for (const [pair, f] of Object.entries(PKTRANS)) {
-      const im = img['f:' + f], c = this.pkCell(pair.split('>')[0]);
-      if (im) this.pkTweens[pair] = [1, 2].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
-    }
-    // the 直播 fans' in-betweens (FANTRANS), lined up on the first pose's cell like the prankster's
-    this.fanTweens = {};
+    for (const [pair, f] of Object.entries(PKTRANS)) { const im = img['f:' + f]; if (im) this.pkTweens[pair] = framesFrom(im, this.pkCell(pair.split('>')[0])).slice(1, 3); }
+    // the 直播 fans' in-betweens (FANTRANS) by fan, as the prankster's
+    this.fanTweens = Object.fromEntries(Object.keys(FANS).map(fan => [fan, {}]));
     for (const [pair, f] of Object.entries(FANTRANS)) {
-      const [fan, poses] = pair.split(':'), im = img['f:' + f], c = this.fanCell(fan, poses.split('>')[0]);
-      if (im) this.fanTweens[pair] = [1, 2].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+      const [fan, poses] = pair.split(':'), im = img['f:' + f];
+      if (im) this.fanTweens[fan][poses] = framesFrom(im, this.fanCell(fan, poses.split('>')[0])).slice(1, 3);
     }
     for (const [pose, s] of Object.entries(STRIP)) if (img['f:' + s.f] && (!s.f2 || img['f:' + s.f2])) this.strips[pose] = [...framesOf(s.f, pose), ...(s.f2 ? framesOf(s.f2, pose) : [])];
     for (const [pair, f] of Object.entries(TRANS)) if (img['f:' + f]) {
@@ -1288,7 +1310,7 @@ class Component extends DCLogic {
     }
     for (const [key, [f]] of Object.entries(SSTRIP)) {
       const im = img['f:' + f], c = key[0] === 'v' ? this.cells.views[+key[1]] : key in SPRITE ? this.cells[SPRITE[key][0]][SPRITE[key][1]] : this.cells[key][0];
-      if (im) this.sstrips[key] = [0, 1, 2, 3].map(i => ({ im, ...box(im, i * im.width / 4, 0, im.width / 4, im.height), cx: c.cx - c.ox + i * im.width / 4, cy: c.cy - c.oy, ruler: c.ruler }));
+      if (im) this.sstrips[key] = framesFrom(im, c);
     }
     this.castle = { closed: img.castleClosed, open: img.castleOpen, box: box(img.castleClosed, 0, 0, img.castleClosed.width, img.castleClosed.height) };
     this.props = { flagship: img.flagship, admship: img.admship, emblem: img.emblem, giftbox: img.giftbox, giftboxOpen: img.giftboxOpen, balloons: img.balloons, chest: img.chest, chestOpen: img.chestOpen, chestRing: img.chestRing,
@@ -1417,7 +1439,9 @@ class Component extends DCLogic {
   start(name, opts) {
     const now = this.now();
     if (opts.until != null && opts.until - now < PK_SIGN.least) return this.note(`${name}：只剩 ${Math.max(0, (opts.until - now) / 1000).toFixed(1)} 秒，不举牌`);
-    if (this.cur) this.note(`${this.cur.name} 被 ${name} 打断`);
+    // the show it cuts short lets go of what it drew from now on, however late the next frame comes (cut: letGo; the first
+    // since the last frame)
+    if (this.cur) { this.note(`${this.cur.name} 被 ${name} 打断`); this.cut ??= { of: this.cur, at: performance.now(), now }; }
     // a PK countdown cut off goes back to the head of the queue: once the bigger show is over it is held up again for
     // what is left, if PK_SIGN.least or more (the check above); every other show cut off is gone
     if (this.cur?.opts.until != null && this.cur.name !== name) this.queue.unshift({ name: this.cur.name, opts: this.cur.opts });
@@ -2366,21 +2390,29 @@ class Component extends DCLogic {
   // else by way of pulling its rope (tug), the in-betweens to it, its drawing and those on, as she goes by her standing
   // (route): a gift landing just after another, or the fight won while it laughs, chains what is drawn. None: a switch.
   pkRoute(a, b) {
-    const tw = (x, y) => this.pkTweens[`${x}>${y}`] || this.pkTweens[`${y}>${x}`]?.slice().reverse();
+    const tw = (x, y) => either(this.pkTweens, x, y);
     if (tw(a, b)) return tw(a, b);
     return a !== 'tug' && b !== 'tug' && tw(a, 'tug') && tw('tug', b) ? [...tw(a, 'tug'), this.pkCell('tug'), ...tw('tug', b)] : null;
+  }
+
+  // A figure's in-betweens as its pose changes (the prankster's, a 直播 fan's), 90 ms each, as hers do: pv keeps the pose it
+  // was in; a change to p's plays what route finds, but turning round (p.flip changes) changes at once, the in-betweens being
+  // drawn facing one way. The number of the frame now, and the frame while they play.
+  tweenNow(pv, p, route, rt) {
+    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && route(pv.pose, p.pose) || null, pose: p.pose, at: rt });
+    pv.flip = p.flip;
+    const i = Math.floor((rt - pv.at) * this.cfg.speed / 90);
+    return [i, pv.tween?.[i]];
   }
 
   // The prankster at p, its drawing's centre: every sheet's first cell is its idle drawing, the ruler that brings its
   // sheets to one size.
   drawPk(g, p) {
-    // A change of its pose plays its in-betweens (pkRoute), 90 ms each, as hers do, and the lean it pulls at (rot) goes
-    // over to the new one with them.
-    // Turning round (its flip changes) it changes at once: the in-betweens are drawn facing one way.
+    // A change of its pose plays its in-betweens (pkRoute, tweenNow), and the lean it pulls at (rot) goes over to the new one
+    // with them.
     const rt = performance.now(), pv = this.pv ??= { pose: p.pose, at: -1e9, tween: null, rot: p.rot, flip: p.flip };
-    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && this.pkRoute(pv.pose, p.pose) || null, pose: p.pose, at: rt, from: pv.rot });
-    pv.flip = p.flip;
-    const i = Math.floor((rt - pv.at) * this.cfg.speed / 90), tw = pv.tween?.[i];
+    if (p.pose !== pv.pose) pv.from = pv.rot;
+    const [i, tw] = this.tweenNow(pv, p, (a, b) => this.pkRoute(a, b), rt);
     const c = tw || this.pkFrame(p.pose), rot = tw ? pv.from + (p.rot - pv.from) * (i + 1) / (pv.tween.length + 1) : p.rot;
     const s = PK_H / c.ruler * p.scale, t = p.trim || 0;   // trim: that much of the rope it holds, at the drawing's left, is left off
     pv.rot = rot;
@@ -2757,6 +2789,9 @@ class Component extends DCLogic {
     if (LINES[key] && u >= 600 && u < 4600) st.bubble = { text: this.fill(this.saying(key, now - u + 600)), t: u - 600 };
   }
 
+  // How far show c is at now (t) and the options its state is worked out with (seed: the same all through it).
+  showAt(c, now) { return [now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }]; }
+
   eventState(name, t, opts, line) {
     const st = this.base();
     st._t = t; st.glow = GLOW[EVENTS[name]?.glow || EVENTS[name]?.tier || 'D'];
@@ -2899,7 +2934,7 @@ class Component extends DCLogic {
     const T = GACHA.t, W = T.won, L = T.lost, k = H / ANCHOR, im = this.props.gacha, left = GACHA.x - im.width * k / 2, top = FOOT.y - im.height * k;
     const at2 = (px, py) => ({ x: left + px * k, y: top + py * k });   // a point of the cabinet's picture on the page
     // each line for its own stretch only (until): the show is 14 s, and its first line hung over the whole of it
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const press = this.gachaX('gPress'), turn = this.gachaX('gTurn'), take = this.gachaX('gTake');
     // hopping from x0 to x1 between a and b in n hops
     const hops = (a, b, x0, x1, n) => { const w = k01(t, a, b); st.x = x0 + (x1 - x0) * w; st.y -= HOP * 0.45 * Math.abs(Math.sin(Math.PI * n * w)); };
@@ -2998,35 +3033,48 @@ class Component extends DCLogic {
     return { a: k01(t, up, up + 200) * (1 - k01(t, gone[0], gone[1])), s: 0.85 + 0.15 * ease(k01(t, up, up + 300)) + 0.06 * bump(t, up + 150, up + 450) - 0.3 * ease(k01(t, gone[0], gone[1])) };
   }
 
+  // A prop the sprite brings (popped) at p, its bottom middle (x, y) and size (w, h), with a flash at its middle as it comes
+  // (up) and as it goes (gone).
+  brought(st, t, p, [up, gone]) {
+    st.fx.push(['flash', up, 0.8, { x: p.x, y: p.y - p.h / 2 }], ['flash', gone[0], 0.8, { x: p.x, y: p.y - p.h / 2 }]);
+    return { ...p, ...this.popped(t, up, gone) };
+  }
+
+  // The sprite sitting at the page point p in its drawing sprite.
+  sat(st, sprite, p) { st.sprite = sprite; st.sp = ['at', p.x, p.y]; }
+
+  // say(from, until, key) of a daily at t: from `from` until `until` she says a line of its kind key, or the show's own line.
+  sayer(st, t, o, line) {
+    return (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+  }
+
   // The 火锅 daily (HOTPOT): yum (o.mishap false) or spicy. Her spot is FOOT.x, back px up while the table is there.
   hotpot(t, st, o, line) {
     st._t = t;
     const T = HOTPOT.t, E = o.mishap ? T.spicy : T.yum, k = H / ANCHOR, y0 = FOOT.y - HOTPOT.back;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const im = this.props.table, base = this.fromSpot(PROP_SPOT.table.sheet, PROP_SPOT.table.at, FOOT.x, y0), w = im.width * k, h = im.height * k;
-    const tb = st.table = { x: base.x + w / 2, y: base.y, w, h, ...this.popped(t, T.up, E.gone) };
     const pot = this.fromSpot(PROP_SPOT.table.sheet, HOTPOT.pot, FOOT.x, y0), end = { x: base.x - 0.16 * SPRITE_H, y: base.y - 0.62 * h };   // the pot; the table's left end
     if (t >= T.up + 200 && t < E.gone[0]) st.fx.push(['potSteam', T.up + 200, { x: pot.x, y: pot.y }]);
-    st.fx.push(['flash', T.up, 0.8, { x: tb.x, y: tb.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: tb.x, y: tb.y - h / 2 }]);
+    const tb = st.table = this.brought(st, t, { x: base.x + w / 2, y: base.y, w, h }, [T.up, E.gone]);
     const spin = a => this.spinAt(st, t, a, { x: tb.x, y: tb.y - h * 0.6 });
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
 
     // ---- hungry; she watches the table come; she kneels and says grace; the bowl and chopsticks come
     if (t < T.kneel) { st.pose = t < T.spin ? 'hHungry' : 'idle'; if (t < T.spin) st.sprite = 'nod'; else spin(T.spin); say(200, T.kneel + 600); return this.atTable(st, y0); }
     say(200, T.kneel + 600);
-    if (t < T.ready) { st.pose = 'hPray'; sat(t < T.bowl - 300 ? 'sHappy' : 'glow', end); if (t >= T.bowl - 100) st.fx.push(['sparkles', T.bowl - 100]); return this.atTable(st, y0); }
-    if (t < T.pick) { st.pose = 'hSit'; sat('sHappy', end); return this.atTable(st, y0); }
-    if (t < T.blow) { st.pose = o.mishap ? 'hPickRed' : 'hPickClear'; sat('sLook', end); return this.atTable(st, y0); }
-    if (t < T.eat) { st.pose = 'hBlow'; sat('sDrool', end); return this.atTable(st, y0); }
+    if (t < T.ready) { st.pose = 'hPray'; this.sat(st, t < T.bowl - 300 ? 'sHappy' : 'glow', end); if (t >= T.bowl - 100) st.fx.push(['sparkles', T.bowl - 100]); return this.atTable(st, y0); }
+    if (t < T.pick) { st.pose = 'hSit'; this.sat(st, 'sHappy', end); return this.atTable(st, y0); }
+    if (t < T.blow) { st.pose = o.mishap ? 'hPickRed' : 'hPickClear'; this.sat(st, 'sLook', end); return this.atTable(st, y0); }
+    if (t < T.eat) { st.pose = 'hBlow'; this.sat(st, 'sDrool', end); return this.atTable(st, y0); }
 
     if (!o.mishap) {
       // it is good: she eats; she feeds the sprite a meatball (it flies to her chopsticks, mouth open, and chews); grace
       const Y = T.yum, tip = { x: FOOT.x - 0.34 * H, y: y0 - 0.66 * H };   // the meatball on her chopsticks (hFeed)
       st.pose = at(t, [[T.eat, 'hYum'], [Y.feed, 'hFeed'], [Y.chew + 400, 'hSit'], [Y.grace, 'hPray'], [Y.stand, 'idle']]);
-      if (t < Y.feed) { sat('sDrool', end); st.fx.push(['hearts', T.eat + 200, 3]); }
-      else if (t < Y.chew) sat(t < Y.open - 150 ? 'sHappy' : 'sOpen', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H });
-      else if (t < Y.grace) { sat('sChew', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H - 6 * Math.abs(Math.sin(Math.PI * (t - Y.chew) / 300)) }); st.fx.push(['hearts', Y.chew, 2]); }
-      else if (t < Y.spin) { sat(t < Y.grace + 300 ? 'glow' : 'sHappy', end); if (t >= Y.grace) st.fx.push(['sparkles', Y.grace]); }
+      if (t < Y.feed) { this.sat(st, 'sDrool', end); st.fx.push(['hearts', T.eat + 200, 3]); }
+      else if (t < Y.chew) this.sat(st, t < Y.open - 150 ? 'sHappy' : 'sOpen', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H });
+      else if (t < Y.grace) { this.sat(st, 'sChew', { x: tip.x - 0.3 * SPRITE_H, y: tip.y + 0.1 * SPRITE_H - 6 * Math.abs(Math.sin(Math.PI * (t - Y.chew) / 300)) }); st.fx.push(['hearts', Y.chew, 2]); }
+      else if (t < Y.spin) { this.sat(st, t < Y.grace + 300 ? 'glow' : 'sHappy', end); if (t >= Y.grace) st.fx.push(['sparkles', Y.grace]); }
       else if (t < Y.gone[1]) spin(Y.spin);
       else st.sprite = 'sHappy';
       say(T.eat + 200, Y.feed, '好吃');
@@ -3038,14 +3086,14 @@ class Component extends DCLogic {
     const hand = { x: bottle.x - G.sprite[0] * SPRITE_H / sp5.ruler, y: bottle.y - G.sprite[1] * SPRITE_H / sp5.ruler };   // the sprite there
     st.pose = at(t, [[T.eat, 'hYum'], [S.burn, 'hSpicy'], [S.drink, 'hDrink'], [S.grace, 'hPray'], [S.stand, 'idle']]);
     if (t >= S.burn && t < S.drink) st.fx.push(['flame', S.burn], ['steam', S.burn + 150, S.drink - S.burn], ['tears', S.burn + 100, S.drink - S.burn], ['sweat', S.burn + 200, 1200]);
-    if (t < S.burn) sat('sDrool', end);
-    else if (t < S.fly) sat('surprised', end);
+    if (t < S.burn) this.sat(st, 'sDrool', end);
+    else if (t < S.fly) this.sat(st, 'surprised', end);
     else if (t < S.back) { st.sprite = 'sHappy'; st.sp = ['at', -90, y0 - 0.5 * H]; }
     // it lets go 60 ms before the bottle shows in her hand (its drawing fades over 150 ms: the two bottles are never seen
     // apart), stays a moment, and flies up to pat her head
-    else if (t < S.drink + 350) sat(t < S.give ? 'sBottle' : t < S.drink - 60 ? 'sGiveBottle' : 'sHappy', hand);
+    else if (t < S.drink + 350) this.sat(st, t < S.give ? 'sBottle' : t < S.drink - 60 ? 'sGiveBottle' : 'sHappy', hand);
     else if (t < S.grace) { st.sprite = 'pat'; st.sp = 'head'; }
-    else if (t < S.spin) { sat(t < S.grace + 300 ? 'glow' : 'sHappy', end); if (t >= S.grace) st.fx.push(['sparkles', S.grace]); }
+    else if (t < S.spin) { this.sat(st, t < S.grace + 300 ? 'glow' : 'sHappy', end); if (t >= S.grace) st.fx.push(['sparkles', S.grace]); }
     else if (t < S.gone[1]) spin(S.spin);
     else st.sprite = 'sHappy';
     say(S.burn + 100, S.drink, '辣到了'); say(S.drink + 1100, S.grace + 600, '得救了');
@@ -3064,25 +3112,23 @@ class Component extends DCLogic {
   mobile(t, st, o, line) {
     st._t = t;
     const T = MOBILE.t, E = o.mishap ? T.lost : T.won, k = H / ANCHOR;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     const im = this.props.sofa, base = this.fromSpot(PROP_SPOT.sofa.sheet, PROP_SPOT.sofa.at, FOOT.x, FOOT.y), w = im.width * k, h = im.height * k;
-    const so = st.sofa = { x: base.x + w / 2, y: base.y, w, h, ...this.popped(t, T.up, E.gone) };
-    st.fx.push(['flash', T.up, 0.8, { x: so.x, y: so.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: so.x, y: so.y - h / 2 }]);
+    const so = st.sofa = this.brought(st, t, { x: base.x + w / 2, y: base.y, w, h }, [T.up, E.gone]);
     const spin = a => this.spinAt(st, t, a, { x: so.x, y: so.y - h * 0.55 });
     // on the backrest's top over her legs, watching the phone from her feet's side (by her head it sat on her face and phone)
     const perch = { x: base.x + 0.32 * w, y: base.y - 1.0 * h + 3 * Math.sin(t / 400) };
     const seat = { x: base.x + 0.15 * w, y: base.y - 0.42 * h + 2 * Math.sin(t / 500) };   // on the seat at her left while she sits
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
     say(200, T.lie);
     if (t < T.sit) { st.pose = 'mPhone'; if (t < T.spin) st.sprite = 'nod'; else spin(T.spin); return st; }
-    if (t < T.lie) { st.pose = 'mSit'; sat('sHappy', seat); return st; }
+    if (t < T.lie) { st.pose = 'mSit'; this.sat(st, 'sHappy', seat); return st; }
     const play = o.mishap ? E.stun : E.win;
-    if (t < play) { st.pose = 'mPlay'; sat('nod', perch); st.fx.push(['sweat', T.lie + 1200, 1600]); return st; }
+    if (t < play) { st.pose = 'mPlay'; this.sat(st, 'nod', perch); st.fx.push(['sweat', T.lie + 1200, 1600]); return st; }
     if (!o.mishap) {
       st.pose = at(t, [[E.win, 'mWin'], [E.sit, 'mSit'], [E.stand, 'mPhone']]);
       // waving its flag over the left armrest: over her legs it sat on the phone she holds up and on her kicking feet
-      if (t < E.sit) { sat('flag', { x: base.x + 0.04 * w, y: base.y - 1.05 * h + 3 * Math.sin(t / 300) }); st.fx.push(['confetti', E.win + 100], ['sparkles', E.win]); }
-      else if (t < E.spin) sat('sHappy', seat);
+      if (t < E.sit) { this.sat(st, 'flag', { x: base.x + 0.04 * w, y: base.y - 1.05 * h + 3 * Math.sin(t / 300) }); st.fx.push(['confetti', E.win + 100], ['sparkles', E.win]); }
+      else if (t < E.spin) this.sat(st, 'sHappy', seat);
       else if (t < E.gone[1]) spin(E.spin);
       else st.sprite = 'sHappy';
       say(E.win + 100, E.sit + 400, '赢了');
@@ -3093,10 +3139,10 @@ class Component extends DCLogic {
     if (t >= E.smack) st.fx.push(['impact', E.smack + 40, [0.5, 0.42]], ['dizzy', E.smack + 300, 1100, [0.7, 0.05]]);
     if (t >= E.ouch && t < E.sit) st.fx.push(['tears', E.ouch + 100, E.sit - E.ouch]);
     if (t >= E.smack) st.shake = [[E.smack + 40, 2, 200]];
-    if (t < E.smack) sat('surprised', perch);
-    else if (t < E.ouch) sat('hide', perch);
+    if (t < E.smack) this.sat(st, 'surprised', perch);
+    else if (t < E.ouch) this.sat(st, 'hide', perch);
     else if (t < E.sit) { st.sprite = 'pat'; st.sp = ['rel', 0.8, -0.2]; }   // over her head, at the armrest end
-    else if (t < E.spin) sat('sHappy', seat);
+    else if (t < E.spin) this.sat(st, 'sHappy', seat);
     else if (t < E.gone[1]) spin(E.spin);
     else st.sprite = 'sHappy';
     say(E.stun + 100, E.smack, '输了'); say(E.smack + 300, E.sit, '砸到脸');
@@ -3106,53 +3152,32 @@ class Component extends DCLogic {
   // The 直播 daily (LIVE): o.mishap the stream freezes. Her spot stays FOOT; the ring light stands at her left.
   live(t, st, o, line) {
     st._t = t;
-    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / ANCHOR;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
-    const im = this.props.ringlight, w = im.width * k, h = im.height * k;
-    const ring = st.ring = { x: L.ring, y: FOOT.y, w, h, ...this.popped(t, L.up, E.gone) };
-    st.fx.push(['flash', L.up, 0.8, { x: ring.x, y: ring.y - h / 2 }], ['flash', E.gone[0], 0.8, { x: ring.x, y: ring.y - h / 2 }]);
-    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
-    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
-    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
-    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), 'fox'];
-    const mark = order[Math.floor(r() * (order.length - 2))];
-    const foxU = t - L.first - (order.length - 1) * L.every - L.foxIn;   // since the fox landed
-    const turned = foxU >= L.fox.mark[0] && foxU < L.fox.mark[1];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E, turned && f === mark, mark, o.mishap));
-    // two of one fan: it starts (a hop and a !, its surprised drawing alone was too small to see) and so does she, till the
-    // fox's poof (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”)
-    const twin = t - foxU + L.fox.mark[0], delight = t - foxU + L.fox.cheer, m = st.fans.find(f => f?.key === mark);
-    // (its ! over the outer corner of its own head: on the arc the fans sit close, and by its head on its right the ! was
-    // read as its neighbour's; out past it, the ones at the arc's ends had it off the page)
-    if (m && t >= twin && t < twin + 900) {
-      m.y -= 9 * bump(t, twin, twin + 280);
-      st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx || 1), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
-    }
-    if (t >= twin && t < delight) { st.fx.push(['bang', twin], ['shock', twin]); st.y -= 10 * bump(t, twin, twin + 300); }
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, k = H / ANCHOR, say = this.sayer(st, t, o, line), ring = this.liveStage(st, t, o), { w, h } = ring;
+    // two of one fan (liveStage): she starts too, till she cheers with them
+    if (t >= L.twin && t < L.delight) { st.fx.push(['bang', L.twin], ['shock', L.twin]); st.y -= 10 * bump(t, L.twin, L.twin + 300); }
     // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
     // bowing; frozen (as she cheers), then startled and hiding her face
-    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
-      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy'], [E.bow, 'bow'], [E.leave, 'idle']] : [[E.bow, 'bow'], [E.leave, 'idle']])]);
+    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [L.twin, 'surprised'], [L.delight, 'cheer'],
+      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, '捧场'); say(E.bow + 100, E.leave + 600, '下播');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
-    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, phone = { x: ring.x, y: ring.y - 0.8 * h };
-    const sat = (sprite, p) => { st.sprite = sprite; st.sp = ['at', p.x, p.y]; };
-    const spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
+    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, [px, py] = L.phone;
+    const phone = { x: ring.x - w / 2 + px * k, y: ring.y - h + py * k }, spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
     if (t < L.spin) st.sprite = 'nod';
     else if (t < L.up + 400) spin(L.spin);
     else if (t < E.leave) {
-      if (!o.mishap || t < E.freeze + 300 || t >= E.thaw) sat(t >= L.first - 200 && t < E.cheer ? 'flag' : 'sHappy', top);
-      else if (t < E.bonk - 450) sat('surprised', top);
-      else sat('hide', { x: phone.x + 0.55 * SPRITE_H - 10 * bump(t, E.bonk - 120, E.bonk + 120), y: phone.y });
+      if (!o.mishap || t < E.freeze + 300 || t >= E.thaw) this.sat(st, t >= L.first - 200 && t < L.cheer ? 'flag' : 'sHappy', top);
+      else if (t < E.bonk - 450) this.sat(st, 'surprised', top);
+      else this.sat(st, 'hide', { x: phone.x + 0.55 * SPRITE_H - 10 * bump(t, E.bonk - 120, E.bonk + 120), y: phone.y });
     }
-    else if (t < E.gone[1]) spin(E.spin);
+    else if (t < E.gone[1]) spin(E.leave);
     else st.sprite = 'sHappy';
     if (o.mishap) {
       // her bubble stops mid-word as the picture does; blocks over her and the buffering wheel on her; the fans' flashes
       if (t >= E.freeze - 500 && t < E.thaw) st.bubble = { text: this.saying('卡住', o.seed + E.freeze), t: Math.min(t, E.freeze) - E.freeze + 500 };
       if (t >= E.freeze && t < E.thaw) st.fx.push(['fanFx', E.freeze, 'mosaic', null, E.thaw - E.freeze], ['fanFx', E.freeze, 'loading', null, E.thaw - E.freeze]);
-      st.fans.forEach((f, i) => { if (f && t >= E.laugh) st.fx.push(['fanFx', E.laugh + 150 + i * 110, 'snap', { x: f.x, y: f.y }]); });
+      if (t >= E.laugh) st.fans.forEach((f, i) => st.fx.push(['fanFx', E.laugh + 150 + i * 110, 'snap', { x: f.x, y: f.y }]));
       if (t >= E.bonk) { st.fx.push(['impact', E.bonk, { x: phone.x + 12, y: phone.y }]); st.shake = [[E.bonk, 2, 200]]; }
       // going on, she starts: a jolt, a ! by her head; then she hides her face
       if (t >= E.thaw) { st.fx.push(['bang', E.thaw], ['shock', E.thaw]); st.y -= 12 * bump(t, E.thaw, E.thaw + 320); }
@@ -3161,99 +3186,109 @@ class Component extends DCLogic {
     return st;
   }
 
-  // One fan of the 直播 daily, u ms after its turn (LIVE.first + its place in the order x every), t the show's time:
+  // The 直播's ring light (st.ring, and returned) and 捧场大哥 (st.fans) at t of it, their effects in st.fx; nothing of hers and no
+  // line picked (no die cast): a 直播 cut short is worked out at the cut with it again, for what is left of it to fly off.
+  liveStage(st, t, o) {
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / ANCHOR, im = this.props.ringlight;
+    const ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w: im.width * k, h: im.height * k }, [L.up, E.gone]);
+    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
+    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
+    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
+    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
+    const mark = order[Math.floor(r() * (order.length - 2))];
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
+    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
+    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
+    // till she cheers with them (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”); its ! over the outer corner of its
+    // own head (on the arc the fans sit close, and by its head on its right the ! was read as its neighbour's; out past it, the
+    // ones at the arc's ends had it off the page)
+    if (t >= L.twin && t < L.delight) {
+      const m = st.fans.find(f => f.key === mark);
+      m.pose = 'surprised';
+      if (t < L.twin + 900) {
+        m.y -= 9 * bump(t, L.twin, L.twin + 280);
+        st.fx.push(['fanFx', L.twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
+      }
+    }
+    return ring;
+  }
+
+  // One fan of the 直播 daily, u ms after its turn (LIVE.first + its place in the order i x every), t the show's time:
   // coming in along its way, its own act at its seat, cheering, laughing at the frozen stream, leaving; null before it
-  // comes. marked: it is the one the fox looks like, turned round surprised; mark: that one (the fox is drawn as it).
-  fanState(st, f, i, u, t, E, marked, mark, mishap) {
+  // comes.
+  fanState(st, f, i, t, E) {
+    const L = LIVE, turn = L.first + i * L.every, u = t - turn;
     if (u < 0) return null;
-    const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex, ey] = F.from, landed = t - u + inn;
+    const F = FANS[f], inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = turn + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
     const fx = (from, kind, p, ...more) => st.fx.push(['fanFx', from, kind, p, ...more]);
-    // its way in (p 0 to 1; out it goes the same way back): runners and hoppers at an even pace, fliers slowing down
-    const way = p => {
-      const v = ease(p), even = ['run', 'hop', 'bounce'].includes(F.go), x = ex + (sx - ex) * (even ? p : v), y = ey + (sy - ey) * v;
-      switch (F.go) {
-        case 'dive': return { x, y, rot: (1 - v) * 4 * Math.PI };
-        case 'bounce': return { x, y: y - 34 * Math.abs(Math.sin(3 * Math.PI * p)) * (1 - 0.5 * p) };
-        case 'hop': return { x, y: y - 26 * Math.abs(Math.sin(2 * Math.PI * p)) };
-        case 'run': return { x, y: y - 3 * Math.abs(Math.sin(14 * Math.PI * p)) };
-        case 'fly': return { x, y, rot: -0.18 * (1 - v) };
-        case 'drift': return { x, y, rot: 0.22 * Math.sin(5 * p) * (1 - v) };
-        case 'swim': return { x, y: y + 7 * Math.sin(8 * p) * (1 - v) };
-        case 'leap': return { x, y: ey + (sy - ey) * p * p };
-      }
-    };
     const leave = E.leave + i * 60;
+    if (F.go === 'dive') fx(turn, 'starTrail', null, F, inn);   // drawFanFx fades it out after it lands
     if (u < inn || t >= leave) {
       const p = u < inn ? u / inn : 1 - k01(t, leave, leave + 600);
-      Object.assign(fan, way(p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && F.enter !== 'disguise' && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
-      if (F.go === 'dive' && u < inn) fx(t - u, 'starTrail', null, F.from, F.seat, inn);
-      if (f === 'fox' && u < inn) fan.as = mark;
+      Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
       return fan;
     }
-    const w = u - inn;   // since it landed: its own act
+    // since it landed: its own act, its poses from a till b (on) and its effects from ms on (after), at its seat or by it
+    const w = u - inn, on = (a, b) => w >= a && w < b, after = (ms, kind, p, ...more) => { if (w >= ms) fx(landed + ms, kind, p, ...more); };
+    const seat = { x: sx, y: sy }, head = { x: sx + 28, y: sy - 44 };
     switch (f) {
-      case 'star': if (w >= 100 && w < 800) fan.pose = 'toss'; if (w >= 250) fx(landed + 250, 'stardust', { x: sx, y: sy }); break;
+      case 'star': if (on(100, 800)) fan.pose = 'toss'; after(250, 'stardust', seat); break;
       case 'candy':
-        if (w >= 100 && w < 700) { fan.pose = 'puff'; fan.x += 2 * Math.sin(t / 25); }
-        else if (w >= 700 && w < 1100) fan.a = 0;
-        else if (w >= 1100 && w < 1500) fan.s = 0.4 + 0.6 * ease(k01(w, 1100, 1350)) + 0.08 * bump(w, 1250, 1500);
-        if (w >= 700) fx(landed + 700, 'candyBoom', { x: sx, y: sy });
+        if (on(100, 700)) { fan.pose = 'puff'; fan.x += 2 * Math.sin(t / 25); }
+        else if (on(700, 1100)) fan.a = 0;
+        else if (on(1100, 1500)) fan.s = 0.4 + 0.6 * ease(k01(w, 1100, 1350)) + 0.08 * bump(w, 1250, 1500);
+        after(700, 'candyBoom', seat);
         break;
       case 'bear':
-        if (w >= 100 && w < 800) fan.pose = 'forgot'; else if (w >= 800 && w < 1500) fan.pose = 'remember';
-        if (w >= 100) fx(landed + 100, 'mark', { x: sx + 28, y: sy - 44 }, '?', 700);
-        if (w >= 800) fx(landed + 800, 'mark', { x: sx + 28, y: sy - 44 }, '!', 700);
+        if (on(100, 800)) fan.pose = 'forgot'; else if (on(800, 1500)) fan.pose = 'remember';
+        after(100, 'mark', head, '?', 700); after(800, 'mark', head, '!', 700);
         break;
-      case 'catfish': if (w >= 100 && w < 1000) fan.pose = 'gift'; if (w >= 150) fx(landed + 150, 'pant', { x: sx + 30, y: sy - 2 }); break;
-      case 'drone': if (w >= 100 && w < 1300) fan.pose = 'cheer'; if (w >= 150) fx(landed + 150, 'ledHeart', { x: sx, y: sy - 4 }); break;
-      case 'nova': if (w >= 450 && w < 900) fan.pose = 'bat'; fx(landed, 'planet', { x: sx, y: sy }); break;
+      case 'catfish': if (on(100, 1000)) fan.pose = 'gift'; after(150, 'pant', { x: sx + 30, y: sy - 2 }); break;
+      case 'drone': if (on(100, 1300)) fan.pose = 'cheer'; after(150, 'ledHeart', { x: sx, y: sy - 4 }); break;
+      case 'nova': if (on(450, 900)) fan.pose = 'bat'; after(0, 'planet', seat); break;
       case 'submarine':
-        if (w >= 100 && w < 700) fan.pose = 'look'; else if (w >= 700 && w < 1500) fan.pose = 'cheer';
-        if (w >= 700) fx(landed + 700, 'heartBubbles', { x: sx + 2, y: sy - 38 });
+        if (on(100, 700)) fan.pose = 'look'; else if (on(700, 1500)) fan.pose = 'cheer';
+        after(700, 'heartBubbles', { x: sx + 2, y: sy - 38 });
         break;
       case 'monkey':
-        if (w >= 100 && w < 600) { const p = k01(w, 100, 600); fan.pose = 'ball'; fan.rot = -2 * Math.PI * ease(p); fan.y -= 34 * Math.sin(Math.PI * p); }
-        if (w >= 600) fx(landed + 600, 'lantern', { x: sx - 24, y: sy + 8 });
+        if (on(100, 600)) { const p = k01(w, 100, 600); fan.pose = 'ball'; fan.rot = -2 * Math.PI * ease(p); fan.y -= 34 * Math.sin(Math.PI * p); }
+        after(600, 'lantern', { x: sx - 24, y: sy + 8 });
         break;
-      case 'fox':   // as the other one till its poof: a puff of smoke, at its thickest the fox is there
-        if (w < L.fox.poof) { fan.pose = 'disguise'; fan.as = mark; } else fan.pose = 'reveal';
-        if (w >= L.fox.poof - 200) fx(landed + L.fox.poof - 200, 'poof', { x: sx, y: sy });
+      case 'fox':   // disguised (live draws it as another) till its poof: a puff of smoke, at its thickest the fox is there
+        fan.pose = w < L.fox.poof ? 'disguise' : 'reveal';
+        after(L.fox.poof - 200, 'poof', seat);
         break;
     }
-    // all of them cheering, then laughing at her frozen picture till it goes on
-    if (t >= E.cheer) fan.pose = mishap && t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
-    else if (marked) fan.pose = 'surprised';
+    // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)
+    if (t >= L.cheer) fan.pose = t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
     return fan;
   }
 
   fanCell(f, pose) { return this.cells[FANS[f].sheet][FANS[f].cells.indexOf(pose)]; }
 
-  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler: a change of its pose plays its in-betweens
-  // (FANTRANS, either way round) 90 ms each, as hers do; turning round (flip) it changes at once. The fox in disguise
-  // (p.as) is drawn as that one, idle.
-  drawFan(g, p) {
-    const rt = performance.now(), pv = (this.fanPv ??= {})[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
-    const tw = (x, y) => this.fanTweens[`${p.key}:${x}>${y}`] || this.fanTweens[`${p.key}:${y}>${x}`]?.slice().reverse();
-    if (p.pose !== pv.pose) Object.assign(pv, { tween: !!pv.flip === !!p.flip && tw(pv.pose, p.pose) || null, pose: p.pose, at: rt });
-    pv.flip = p.flip;
+  // A fan at p (its drawing's centre), FAN_H tall by its idle ruler: a change of its pose from how it last stood (pvs, its
+  // 直播's) plays its in-betweens (FANTRANS) either way round (tweenNow). The fox in disguise (p.as) is drawn as that one, idle.
+  drawFan(g, p, pvs) {
+    const rt = performance.now(), pv = pvs[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
+    const [, f] = this.tweenNow(pv, p, (a, b) => either(this.fanTweens[p.key], a, b), rt);
     if (!p.a) return;
-    const f = pv.tween?.[Math.floor((rt - pv.at) * this.cfg.speed / 90)], c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
+    const c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
     g.save(); g.globalAlpha = p.a; g.translate(p.x, p.y); g.rotate(p.rot); if (p.flip) g.scale(-1, 1);
     g.drawImage(c.im, c.x, c.y, c.w, c.h, (c.x - c.cx) * k, (c.y - c.cy) * k, c.w * k, c.h * k);
     g.restore();
   }
 
   // The 直播 daily's own effects (['fanFx', from, kind, p, ...more], t since from): at a fan (p, on the page) or on her.
-  drawFanFx(g, kind, t, p, more, her, { star, heart, r }) {
-    const fade = (u, life, out = 300) => u < 0 || u > life ? 0 : Math.min(1, (life - u) / out);
+  drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
+    const gold = ['#FFF6B0', '#FFE27A', '#fff'];   // the shooting star's sparkles
     switch (kind) {
       case 'starTrail': {   // sparkles left along the shooting star's way in
-        const [from, seat, inn] = more;
+        const [F, inn] = more;
         for (let i = 1; i <= 8; i++) {
           const u = t - i * 55; if (u < 0 || u > inn) continue;
-          const v = ease(u / inn), x = from[0] + (seat[0] - from[0]) * v, y = from[1] + (seat[1] - from[1]) * v;
-          star(x, y, 9 - i * 0.8, ['#FFF6B0', '#FFE27A', '#fff'][i % 3], (1 - i / 9) * (t < inn + 300 ? 1 : 0));
+          const { x, y } = fanWay(F, u / inn);
+          star(x, y, 9 - i * 0.8, gold[i % 3], (1 - i / 9) * (1 - k01(t, inn, inn + 300)));
         }
         break;
       }
@@ -3262,7 +3297,7 @@ class Component extends DCLogic {
         for (let i = 0; i < 12; i++) {
           const u = t - i * 45; if (u < 0 || u > 1300) continue;
           const q = u / 1300, ang = Math.PI * (1.05 + 0.9 * i / 11), d = 26 + 46 * ease(Math.min(1, u / 500));
-          star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8 - 30 * q, (6 + r() * 5) * (0.75 + 0.25 * Math.sin(u / 70 + i)), ['#FFF6B0', '#FFE27A', '#fff'][i % 3], 1 - q * q);
+          star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8 - 30 * q, (6 + r() * 5) * (0.75 + 0.25 * Math.sin(u / 70 + i)), gold[i % 3], 1 - q * q);
         }
         break;
       case 'candyBoom': {   // a puff, and little wrapped candies flying out and falling
@@ -3273,7 +3308,7 @@ class Component extends DCLogic {
           // (out and slowing down, drifting up a little; falling down after the burst read as something dripping from it)
           // (its sides and top only: none goes straight down from under it)
           const a = (150 + 240 * i / 13) * Math.PI / 180 + r() * 0.15, d = (60 + r() * 30) * (1 - (1 - Math.min(1, t / 900)) ** 2), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d * 0.8 - 0.02 * t;
-          g.save(); g.globalAlpha = fade(t, 1500, 500); g.translate(x, y); g.rotate(t / 160 + i); g.fillStyle = cols[i % 5];
+          g.save(); g.globalAlpha = life(t, 0, 1000, 500); g.translate(x, y); g.rotate(t / 160 + i); g.fillStyle = cols[i % 5];
           g.beginPath(); g.ellipse(0, 0, 5, 4, 0, 0, Math.PI * 2); g.fill();
           for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 4, 0); g.lineTo(s * 9, -3); g.lineTo(s * 9, 3); g.closePath(); g.fill(); }
           g.restore();
@@ -3281,10 +3316,9 @@ class Component extends DCLogic {
         break;
       }
       case 'mark': {   // a ? or a ! by its head
-        const [ch, life] = more, a = fade(t, life, 200); if (!a) break;
+        const [ch, span] = more, a = life(t, 0, span - 200, 200); if (!a) break;
         const s = t < 120 ? 0.5 + 0.5 * ease(t / 120) : 1;
-        g.save(); g.globalAlpha = a; g.translate(p.x, p.y); g.scale(s, s); g.font = `900 30px ${SANS}`; g.textAlign = 'center';
-        g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText(ch, 0, 0); g.fillStyle = ch === '!' ? '#FF5A6E' : '#7C6CF0'; g.fillText(ch, 0, 0); g.restore();
+        g.save(); g.globalAlpha = a; g.translate(p.x, p.y); g.scale(s, s); glyph(ch, 30, ch === '!' ? '#FF5A6E' : '#7C6CF0'); g.restore();
         break;
       }
       case 'pant':   // out of breath: little puffs from its mouth
@@ -3318,7 +3352,7 @@ class Component extends DCLogic {
           g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill();
           g.beginPath(); g.ellipse(0, 0, 17, 5, 0, 0, Math.PI); g.stroke(); g.restore();
         } else {
-          const u = t - 900, a = fade(u, 800, 400);
+          const u = t - 900, a = life(u, 0, 400, 400);
           for (let i = 0; i < 10; i++) { const ang = i / 10 * Math.PI * 2, d = 8 + u * 0.07; star(fly.x + Math.cos(ang) * d, fly.y + Math.sin(ang) * d, 6, ['#FFD6EC', '#9FD8FF', '#fff'][i % 3], a); }
           star(fly.x, fly.y, 14 * (1 - u / 800) + 4, '#fff', a);
         }
@@ -3328,18 +3362,19 @@ class Component extends DCLogic {
         for (let i = 0; i < 6; i++) {
           const u = t - i * 140; if (u < 0 || u > 1400) continue;
           const x = p.x + 8 * Math.sin(u / 180 + i * 2), y = p.y - u * 0.08, s = 10 + i % 3 * 3;
-          g.save(); g.globalAlpha = 0.9 * fade(u, 1400, 500); heart(x, y - s, s, 0.55); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x - s * 0.2, y - s * 0.6, s * 0.12, 0, Math.PI * 2); g.stroke(); g.restore();
+          const a = life(u, 0, 900, 500);   // (heart sets its own alpha: it fades with the shine)
+          heart(x, y - s, s, 0.55 * a); g.save(); g.globalAlpha = 0.9 * a; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x - s * 0.2, y - s * 0.6, s * 0.12, 0, Math.PI * 2); g.stroke(); g.restore();
         }
         break;
       case 'lantern': {   // the lantern brightening, warm specks of light rising from it
         if (t > 1500) break;
-        const a = fade(t, 1500, 500);
+        const a = life(t, 0, 1000, 500);
         g.save(); g.globalAlpha = 0.7 * a * (0.8 + 0.2 * Math.sin(t / 90)); const gr = g.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34); gr.addColorStop(0, 'rgba(255,214,140,0.9)'); gr.addColorStop(1, 'rgba(255,170,90,0)'); g.fillStyle = gr; g.fillRect(p.x - 34, p.y - 34, 68, 68); g.restore();
         for (let i = 0; i < 8; i++) { const u = t - i * 120; if (u < 0 || u > 1100) continue; g.save(); g.globalAlpha = a * (1 - u / 1100); g.fillStyle = i % 2 ? '#FFD98A' : '#FFB86B'; g.beginPath(); g.arc(p.x + (r() - 0.5) * 40 + 6 * Math.sin(u / 150 + i), p.y - 10 - u * 0.06, 2.5, 0, Math.PI * 2); g.fill(); g.restore(); }
         break;
       }
       case 'mosaic': {   // the frozen picture breaking into blocks over her face and here and there on her
-        const [life] = more; if (t > life) break;
+        const [span] = more; if (t > span) break;
         const B = 14, rr = seeded(Math.floor(t / 180) + 7), cols = ['#3A2A2E', '#F3D3C2', '#E8B9A8', '#2B2B33', '#C9A08F', '#FFFFFF'];
         g.save(); g.globalAlpha = 0.85;
         for (let y = her.y + her.h * 0.08; y < her.y + her.h * 0.42; y += B) for (let x = her.x + her.w * 0.2; x < her.x + her.w * 0.8; x += B) if (rr() < 0.4) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(Math.round(x), Math.round(y), B, B); }
@@ -3347,7 +3382,7 @@ class Component extends DCLogic {
         g.restore(); break;
       }
       case 'loading': {   // the buffering wheel over her, as on a frozen stream
-        const [life] = more; if (t > life) break;
+        const [span] = more; if (t > span) break;
         const c = { x: her.x + her.w / 2, y: her.y + her.h * 0.55 };
         g.save(); g.globalAlpha = k01(t, 0, 200); g.fillStyle = 'rgba(30,30,40,0.6)'; g.beginPath(); g.arc(c.x, c.y, 42, 0, Math.PI * 2); g.fill();
         for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.floor(t / 110) * Math.PI / 4; g.globalAlpha = k01(t, 0, 200) * (0.25 + 0.75 * i / 7); g.fillStyle = '#fff'; g.beginPath(); g.arc(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26, 6, 0, Math.PI * 2); g.fill(); }
@@ -3439,7 +3474,7 @@ class Component extends DCLogic {
   cos(t, st, o, line) {
     st._t = t;
     const c = COS[costumeOf(o)], end = DAILY.cos[0] + (o.mishap ? DAILY.cos[1] : 0), back = end - 900;
-    const say = (from, until, key) => { if (t >= from && t < until) st.bubble = { text: key ? this.saying(key, o.seed + from) : line, t: t - from }; };
+    const say = this.sayer(st, t, o, line);
     st.fx.push(['flash', 700, 0.8], ['flash', back + 700, 0.8]);
     if (t < 700) { this.dress(st, t, 0, 700); return st; }
     if (t >= back + 700) { st.sprite = 'sHappy'; return st; }
@@ -4010,7 +4045,7 @@ class Component extends DCLogic {
         if (c.opts.kept) for (const a of [300, 1100]) st.y -= 12 * bump(now - c.start, a, a + 320);   // saved by the gift, she cheers (kept)
       }
       else if (c && now < c.start + c.pre) { st = this.base(); st.pose = 'awake'; st.sprite = 'surprised'; st.fx.push(['bang', c.start], ['shock', c.start], ['sweat', c.start + 200]); st.y -= 10 * bump(now - c.start, 0, 300); st.bubble = { text: this.fill(c.wakeLine), t: now - c.start }; }
-      else if (c) { st = this.eventState(c.name, now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }, this.fill(c.line, c.name, c.opts)); if (c.name === '城堡' && st.bubble?.at) st.bubble.text = this.fill(c.gateLine || (c.gateLine = this.pick('城堡·门口'))); }
+      else if (c) { st = this.eventState(c.name, ...this.showAt(c, now), this.fill(c.line, c.name, c.opts)); if (c.name === '城堡' && st.bubble?.at) st.bubble.text = this.fill(c.gateLine || (c.gateLine = this.pick('城堡·门口'))); }
       // only blind boxes have a state of their own while the round comes in (she shakes them); gifts have played at once,
       // and once their show is over she is herself again, not holding the 中礼物's box (she used to pick it up after a
       // plain thank-you, until the round's 3 s were up)
@@ -4026,6 +4061,7 @@ class Component extends DCLogic {
       if (this.cfg.game) st = this.gameState(st, now);
     } else st = this.sceneState(now);
     this.draw(canvas.getContext('2d'), st, now);
+    this.cut = null;
   }
 
   demo(now) {
@@ -4068,15 +4104,18 @@ class Component extends DCLogic {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / ANCHOR * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt)) * this.cfg.speed;
     this.rt = rt;
-    // the 直播 daily's ring light and fans; cut short by an event, the fans fly back the way they came and the light
-    // shrinks away in LIVE_GO ms (they used to vanish)
-    if (st.fans) this.liveHeld = { fans: st.fans, ring: st.ring };
-    else if (this.liveHeld) { this.liveBack = { ...this.liveHeld, at: rt }; this.liveHeld = null; }
-    const gone = this.liveBack && ease(k01((rt - this.liveBack.at) * this.cfg.speed, 0, LIVE_GO));
-    if (gone >= 1) this.liveBack = null;
-    const fans = st.fans || this.liveBack?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
-    const ring = st.ring || this.liveBack && { ...this.liveBack.ring, a: this.liveBack.ring.a * (1 - gone), s: this.liveBack.ring.s * (1 - 0.3 * gone) };
-    if (ring) this.drawPopped(g, this.props.ringlight, ring);
+    // the 直播 daily's ring light and fans, each 直播's own (pv: how each fan last stood in it, kept with its 直播 by letGo); cut
+    // short by an event or by another 直播, the fans fly back the way they came and the light shrinks away in LIVE_GO ms (they
+    // used to vanish), each 直播's going on as it was
+    const live = st.fans && { fans: st.fans, ring: st.ring, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
+    // (cut short, as it was at the cut: those gone by then do not come back)
+    const atCut = (h, cut) => { const s = { fx: [] }, ring = this.liveStage(s, ...this.showAt(h.of, cut.now)); return { ...h, fans: s.fans, ring }; };
+    const lives = [...this.letGo('live', live, rt, LIVE_GO, atCut).map(({ u, ...b }) => {
+      const gone = ease(u);
+      return { ...b, fans: b.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) }),
+        ring: { ...b.ring, a: b.ring.a * (1 - gone), s: b.ring.s * (1 - 0.3 * gone) } };
+    }), live].filter(Boolean);
+    for (const { ring } of lives) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
     const bub = st.bubble?.text && this.bubbleBox(g, st, her, this.bubSide);
     this.bubSide = bub?.side;
@@ -4085,13 +4124,9 @@ class Component extends DCLogic {
     if (sp) { this.trail = (this.trail || []).filter(q => rt - q.rt < 420); if (st.sprite === 'glow') this.trail.push({ x: sp.x, y: sp.y, rt }); }
     for (const f of st.fx) if (BACK.has(f[0])) this.drawFx(g, f, st, her, now);
     if (st.bill) this.drawBill(g, st.bill);   // behind her: a long card comes down behind her hair
-    if (st.intel) { this.drawIntel(g, st.intel); this.intelHeld = st.intel; }
+    if (st.intel) this.drawIntel(g, st.intel);
     // cut off by a bigger show, the card rolls itself up where it hung, as at its own end (it used to vanish)
-    else if (this.intelHeld) { this.intelBack = { ...this.intelHeld, at: rt }; this.intelHeld = null; }
-    if (this.intelBack) {
-      const f = this.intelBack, u = k01((rt - f.at) * this.cfg.speed, 0, INTEL.roll[1] - INTEL.roll[0]);
-      if (u >= 1) this.intelBack = null; else this.drawIntel(g, { ...f, reveal: f.reveal * (1 - ease(u)) });
-    }
+    for (const intel of this.letGo('intel', st.intel, rt, INTEL.roll[1] - INTEL.roll[0])) this.drawIntel(g, { ...intel, reveal: intel.reveal * (1 - ease(intel.u)) });
     if (sp && st.sBehind) this.drawSprite(g, st, sp, now);
     if (!st.hide) this.drawHer(g, herSt, now);
     // the hot-pot table in front of her, over her legs; what she holds over it (her drawings at it) over it again
@@ -4104,7 +4139,7 @@ class Component extends DCLogic {
       if (u >= 1) this.signBack = null; else flying({ x: f.x + (to.x - f.x) * u, y: f.y + (to.y - f.y) * u, a: f.a * (1 - u), k: 1 - 0.85 * u }, f.words);
     }
     if (sp && !st.sBehind && !st.sOver) this.drawSprite(g, st, sp, now);
-    if (fans) for (const f of fans) if (f) this.drawFan(g, f);
+    for (const { fans, pv } of lives) for (const f of fans) if (f) this.drawFan(g, f, pv);
     if (st.gift) this.drawGift(g, st.gift);
     for (const f of st.fx) if (!BACK.has(f[0])) this.drawFx(g, f, st, her, now);
     if (this.cfg.game) { this.drawGame(g, st, now, her, bub); this.drawBuzzer(g, now); }
@@ -4112,6 +4147,23 @@ class Component extends DCLogic {
     if (bub) this.drawBubble(g, st.bubble, bub);
     g.restore();
     if (this.cfg.caption) this.drawCaption(g, st, now, px, py);
+  }
+
+  // What a show draws while it lasts (v, kept as this[name + 'Held'] with the show it is in, of) and, gone from it or its show
+  // gone, lets go of over ms (this[name + 'Back']): its show going on, from now as it was; cut short by another show (or another
+  // of its own), from the cut as it was then (was: worked out again at the cut, what was drawn last maybe long before; else
+  // that). Its show over by its own time, it is gone from the page already and is dropped (drawn a frame late, it came back).
+  // Each one still going, what it was with u, how far it has gone (0 to 1).
+  letGo(name, v, rt, ms, was = h => h) {
+    const held = name + 'Held', back = name + 'Back', h = this[held];
+    if (h && (!v || h.of !== this.cur)) {
+      const cut = this.cut?.of === h.of && this.cut, gone = h.of === this.cur ? { ...h, at: rt } : cut ? { ...was(h, cut), at: cut.at } : null;
+      if (gone) this[back] = [...this[back] || [], gone];
+      this[held] = null;
+    }
+    if (v) this[held] = { ...v, of: this.cur };
+    this[back] = this[back]?.map(b => ({ ...b, u: k01((rt - b.at) * this.cfg.speed, 0, ms) })).filter(b => b.u < 1);
+    return this[back] || [];
   }
 
   cell(name, set = POSE) {
@@ -4188,7 +4240,7 @@ class Component extends DCLogic {
     // the in-betweens), and once it is out of her hands it flies back into her sprite (frame: signBack)
     this.signShown = !!c.sign;
     if (c.sign) { const words = this.signWords = st.sign || this.signWords || []; this.drawSignOn(g, c, b, words); this.signHeld = { ...this.signSpot({ ...st, x }, c), words }; }
-    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: rt }; this.signHeld = null; }   // (signFly: her show carries it on)
+    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: this.cut?.at ?? rt }; this.signHeld = null; }   // (signFly: her show carries it on)
     g.restore();
   }
 
@@ -4459,12 +4511,14 @@ class Component extends DCLogic {
     const star = (x, y, rad, color, a) => { g.save(); g.globalAlpha = a; g.fillStyle = color; g.beginPath(); for (let i = 0; i < 8; i++) { const ang = i * Math.PI / 4, rr = i % 2 ? rad * 0.32 : rad; g.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr); } g.closePath(); g.fill(); g.restore(); };
     const heart = (x, y, s, a) => { g.save(); g.globalAlpha = a; g.fillStyle = '#FF7FA8'; g.beginPath(); g.moveTo(x, y + s * 0.3); g.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3); g.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s); g.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3); g.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3); g.fill(); g.restore(); };
     const giftBox = (x, y, b, rot = 0) => this.giftIcon(g, x, y, b, rot);
+    // a manga symbol ch, px tall, outlined in white, at the origin
+    const glyph = (ch, px, color) => { g.font = `900 ${px}px ${SANS}`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText(ch, 0, 0); g.fillStyle = color; g.fillText(ch, 0, 0); };
     // a little flame at (x, y), s its size: an orange tongue and a yellow one in it
     const flame = (x, y, s) => { for (const [r, col] of [[s, '#FF6A2B'], [s * 0.55, '#FFD45E']]) { g.fillStyle = col; g.beginPath(); g.moveTo(x, y - 18 * r); g.quadraticCurveTo(x + 9 * r, y - 4 * r, x, y + 6 * r); g.quadraticCurveTo(x - 9 * r, y - 4 * r, x, y - 18 * r); g.fill(); } };
     // one of her props at her scale, turned by rot about (x, y): its middle, or px of its width from its left
     const prop = (im, x, y, rot, px = 0.5) => { const s = H / ANCHOR; g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(im, -im.width * s * px, -im.height * s / 2, im.width * s, im.height * s); g.restore(); };
     switch (type) {
-      case 'fanFx': this.drawFanFx(g, f[2], t, f[3], f.slice(4), her, { star, heart, r }); break;
+      case 'fanFx': this.drawFanFx(g, f[2], t, f[3], f.slice(4), her, { star, heart, r, life, glyph }); break;
       // Her frizzed hair smoothed by the sprite's magic (smooth): stars gather and circle her head (at f[2], f[3]),
       // brightening, for f[4] before its last pat lands; then a soft glow blooms over it and they fall down her hair as glitter.
       case 'hairMagic': {
@@ -4500,7 +4554,7 @@ class Component extends DCLogic {
         const a = life(t, 140, 700, 200); if (!a) break;
         const s = t < 140 ? 0.4 + 0.75 * ease(t / 140) : 1 + 0.15 * Math.max(0, 1 - (t - 140) / 160);
         g.save(); g.globalAlpha = a; g.translate(headL.x - 14, headL.y - 4); g.rotate(-0.2); g.scale(s, s);
-        g.font = `900 34px ${SANS}`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText('!', 0, 0); g.fillStyle = '#FF5A6E'; g.fillText('!', 0, 0);
+        glyph('!', 34, '#FF5A6E');
         g.strokeStyle = '#FF5A6E'; g.lineWidth = 3;
         for (const k of [-1, 0, 1]) { const ang = -Math.PI / 2 + k * 0.6 - 0.2; g.beginPath(); g.moveTo(Math.cos(ang) * 26, Math.sin(ang) * 26 - 10); g.lineTo(Math.cos(ang) * 36, Math.sin(ang) * 36 - 10); g.stroke(); }
         g.restore(); break;

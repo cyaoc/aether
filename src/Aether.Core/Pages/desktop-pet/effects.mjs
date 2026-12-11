@@ -1,5 +1,5 @@
 // The shows' effects (design package README 7.1), drawn by code on the 桌宠页's canvas, as the board draws them.
-import { FOOT, H, PAGE, SETTLE, ease, k01, seeded } from './engine.mjs';
+import { FOOT, H, PAGE, SETTLE, ease, fanWay, k01, seeded } from './engine.mjs';
 import { SANS } from '../gift-board/paint.mjs';
 
 // Effects drawn behind her (glows, rays, focus lines, rings on the ground, speed lines); the rest go in front. (seamGlow: the
@@ -26,11 +26,14 @@ export function drawFx(g, f, st, her, now, pet) {
   const glow = a => `rgba(${st.glow || '255,236,170'},${a})`;
   const star = (x, y, rad, color, a) => drawStar(g, x, y, rad, color, a);
   const heart = (x, y, s, a) => { g.save(); g.globalAlpha = a; g.fillStyle = '#FF7FA8'; g.beginPath(); g.moveTo(x, y + s * 0.3); g.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.3); g.bezierCurveTo(x - s * 0.5, y + s * 0.6, x, y + s * 0.8, x, y + s); g.bezierCurveTo(x, y + s * 0.8, x + s * 0.5, y + s * 0.6, x + s * 0.5, y + s * 0.3); g.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.3); g.fill(); g.restore(); };
+  // a manga symbol ch, px tall, outlined in white, at the origin
+  const glyph = (ch, px, color) => { g.font = `900 ${px}px ${SANS}`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText(ch, 0, 0); g.fillStyle = color; g.fillText(ch, 0, 0); };
   // a little flame at (x, y), s its size: an orange tongue and a yellow one in it
   const flame = (x, y, s) => { for (const [r, col] of [[s, '#FF6A2B'], [s * 0.55, '#FFD45E']]) { g.fillStyle = col; g.beginPath(); g.moveTo(x, y - 18 * r); g.quadraticCurveTo(x + 9 * r, y - 4 * r, x, y + 6 * r); g.quadraticCurveTo(x - 9 * r, y - 4 * r, x, y - 18 * r); g.fill(); } };
   // one of her props at her scale, turned by rot about (x, y): its middle, or px of its width from its left
   const prop = (im, x, y, rot, px = 0.5) => { const s = H / pet.art.anchor; g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(im, -im.width * s * px, -im.height * s / 2, im.width * s, im.height * s); g.restore(); };
   switch (type) {
+    case 'fanFx': drawFanFx(g, f[2], t, f[3], f.slice(4), her, { star, heart, r, life, glyph }); break;
     // Her frizzed hair smoothed by the sprite's magic (smooth): stars gather and circle her head (at f[2], f[3]), brightening,
     // for f[4] before its last pat lands; then a soft glow blooms over it and they fall down her hair as glitter.
     case 'hairMagic': {
@@ -65,7 +68,7 @@ export function drawFx(g, f, st, her, now, pet) {
       const a = life(t, 140, 700, 200); if (!a) break;
       const s = t < 140 ? 0.4 + 0.75 * ease(t / 140) : 1 + 0.15 * Math.max(0, 1 - (t - 140) / 160);
       g.save(); g.globalAlpha = a; g.translate(headL.x - 14, headL.y - 4); g.rotate(-0.2); g.scale(s, s);
-      g.font = `900 34px ${SANS}`; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.strokeText('!', 0, 0); g.fillStyle = '#FF5A6E'; g.fillText('!', 0, 0);
+      glyph('!', 34, '#FF5A6E');
       g.strokeStyle = '#FF5A6E'; g.lineWidth = 3;
       for (const k of [-1, 0, 1]) { const ang = -Math.PI / 2 + k * 0.6 - 0.2; g.beginPath(); g.moveTo(Math.cos(ang) * 26, Math.sin(ang) * 26 - 10); g.lineTo(Math.cos(ang) * 36, Math.sin(ang) * 36 - 10); g.stroke(); }
       g.restore(); break;
@@ -616,5 +619,131 @@ export function drawFx(g, f, st, her, now, pet) {
       g.restore(); break;
     }
     case 'z': for (let i = 0; i < 3; i++) { const u = (now + i * 900) % 2700; g.save(); g.globalAlpha = Math.sin(Math.PI * u / 2700); g.fillStyle = '#C9D6FF'; g.font = `700 ${16 + i * 5}px ${SANS}`; g.fillText('Z', her.x + her.w * 0.75 + u * 0.02, her.y + 10 - u * 0.035); g.restore(); } break;
+  }
+}
+
+// The 直播 daily's own effects (['fanFx', from, kind, p, ...more], t since from): at a 捧场大哥 (p, on the page) or on her.
+function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
+  const gold = ['#FFF6B0', '#FFE27A', '#fff'];   // the shooting star's sparkles
+  switch (kind) {
+    case 'starTrail': {   // sparkles left along the shooting star's way in
+      const [F, inn] = more;
+      for (let i = 1; i <= 8; i++) {
+        const u = t - i * 55; if (u < 0 || u > inn) continue;
+        const { x, y } = fanWay(F, u / inn);
+        star(x, y, 9 - i * 0.8, gold[i % 3], (1 - i / 9) * (1 - k01(t, inn, inn + 300)));
+      }
+      break;
+    }
+    case 'stardust':   // flung out of its points: sparkles bursting out round its upper half and floating up, twinkling
+      for (let i = 0; i < 12; i++) {
+        const u = t - i * 45; if (u < 0 || u > 1300) continue;
+        const q = u / 1300, ang = Math.PI * (1.05 + 0.9 * i / 11), d = 26 + 46 * ease(Math.min(1, u / 500));
+        star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8 - 30 * q, (6 + r() * 5) * (0.75 + 0.25 * Math.sin(u / 70 + i)), gold[i % 3], 1 - q * q);
+      }
+      break;
+    case 'candyBoom': {   // a puff, and little wrapped candies flying out to its sides and over it, slowing down
+      if (t > 1500) break;
+      if (t < 260) { g.save(); g.globalAlpha = 1 - t / 260; g.fillStyle = '#FFE1EE'; g.beginPath(); g.arc(p.x, p.y, 20 + t * 0.12, 0, Math.PI * 2); g.fill(); g.restore(); }
+      const cols = ['#FF7FA8', '#FFD45E', '#7FD3FF', '#B9F28A', '#C9A7FF'];
+      for (let i = 0; i < 14; i++) {
+        const a = (150 + 240 * i / 13) * Math.PI / 180 + r() * 0.15, d = (60 + r() * 30) * (1 - (1 - Math.min(1, t / 900)) ** 2), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d * 0.8 - 0.02 * t;
+        g.save(); g.globalAlpha = life(t, 0, 1000, 500); g.translate(x, y); g.rotate(t / 160 + i); g.fillStyle = cols[i % 5];
+        g.beginPath(); g.ellipse(0, 0, 5, 4, 0, 0, Math.PI * 2); g.fill();
+        for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 4, 0); g.lineTo(s * 9, -3); g.lineTo(s * 9, 3); g.closePath(); g.fill(); }
+        g.restore();
+      }
+      break;
+    }
+    case 'mark': {   // a ? or a ! by its head
+      const [ch, span] = more, a = life(t, 0, span - 200, 200); if (!a) break;
+      const s = t < 120 ? 0.5 + 0.5 * ease(t / 120) : 1;
+      g.save(); g.globalAlpha = a; g.translate(p.x, p.y); g.scale(s, s); glyph(ch, 30, ch === '!' ? '#FF5A6E' : '#7C6CF0'); g.restore();
+      break;
+    }
+    case 'pant':   // out of breath: little puffs from its mouth
+      for (let i = 0; i < 3; i++) { const u = (t + i * 280) % 840; if (t > 900) break; g.save(); g.globalAlpha = 0.8 * (1 - u / 840); g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x + u * 0.03, p.y - u * 0.025, 4 + u * 0.008, 0, Math.PI * 2); g.fill(); g.restore(); }
+      break;
+    case 'ledHeart': {   // its light strip's glow drawing a heart of dots under it (it sits at the page's top), bursting into sparkles
+      if (t > 1700) break;
+      const a = t < 1100 ? 1 : 1 - k01(t, 1100, 1300), n = 16;
+      for (let i = 0; i < n; i++) {
+        if (t < i * 35) continue;
+        const th = i / n * Math.PI * 2, hx = 16 * Math.sin(th) ** 3, hy = -(13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th));
+        g.save(); g.globalAlpha = a; g.fillStyle = i % 2 ? '#FFB3D9' : '#D9B8FF'; g.shadowColor = '#FF8FC8'; g.shadowBlur = 8;
+        g.beginPath(); g.arc(p.x + hx * 1.6, p.y + 62 + hy * 1.6, 3.2, 0, Math.PI * 2); g.fill(); g.restore();
+      }
+      // once it is whole it bursts into sparkles, out from it
+      for (let i = 0; i < 10; i++) {
+        const u = t - 1100; if (u < 0) break;
+        const ang = i / 10 * Math.PI * 2, d = 28 + 0.06 * u;
+        star(p.x + Math.cos(ang) * d, p.y + 58 + Math.sin(ang) * d * 0.8 - 0.02 * u, 6, ['#FFB3D9', '#D9B8FF', '#fff'][i % 3], 1 - k01(u, 200, 600));
+      }
+      break;
+    }
+    case 'planet': {   // a little ringed planet drifts up to the kitten's paw, is batted off in a curve into the arc's middle and bursts into a star
+      if (t > 1700) break;
+      const v = ease(k01(t, 450, 900)), fly = t < 450 ? { x: p.x + 60 - 54 * ease(t / 450), y: p.y + 30 - 72 * ease(t / 450) } : { x: p.x + 6 - 96 * v, y: p.y - 42 + 100 * v - 50 * Math.sin(Math.PI * v) };
+      if (t < 900) {
+        g.save(); g.globalAlpha = k01(t, 0, 150); g.translate(fly.x, fly.y); g.rotate(-0.35);
+        g.strokeStyle = '#FFD6EC'; g.lineWidth = 3; g.beginPath(); g.ellipse(0, 0, 17, 5, 0, Math.PI, Math.PI * 2); g.stroke();
+        const gr = g.createLinearGradient(-10, -10, 10, 10); gr.addColorStop(0, '#9FD8FF'); gr.addColorStop(1, '#FFA8D6');
+        g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 10, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(0, 0, 17, 5, 0, 0, Math.PI); g.stroke(); g.restore();
+      } else {
+        const u = t - 900, a = life(u, 0, 400, 400);
+        for (let i = 0; i < 10; i++) { const ang = i / 10 * Math.PI * 2, d = 8 + u * 0.07; star(fly.x + Math.cos(ang) * d, fly.y + Math.sin(ang) * d, 6, ['#FFD6EC', '#9FD8FF', '#fff'][i % 3], a); }
+        star(fly.x, fly.y, 14 * (1 - u / 800) + 4, '#fff', a);
+      }
+      break;
+    }
+    case 'heartBubbles':   // heart-shaped bubbles rising out of the top of its tower
+      for (let i = 0; i < 6; i++) {
+        const u = t - i * 140; if (u < 0 || u > 1400) continue;
+        const x = p.x + 8 * Math.sin(u / 180 + i * 2), y = p.y - u * 0.08, s = 10 + i % 3 * 3;
+        const a = life(u, 0, 900, 500);   // (heart sets its own alpha: it fades with the shine)
+        heart(x, y - s, s, 0.55 * a); g.save(); g.globalAlpha = 0.9 * a; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x - s * 0.2, y - s * 0.6, s * 0.12, 0, Math.PI * 2); g.stroke(); g.restore();
+      }
+      break;
+    case 'lantern': {   // the lantern brightening, warm specks of light rising from it
+      if (t > 1500) break;
+      const a = life(t, 0, 1000, 500);
+      g.save(); g.globalAlpha = 0.7 * a * (0.8 + 0.2 * Math.sin(t / 90)); const gr = g.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34); gr.addColorStop(0, 'rgba(255,214,140,0.9)'); gr.addColorStop(1, 'rgba(255,170,90,0)'); g.fillStyle = gr; g.fillRect(p.x - 34, p.y - 34, 68, 68); g.restore();
+      for (let i = 0; i < 8; i++) { const u = t - i * 120; if (u < 0 || u > 1100) continue; g.save(); g.globalAlpha = a * (1 - u / 1100); g.fillStyle = i % 2 ? '#FFD98A' : '#FFB86B'; g.beginPath(); g.arc(p.x + (r() - 0.5) * 40 + 6 * Math.sin(u / 150 + i), p.y - 10 - u * 0.06, 2.5, 0, Math.PI * 2); g.fill(); g.restore(); }
+      break;
+    }
+    case 'mosaic': {   // the frozen picture breaking into blocks over her face and here and there on her
+      const [span] = more; if (t > span) break;
+      const B = 14, rr = seeded(Math.floor(t / 180) + 7), cols = ['#3A2A2E', '#F3D3C2', '#E8B9A8', '#2B2B33', '#C9A08F', '#FFFFFF'];
+      g.save(); g.globalAlpha = 0.85;
+      for (let y = her.y + her.h * 0.08; y < her.y + her.h * 0.42; y += B) for (let x = her.x + her.w * 0.2; x < her.x + her.w * 0.8; x += B) if (rr() < 0.4) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(Math.round(x), Math.round(y), B, B); }
+      for (let i = 0; i < 6; i++) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(her.x + rr() * her.w, her.y + her.h * (0.45 + rr() * 0.5), B, B); }
+      g.restore(); break;
+    }
+    case 'loading': {   // the buffering wheel over her, as on a frozen stream
+      const [span] = more; if (t > span) break;
+      const c = { x: her.x + her.w / 2, y: her.y + her.h * 0.55 };
+      g.save(); g.globalAlpha = k01(t, 0, 200); g.fillStyle = 'rgba(30,30,40,0.6)'; g.beginPath(); g.arc(c.x, c.y, 42, 0, Math.PI * 2); g.fill();
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.floor(t / 110) * Math.PI / 4; g.globalAlpha = k01(t, 0, 200) * (0.25 + 0.75 * i / 7); g.fillStyle = '#fff'; g.beginPath(); g.arc(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26, 6, 0, Math.PI * 2); g.fill(); }
+      g.restore(); break;
+    }
+    case 'snap': {   // a camera flash at a fan: a screenshot
+      if (t > 300) break;
+      g.save(); g.globalAlpha = 1 - t / 300; const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(p.x - 46, p.y - 46, 92, 92);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.beginPath(); g.moveTo(p.x + Math.cos(a) * 26, p.y + Math.sin(a) * 26); g.lineTo(p.x + Math.cos(a) * 40, p.y + Math.sin(a) * 40); g.stroke(); }
+      g.restore(); break;
+    }
+    case 'poof': {   // the fox's disguise going: a puff of smoke over it, thickest at 200 ms, and sparkles
+      if (t > 800) break;
+      const a = t < 200 ? ease(t / 200) : 1 - k01(t, 200, 800);
+      for (let i = 0; i < 7; i++) {
+        const ang = i / 7 * Math.PI * 2 + 0.4, d = 14 + 22 * ease(k01(t, 0, 500)), rad = 20 + 10 * ease(k01(t, 0, 300)) - 6 * k01(t, 400, 800);
+        g.save(); g.globalAlpha = 0.92 * a; g.fillStyle = i % 2 ? '#F4F0F7' : '#FFFFFF'; g.strokeStyle = '#D9D2E3'; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8, rad, 0, Math.PI * 2); g.fill(); g.stroke(); g.restore();
+      }
+      g.save(); g.globalAlpha = 0.95 * a; g.fillStyle = '#fff'; g.beginPath(); g.arc(p.x, p.y, 30, 0, Math.PI * 2); g.fill(); g.restore();
+      if (t > 200) for (let i = 0; i < 6; i++) { const ang = i / 6 * Math.PI * 2, d = 40 + (t - 200) * 0.06; star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d, 7, ['#FFD6EC', '#FFE27A', '#fff'][i % 3], 1 - k01(t, 300, 800)); }
+      break;
+    }
   }
 }

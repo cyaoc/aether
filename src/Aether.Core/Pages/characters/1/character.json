@@ -66,7 +66,8 @@
       "warlord38": "desktop-pet/pose-38-cos-warlord2.webp",
       "fighter39": "desktop-pet/pose-39-cos-fighter.webp",
       "fighter40": "desktop-pet/pose-40-cos-fighter2.webp",
-      "sp6": "desktop-pet/sprite-pose-6.webp"
+      "sp6": "desktop-pet/sprite-pose-6.webp",
+      "live41": "desktop-pet/pose-41-live.webp"
     },
     "views": "desktop-pet/sprite-views.webp",
     "props": {
@@ -85,7 +86,8 @@
       "sofa": "desktop-pet/sofa.webp",
       "fan": "desktop-pet/fan.webp",
       "cap": "desktop-pet/cap.webp",
-      "gun": "desktop-pet/gun.webp"
+      "gun": "desktop-pet/gun.webp",
+      "ringlight": "desktop-pet/ringlight.webp"
     },
     "points": {
       "flagship": { "deck": [250, 530], "mast": [450, 60] },
@@ -104,7 +106,8 @@
         "warlord": { "arrow": [{ "pose": "wlAim", "at": [0.504, 0.467] }, { "pose": "wlAim", "at": [0.017, 0.467] }], "hand": { "pose": "wlSting", "at": [0.178, 0.343] } },
         "fighter": { "bump": [0.505, 0.576], "punch": { "pose": "ftPunch", "at": [-0.05, 0.5] }, "upper": { "pose": "ftUpper", "at": [0.667, 0.17] }, "kick": { "pose": "ftKick", "at": [-0.04, 0.606] },
           "pull": ["ftSplit", 0.13, 0.27] }
-      }
+      },
+      "ringlight": { "phone": [73.5, 74.6] }
     },
     "poses": {
       "idle": ["common", 0],
@@ -270,7 +273,10 @@
       "ftKick": ["fighter40", 1],
       "ftWipe": ["fighter40", 2],
       "ftSplit": ["fighter40", 3],
-      "ftRub": ["fighter40", 4]
+      "ftRub": ["fighter40", 4],
+      "lvHeartL": ["live41", 1],
+      "lvHeartR": ["live41", 2],
+      "lvFrozen": ["live41", 4]
     },
     "sameSpot": {
       "gymRub": "gymHurt",
@@ -569,9 +575,14 @@
       "miOpen>miFinger": "miFingerIn",
       "miOpen>miBug": "miBugIn",
       "miBug>miCower": "miCowerGo",
-      "miCower>miRelief": "miReliefIn"
+      "miCower>miRelief": "miReliefIn",
+      "idle>lvHeartL": "lvHeartIn",
+      "lvHeartR>idle": "lvHeartOut",
+      "lvHeartL>lvHeartR": "lvHeartSwap",
+      "lvFrozen>surprised": "lvStartle",
+      "surprised>shy": "lvBlush"
     },
-    "cuts": ["govPoint>govJump", "govJump>govPoint", "idle>capSalute", "idle>spyglass", "pIdle>idle", "idle>spin", "tug>tugZap", "signCheer>signJump", "signJump>signCheer"],
+    "cuts": ["govPoint>govJump", "govJump>govPoint", "idle>capSalute", "idle>spyglass", "pIdle>idle", "idle>spin", "tug>tugZap", "signCheer>signJump", "signJump>signCheer", "idle>lvFrozen", "cheer>lvFrozen"],
     "noWayThrough": ["gShake>gTwist", "gTwist>gHug", "gTwist>gEmpty",
       "hSit>hPickClear", "hSit>hPickRed", "hPickClear>hBlow", "hPickRed>hBlow", "hBlow>hYum", "hYum>hFeed", "hFeed>hSit", "hYum>hSpicy",
       "hSpicy>hDrink", "hDrink>hPray", "mPlay>mWin", "mPlay>mStunned", "mStunned>mSmack", "mSmack>mOuch"],
@@ -791,6 +802,11 @@
       "kneeRise": "desktop-pet/frames/kneeRise.webp",
       "lookBackIn": "desktop-pet/frames/lookBackIn.webp",
       "lookBackOut": "desktop-pet/frames/lookBackOut.webp",
+      "lvBlush": "desktop-pet/frames/lvBlush.webp",
+      "lvHeartIn": "desktop-pet/frames/lvHeartIn.webp",
+      "lvHeartOut": "desktop-pet/frames/lvHeartOut.webp",
+      "lvHeartSwap": "desktop-pet/frames/lvHeartSwap.webp",
+      "lvStartle": "desktop-pet/frames/lvStartle.webp",
       "mDrop": "desktop-pet/frames/mDrop.webp",
       "mLieBack": "desktop-pet/frames/mLieBack.webp",
       "mOuch": "desktop-pet/frames/mOuch.webp",
@@ -977,6 +993,9 @@
     "cosEsports": ["打游戏我是认真的！", "准备开枪～"],
     "cosWarlord": ["看我的巨弩！", "女将军出征！"],
     "cosFighter": ["今天 cos 格斗家！", "看我的连击！"],
+    "liveStream": ["开播啦～", "大家晚上好～"],
+    "liveCheer": ["哇，大家都来啦！", "欢迎欢迎～"],
+    "liveBye": ["谢谢捧场～", "下播啦，下次见～"],
     "voiceCrack": ["咳、咳…刚才不算！", "破、破音了…"],
     "droppedOnFoot": ["好痛痛痛！", "又、又砸到了…"],
     "slipped": ["哎呦…屁股好痛…", "山路好滑…"],
@@ -1005,6 +1024,8 @@
     "cosWarlordAgain": ["下、下次一定射中！", "再来一次…"],
     "cosFighterCramp": ["腿、腿抽筋了…", "劈、劈叉下不来了…"],
     "cosFighterWarmup": ["下次…先热身…", "拉伸好重要…"],
+    "liveFrozen": ["谢谢大——", "那个我跟你们说——"],
+    "liveNoScreenshot": ["别截图啦！", "刚、刚才不算！"],
     "chestFell": ["啊！我的宝箱！"],
     "pranksterHit": ["{昵称}打得好！"],
     "herHit": ["{昵称}！怎么砸我呀！"],

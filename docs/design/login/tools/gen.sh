@@ -5,7 +5,7 @@
 set -e
 T=${0:A:h}; D=$T/../..; G=$1; out=$2; scene=$3
 sips -s format png $D/splash/textures/splash.webp --out $G/splash-ref.png >/dev/null
-body="$(cat $T/prompt-base.txt) Scene: $scene $(cat $D/splash/tools/prompt-anatomy.txt) $(cat $D/splash/tools/prompt-negative.txt) $(cat $T/prompt-negative-login.txt)"
+body="$(<$T/prompt-base.txt) Scene: $scene $(<$D/splash/tools/prompt-anatomy.txt) $(<$D/splash/tools/prompt-negative.txt) $(<$T/prompt-negative-login.txt)"
 rm -f $G/$out.png  # the success check below must not pass on an old file
 prompt="Use your built-in image generation tool (not code) to create ONE portrait image of 1024x1536, then copy the generated PNG file to $G/$out.png. Do not write any code. Image: $body"
 print -r -- "$prompt" | codex exec --skip-git-repo-check -s workspace-write -C $G -i $G/splash-ref.png -i $D/app-icon/aether-1024.png -o $G/$out.log.txt

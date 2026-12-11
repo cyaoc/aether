@@ -1,14 +1,16 @@
 // A 桌宠页 for the node tests of the 宝箱小游戏 (#372) and of her PK shows: Pet in a connected room with the default settings, its
 // clock at 0 and every picture stood in for by one box (each cell, the chest at its size, a sign held up in each), so that where
-// she, the 捣蛋鬼 and the sign are can be worked out without drawing; her in-betweens are two such boxes and the 捣蛋鬼's are
-// named by their transitions, for their routes.
+// she, the 捣蛋鬼 and the sign are can be worked out without drawing; her in-betweens are two such boxes and the 捣蛋鬼's and
+// the 捧场大哥's are named by their transitions, for their routes.
 import { readFileSync } from 'node:fs';
 import { H, seeded } from '../../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
 import { Pet } from '../../../src/Aether.Core/Pages/desktop-pet/pet.mjs';
 import { SETTINGS } from './DesktopPetSettings.mjs';
 
 const read = path => JSON.parse(readFileSync(new URL('../../../src/Aether.Core/Pages/' + path, import.meta.url), 'utf8'));
-const { shows } = read('desktop-pet/shows.json'), prankster = read('desktop-pet/prankster/prankster.json');
+const { shows } = read('desktop-pet/shows.json'), prankster = read('desktop-pet/prankster/prankster.json'), fans = read('desktop-pet/fans/fans.json');
+// In-betweens named by their transitions (each pair's two frames its name), for routes to be compared by name.
+export const named = transitions => Object.fromEntries(Object.keys(transitions).map(pair => [pair, [pair, pair]]));
 const CELL = { x: 0, y: 0, w: 100, h: 100, cx: 50, cy: 50, ox: 0, oy: 0, ground: 100, ruler: 100, rope: 0.5, tip: { x: 0, y: 40 }, sign: { x: 50, y: 20, a: 0, e: 'b', hold: 'b', h: 40 } };
 const FRAME = 1000 / 60;
 // Where the 对手情报卡's words are measured, every word 0 wide.
@@ -16,11 +18,11 @@ export const MEASURE = { save() {}, restore() {}, measureText: () => ({ width: 0
 
 export function gamePet(character, settings = {}, rng = seeded(7)) {
   const art = character.desktopPet, pet = new Pet(null, { currentTime: 0 }, shows, character), size = { width: 1, height: 1 };
-  Object.assign(pet, { props: { admship: size, gacha: size, table: size, sofa: size, cap: size }, castle: { closed: size, box: { h: 1 } }, cells: new Proxy({}, { get: () => Array(6).fill(CELL) }), herLeft: -60, measureG: MEASURE,
+  Object.assign(pet, { props: { admship: size, gacha: size, table: size, sofa: size, cap: size, ringlight: size }, castle: { closed: size, box: { h: 1 } }, cells: new Proxy({}, { get: () => Array(6).fill(CELL) }), herLeft: -60, measureG: MEASURE,
     prankster, chestBox: { w: 72, h: 58, open: 104, k: H / prankster.anchor }, gameLoaded: true,
     tweens: Object.fromEntries(Object.keys(art.transitions).map(pair => [pair, [CELL, CELL]])),
-    pkTweens: Object.fromEntries(Object.keys(prankster.transitions).map(pair => [pair, [pair, pair]])) });
-  for (const k of [...Object.keys(art.sheets), 'game']) pet.loads[k] = Promise.resolve();
+    pkTweens: named(prankster.transitions), fanArt: fans, fanTweens: Object.fromEntries(Object.entries(fans).map(([f, b]) => [f, named(b.transitions)])) });
+  for (const k of [...Object.keys(art.sheets), 'game', 'fans']) pet.loads[k] = Promise.resolve();
   pet.reset(rng);
   pet.receive({ enabled: true, roomConnected: true, settings: { ...SETTINGS, ...settings }, lines: character.lines });
   return pet;

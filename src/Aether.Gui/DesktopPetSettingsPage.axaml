@@ -136,38 +136,39 @@
             <TextBlock Classes="hint" Text="冷场久了她会无聊、沮丧、犯困" />
           </StackPanel>
           <!-- Number rows are laid out alike on 心情, 日常 and 小游戏: the boxes at their own height, 12 px between rows, an error or
-               read-only note 4 px under its row from where the name ends. -->
+               read-only note 4 px under its row from where the name ends. A row's note comes last and takes what is left (DockPanel):
+               where it outgrows the narrowest window it ends in an ellipsis, whole on hover, not cut off. -->
           <StackPanel Spacing="12">
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="10">
+              <DockPanel HorizontalSpacing="10">
                 <TextBlock Width="68" FontWeight="SemiBold" Classes.muted="{Binding !#BoredOn.IsChecked}" Text="无聊" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="BoredOn" Classes="plain" AutomationProperties.Name="无聊" />
                 <NumericUpDown x:Name="BoredInput" Minimum="1" IsEnabled="{Binding #BoredOn.IsChecked}" Classes.invalid="{Binding #BoredError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="无聊：几分钟后进入" />
                 <TextBlock Width="168" Classes.muted="{Binding !#BoredOn.IsChecked}" Text="分钟没收到礼物" VerticalAlignment="Center" />
                 <TextBlock x:Name="BoredNote" Classes="hint" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="BoredError" Classes="error" Margin="78,0,0,0" />
               <TextBlock x:Name="BoredReadOnly" Classes="hint" Margin="78,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="10">
+              <DockPanel HorizontalSpacing="10">
                 <TextBlock Width="68" FontWeight="SemiBold" Classes.muted="{Binding !#GloomyOn.IsChecked}" Text="沮丧" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="GloomyOn" Classes="plain" AutomationProperties.Name="沮丧" />
                 <NumericUpDown x:Name="GloomyInput" Minimum="1" IsEnabled="{Binding #GloomyOn.IsChecked}" Classes.invalid="{Binding #GloomyError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="沮丧：几分钟后进入" />
                 <TextBlock Width="168" Classes.muted="{Binding !#GloomyOn.IsChecked}" Text="分钟没收到礼物" VerticalAlignment="Center" />
                 <TextBlock x:Name="GloomyNote" Classes="hint" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="GloomyError" Classes="error" Margin="78,0,0,0" />
               <TextBlock x:Name="GloomyReadOnly" Classes="hint" Margin="78,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="10">
+              <DockPanel HorizontalSpacing="10">
                 <TextBlock Width="68" FontWeight="SemiBold" Classes.muted="{Binding !#SleepyOn.IsChecked}" Text="犯困" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="SleepyOn" Classes="plain" AutomationProperties.Name="犯困" />
                 <NumericUpDown x:Name="SleepyInput" Minimum="1" IsEnabled="{Binding #SleepyOn.IsChecked}" Classes.invalid="{Binding #SleepyError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="犯困：几分钟后进入" />
                 <TextBlock Width="168" Classes.muted="{Binding !#SleepyOn.IsChecked}" Text="分钟什么事都没有" VerticalAlignment="Center" />
                 <TextBlock x:Name="SleepyNote" Classes="hint" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="SleepyError" Classes="error" Margin="78,0,0,0" />
               <TextBlock x:Name="SleepyReadOnly" Classes="hint" Margin="78,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
@@ -195,13 +196,13 @@
               <TextBlock x:Name="DailyMaxReadOnly" Classes="hint" Margin="78,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <DockPanel HorizontalSpacing="8">
                 <TextBlock Width="70" Classes.muted="{Binding !#MishapOn.IsChecked}" Text="出事" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="MishapOn" Classes="plain" AutomationProperties.Name="出事" />
                 <NumericUpDown x:Name="MishapInput" Minimum="1" Maximum="100" IsEnabled="{Binding #MishapOn.IsChecked}" Classes.invalid="{Binding #MishapError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="出事的几率（%）" />
                 <TextBlock Classes.muted="{Binding !#MishapOn.IsChecked}" Text="% 的几率出点小事" VerticalAlignment="Center" />
                 <TextBlock x:Name="MishapNote" Classes="hint" Margin="8,0,0,0" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="MishapError" Classes="error" Margin="78,0,0,0" />
               <TextBlock x:Name="MishapReadOnly" Classes="hint" Margin="78,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
@@ -247,26 +248,26 @@
           </StackPanel>
           <StackPanel Spacing="12">
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <DockPanel HorizontalSpacing="8">
                 <TextBlock Width="96" FontWeight="SemiBold" Classes.muted="{Binding !#PranksterOn.IsChecked}" Text="自己来" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="PranksterOn" Classes="plain" AutomationProperties.Name="捣蛋鬼自己来" />
                 <TextBlock Width="56" Classes.muted="{Binding !#PranksterOn.IsChecked}" Text="最多每" VerticalAlignment="Center" />
                 <NumericUpDown x:Name="PranksterMinutesInput" Minimum="1" IsEnabled="{Binding #PranksterOn.IsChecked}" Classes.invalid="{Binding #PranksterMinutesError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="它最多每几分钟自己来一次" />
                 <TextBlock Classes.muted="{Binding !#PranksterOn.IsChecked}" Text="分钟来一次" VerticalAlignment="Center" />
                 <TextBlock x:Name="PranksterMinutesNote" Classes="hint" Margin="8,0,0,0" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="PranksterMinutesError" Classes="error" Margin="104,0,0,0" />
               <TextBlock x:Name="PranksterMinutesReadOnly" Classes="hint" Margin="104,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>
             <StackPanel Spacing="4">
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <DockPanel HorizontalSpacing="8">
                 <TextBlock Width="96" FontWeight="SemiBold" Classes.muted="{Binding !#LuckyOn.IsChecked}" Text="幸运纸团" VerticalAlignment="Center" />
                 <ToggleSwitch x:Name="LuckyOn" Classes="plain" AutomationProperties.Name="幸运纸团" />
                 <TextBlock Width="56" Classes.muted="{Binding !#LuckyOn.IsChecked}" Text="每个纸团" VerticalAlignment="Center" />
                 <NumericUpDown x:Name="LuckyInput" Minimum="1" Maximum="100" IsEnabled="{Binding #LuckyOn.IsChecked}" Classes.invalid="{Binding #LuckyError.IsVisible}" FormatString="0.############################" AutomationProperties.Name="每个纸团是幸运纸团的几率" />
                 <TextBlock Classes.muted="{Binding !#LuckyOn.IsChecked}" Text="% 的几率是幸运的" VerticalAlignment="Center" />
                 <TextBlock x:Name="LuckyNote" Classes="hint" Margin="8,0,0,0" VerticalAlignment="Center" />
-              </StackPanel>
+              </DockPanel>
               <TextBlock x:Name="LuckyError" Classes="error" Margin="104,0,0,0" />
               <TextBlock x:Name="LuckyReadOnly" Classes="hint" Margin="104,0,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
             </StackPanel>

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Aether.Core;
 using Aether.Core.Tests.Support;
 using Aether.Gui.Tests.Support;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -299,6 +300,9 @@ public sealed class DesktopPetSettingsTests
         AssertShows("MoodsTab", moods, hidden: dailyActions);
         GuiHarness.Tab(page, "日常");
         AssertShows("DailyTab", dailyActions, hidden: moods);
+        // 出事's note grows with each daily (#431): where it does not fit it ends in an ellipsis, whole on hover, not cut off.
+        Assert.Equal(width < 976, Assert.Single(page.MishapNote.TextLayout.TextLines).HasCollapsed);
+        Assert.Equal(page.MishapNote.Text, ToolTip.GetTip(page.MishapNote));
         PadDailyActions(page, 18);
         GuiHarness.AssertFits(page.FindControl<ScrollViewer>("DailyTab")!);
         return Task.CompletedTask;
@@ -429,16 +433,18 @@ public sealed class DesktopPetSettingsTests
     });
 
     [Fact]
-    public Task The_gacha_hotpot_mobile_game_and_cos_are_dailies_on_in_a_file_from_before_them_their_lines_are_edited_like_the_others_and_turned_off_they_save_by_their_ids() =>
+    public Task The_gacha_hotpot_mobile_game_cos_and_live_stream_are_dailies_on_in_a_file_from_before_them_their_lines_are_edited_like_the_others_and_turned_off_they_save_by_their_ids() =>
         WithPage(async (page, harness) =>
     {
-        string[] later = ["扭蛋", "火锅", "手游", "cos"];
+        string[] later = ["扭蛋", "火锅", "手游", "cos", "直播"];
         GuiHarness.Tab(page, "日常");
         Assert.Equal(["哼歌", "举哑铃", "爬山", "骑车", "滑雪", .. later],
             page.FindControl<ItemsControl>("DailyRows")!.Items.Cast<DesktopPetShowRow>().Select(row => row.Show.Label));
         Assert.False(Switch(page, "哼歌").IsChecked);
         Assert.All(later, label => Assert.True(Switch(page, label).IsChecked));
-        Assert.Contains("砸到脚、破音、摔一跤、扭蛋落空、辣到、砸脸、cos 失手", Texts(page));
+        // #425's grid, six to a row: 直播 is the second row's fourth, in 骑车's column and 火锅's row.
+        Assert.Equal((At("骑车").X, At("火锅").Y), (At("直播").X, At("直播").Y));
+        Assert.Contains("砸到脚、破音、摔一跤、扭蛋落空、辣到、砸脸、cos 失手、直播卡住", Texts(page));
         Assert.Subset(TestLabels(page).ToHashSet(), later.SelectMany(label => new[] { label, $"{label}：出事" }).ToHashSet());
         foreach (var label in later)
             Switch(page, label).IsChecked = false;
@@ -448,12 +454,14 @@ public sealed class DesktopPetSettingsTests
             "扭蛋", "扭中了", "扭空", "没扭中", "打起精神", "火锅", "好吃", "辣到了", "得救了", "手游", "赢了", "输了", "砸到脸",
             "白眼忍者", "火扇忍者", "冰系女将军", "苗疆少女", "电竞少女", "绿袍女将", "格斗少女", "美瞳掉了", "找到了", "头发着火", "烧焦了",
             "打喷嚏", "帽子回来了", "毛毛虫", "松口气", "转枪", "砸头", "弦打手", "再来", "抽筋", "先热身",
+            "直播", "捧场", "下播", "卡住", "别截图",
         });
         (string Label, string Note, string Id, string First)[] edits =
         [
             ("扭空", "拧开扭蛋是空的、愣住时；每次随机一句，不连着重复", "gachaEmpty", "空的？"),
             ("砸到脸", "手机砸到脸时；每次随机一句，不连着重复", "mobileOuch", "鼻子…"),
             ("冰系女将军", "cos 成冰系女将军、亮相时；每次随机一句，不连着重复", "cosIce", "冰之女王！"),
+            ("卡住", "直播画面卡住、气泡停在半句时；每次随机一句，不连着重复", "liveFrozen", "谢谢——"),
         ];
         foreach (var (label, note, id, first) in edits)
         {
@@ -463,8 +471,10 @@ public sealed class DesktopPetSettingsTests
 
         await GuiHarness.SaveAsync(page);
         var saved = Settings.Load(harness.DataDirectory);
-        Assert.Equal(["hum", "gacha", "hotpot", "mobileGame", "cosplay"], saved.DesktopPetShowsOff.Value);
+        Assert.Equal(["hum", "gacha", "hotpot", "mobileGame", "cosplay", "liveStream"], saved.DesktopPetShowsOff.Value);
         Assert.All(edits, edit => Assert.Equal([edit.First, .. Character.Current.Lines[edit.Id].Skip(1)], saved.DesktopPetChangedLines[edit.Id].Value));
+
+        Point At(string label) => Assert.NotNull(Switch(page, label).TranslatePoint(default, page));
     }, prepare: harness => harness.SaveSettings(("desktop_pet.shows_off", "[hum]")));
 
     /// <summary>Picks the kind of lines <paramref name="label"/>: it says <paramref name="note"/>, and its first line is the
