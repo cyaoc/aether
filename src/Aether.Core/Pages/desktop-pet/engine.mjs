@@ -259,19 +259,20 @@ DAILY.mobileGame = [MOBILE.t.won.end, MOBILE.t.lost.end - MOBILE.t.won.end];
 // (o.mishap, fall) the stream freezes on a silly frame of her. enter: how long a fan takes to come in to its seat (the fox
 // drops in, foxIn).
 export const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, enter: 700, foxIn: 600, cheer: 10700,
-  // the fox, from when it lands: the one it looks like turns round (mark), it goes poof and is the fox (poof); she is startled
-  // from mark[0] and cheers from `cheer`
-  fox: { mark: [300, 1500], poof: 900, cheer: 1500 },
+  // the fox, from when it lands: the one it looks like turns round startled (mark), and so does she, till she cheers with them
+  // (cheer); it goes poof and is the fox (poof)
+  fox: { mark: 300, poof: 900, cheer: 1500 },
   calm: { bow: 11800, leave: 13100, gone: [13500, 13800], end: 14400 },
   // frozen (freeze), the fans laugh (laugh), the sprite bumps the phone (bonk), it goes on and she starts (thaw) till she hides
   // her face (blush)
   fall: { freeze: 11500, laugh: 11700, bonk: 12700, thaw: 12900, blush: 13600, recheer: 14600, bow: 14800, leave: 16000, gone: [16400, 16700], end: 17300 } };
 DAILY.liveStream = [LIVE.calm.end, LIVE.fall.end - LIVE.calm.end];
 // The 捧场大哥 (their drawings in fans/fans.json, FAN_H tall on the page): their place on the arc (at, 0 to 8 from her left),
-// which half of her they are on, where they come in from and go back to, how they move (go) and the drawing they come in as
-// (enter: facing the viewer's left as drawn, so one coming from the left is turned round; else idle; the fox comes in as
-// another fan, disguise). Seats (seat): one arc over her head (SEAT_ARC, angles from `from` to `to`, evenly), its two ends
-// above her bubble and above the sprite on the ring light; the wide ones at its ends, the narrow ones at its top.
+// which half of her they are on (the fox in the middle, 0, comes last), where they come in from and go back to, how they move
+// (go) and the drawing they come in as (enter: facing the viewer's left as drawn, so one coming from the left is turned round;
+// else idle; the fox comes in as another fan, disguise). Seats (seat): one arc over her head (SEAT_ARC, angles from `from` to
+// `to`, evenly), its two ends above her bubble and above the sprite on the ring light; the wide ones at its ends, the narrow
+// ones at its top.
 export const FAN_H = 68;
 const SEAT_ARC = { cx: 240, cy: 272, rx: 198, ry: 214, from: 172, to: 8 };
 export const FANS = {
@@ -294,6 +295,21 @@ LIVE.right = LIVE.first + Object.values(FANS).filter(f => f.half < 0).length * L
 LIVE.mid = LIVE.first + (Object.keys(FANS).length - 1) * LIVE.every;
 // Cut off by a bigger show, the fans fly back the way they came and the ring light shrinks away in LIVE_GO ms.
 export const LIVE_GO = 450;
+// A fan's way in (p 0 to 1; out it goes the same way back): runners and hoppers at an even pace, fliers slowing down. The
+// shooting star's trail of sparkles (fanFx starTrail) follows it too.
+export const fanWay = (F, p) => {
+  const [sx, sy] = F.seat, [ex, ey] = F.from, v = ease(p), even = ['run', 'hop', 'bounce'].includes(F.go), x = ex + (sx - ex) * (even ? p : v), y = ey + (sy - ey) * v;
+  switch (F.go) {
+    case 'dive': return { x, y, rot: (1 - v) * 4 * Math.PI };
+    case 'bounce': return { x, y: y - 34 * Math.abs(Math.sin(3 * Math.PI * p)) * (1 - 0.5 * p) };
+    case 'hop': return { x, y: y - 26 * Math.abs(Math.sin(2 * Math.PI * p)) };
+    case 'run': return { x, y: y - 3 * Math.abs(Math.sin(14 * Math.PI * p)) };
+    case 'fly': return { x, y, rot: -0.18 * (1 - v) };
+    case 'drift': return { x, y, rot: 0.22 * Math.sin(5 * p) * (1 - v) };
+    case 'swim': return { x, y: y + 7 * Math.sin(8 * p) * (1 - v) };
+    case 'leap': return { x, y: ey + (sy - ey) * p * p };
+  }
+};
 // The cos daily (#418, design package README 18): the sprite dresses her as one costume (o.costume, picked when it starts),
 // she strikes its pose, does its move and settles, or it goes wrong (o.mishap); the sprite dresses her back. Every costume
 // fits DAILY.cosplay: dressed by 700 ms, dressed back from the end less 900. steps: [ms, pose] either way, then calm or fall;
@@ -2333,12 +2349,26 @@ export class Engine extends EventTarget {
     // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
     // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
     const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
-    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), 'fox'];
+    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
     const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(f, i, t - L.first - i * L.every, t, E, mark));
-    // her: waving to the camera, a heart to each side as they come, bowing; frozen (as she cheers), then startled and hiding
-    // her face
-    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'],
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E));
+    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
+    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
+    // till she cheers with them; its ! over the outer corner of its own head (by its head on its right the ! was read as its
+    // neighbour's; out past it, the ones at the arc's ends had it off the page)
+    const landed = L.mid + L.foxIn, twin = landed + L.fox.mark, delight = landed + L.fox.cheer;
+    if (t >= twin && t < delight) {
+      const m = st.fans.find(f => f.key === mark);
+      m.pose = 'surprised';
+      if (t < twin + 900) {
+        m.y -= 9 * bump(t, twin, twin + 280);
+        st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx || 1), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
+      }
+      st.fx.push(['bang', twin], ['shock', twin]); st.y -= 10 * bump(t, twin, twin + 300);
+    }
+    // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
+    // bowing; frozen (as she cheers), then startled and hiding her face
+    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
       ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, 'liveCheer'); say(E.bow + 100, E.leave + 600, 'liveBye');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
@@ -2368,37 +2398,48 @@ export class Engine extends EventTarget {
   }
 
   // One fan of the 直播 daily (f, i-th to come), u ms after its turn (LIVE.first + i x every), t the show's time: coming in along
-  // its way, at its seat, cheering, laughing at the frozen stream, leaving; null before it comes. The fox comes in drawn as mark
-  // (as) till its poof.
-  fanState(f, i, u, t, E, mark) {
+  // its way, its own act at its seat (its effects in st.fx), cheering, laughing at the frozen stream, leaving; null before it
+  // comes.
+  fanState(st, f, i, u, t, E) {
     if (u < 0) return null;
-    const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex, ey] = F.from;
+    const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = t - u + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
-    // its way in (p 0 to 1; out it goes the same way back): runners and hoppers at an even pace, fliers slowing down
-    const way = p => {
-      const v = ease(p), even = ['run', 'hop', 'bounce'].includes(F.go), x = ex + (sx - ex) * (even ? p : v), y = ey + (sy - ey) * v;
-      switch (F.go) {
-        case 'dive': return { x, y, rot: (1 - v) * 4 * Math.PI };
-        case 'bounce': return { x, y: y - 34 * Math.abs(Math.sin(3 * Math.PI * p)) * (1 - 0.5 * p) };
-        case 'hop': return { x, y: y - 26 * Math.abs(Math.sin(2 * Math.PI * p)) };
-        case 'run': return { x, y: y - 3 * Math.abs(Math.sin(14 * Math.PI * p)) };
-        case 'fly': return { x, y, rot: -0.18 * (1 - v) };
-        case 'drift': return { x, y, rot: 0.22 * Math.sin(5 * p) * (1 - v) };
-        case 'swim': return { x, y: y + 7 * Math.sin(8 * p) * (1 - v) };
-        case 'leap': return { x, y: ey + (sy - ey) * p * p };
-      }
-    };
+    const fx = (from, kind, p, ...more) => st.fx.push(['fanFx', from, kind, p, ...more]);
     const leave = E.leave + i * 60;
     if (u < inn || t >= leave) {
       const p = u < inn ? u / inn : 1 - k01(t, leave, leave + 600);
-      Object.assign(fan, way(p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && F.enter !== 'disguise' && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
-      if (f === 'fox' && u < inn) fan.as = mark;
+      Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
+      if (F.go === 'dive' && u < inn) fx(t - u, 'starTrail', null, F, inn);
       return fan;
     }
     const w = u - inn;   // since it landed: its own act
     switch (f) {
-      case 'fox':   // as the other one till its poof: at the poof's thickest the fox is there
-        if (w < L.fox.poof) { fan.pose = 'disguise'; fan.as = mark; } else fan.pose = 'reveal';
+      case 'star': if (w >= 100 && w < 800) fan.pose = 'toss'; if (w >= 250) fx(landed + 250, 'stardust', { x: sx, y: sy }); break;
+      case 'candy':
+        if (w >= 100 && w < 700) { fan.pose = 'puff'; fan.x += 2 * Math.sin(t / 25); }
+        else if (w >= 700 && w < 1100) fan.a = 0;
+        else if (w >= 1100 && w < 1500) fan.s = 0.4 + 0.6 * ease(k01(w, 1100, 1350)) + 0.08 * bump(w, 1250, 1500);
+        if (w >= 700) fx(landed + 700, 'candyBoom', { x: sx, y: sy });
+        break;
+      case 'bear':
+        if (w >= 100 && w < 800) fan.pose = 'forgot'; else if (w >= 800 && w < 1500) fan.pose = 'remember';
+        if (w >= 100) fx(landed + 100, 'mark', { x: sx + 28, y: sy - 44 }, '?', 700);
+        if (w >= 800) fx(landed + 800, 'mark', { x: sx + 28, y: sy - 44 }, '!', 700);
+        break;
+      case 'catfish': if (w >= 100 && w < 1000) fan.pose = 'gift'; if (w >= 150) fx(landed + 150, 'pant', { x: sx + 30, y: sy - 2 }); break;
+      case 'drone': if (w >= 100 && w < 1300) fan.pose = 'cheer'; if (w >= 150) fx(landed + 150, 'ledHeart', { x: sx, y: sy - 4 }); break;
+      case 'nova': if (w >= 450 && w < 900) fan.pose = 'bat'; fx(landed, 'planet', { x: sx, y: sy }); break;
+      case 'submarine':
+        if (w >= 100 && w < 700) fan.pose = 'look'; else if (w >= 700 && w < 1500) fan.pose = 'cheer';
+        if (w >= 700) fx(landed + 700, 'heartBubbles', { x: sx + 2, y: sy - 38 });
+        break;
+      case 'monkey':
+        if (w >= 100 && w < 600) { const p = k01(w, 100, 600); fan.pose = 'ball'; fan.rot = -2 * Math.PI * ease(p); fan.y -= 34 * Math.sin(Math.PI * p); }
+        if (w >= 600) fx(landed + 600, 'lantern', { x: sx - 24, y: sy + 8 });
+        break;
+      case 'fox':   // disguised (live draws it as another) till its poof: a puff of smoke, at its thickest the fox is there
+        fan.pose = w < L.fox.poof ? 'disguise' : 'reveal';
+        if (w >= L.fox.poof - 200) fx(landed + L.fox.poof - 200, 'poof', { x: sx, y: sy });
         break;
     }
     // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)

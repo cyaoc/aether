@@ -58,12 +58,15 @@ const cosMoments = (costume, mishap) => {
   return at(end, [...poses.slice(1).flatMap(([ms, pose], i) => slow(ms, `${poses[i][1]}>${pose}`)), ...fx.flatMap(ms => [ms, ms + 100]),
     ...sprite.flatMap(ms => [ms, ms + 200]), ...(I ? [I.pop + 250, I.pop + 500, ...I.pick] : [])]);
 };
-// The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; her
-// standing up from her bow, the 捧场大哥 leaving one after another and the light shrinking away (leaving). Gone wrong, besides:
-// her bubble coming as she speaks and the stream freezing, its blocks and buffering wheel turning, her sprite starting, the
-// 捧场大哥 laughing and their flashes, the sprite flying to the phone and bumping it as the corner shakes, her start as it goes
-// on, held till she hides her face, her bubble, the 捧场大哥 cheering again and her bow.
+// The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; every
+// 100 ms from then till all cheer, each one's act and its effects, the fox's poof, the twins and her start (each change of pose
+// at 0, 100 and 200 ms on: its in-betweens, 90 ms each); her bow, standing up from it, the 捧场大哥 leaving one after another
+// and the light shrinking away (leaving). Gone wrong, besides: her bubble coming as she speaks and the stream freezing, its
+// blocks and buffering wheel turning, her sprite starting, the 捧场大哥 laughing and their flashes, the sprite flying to the
+// phone and bumping it as the corner shakes, her start as it goes on, held till she hides her face, her bubble, the 捧场大哥
+// cheering again and her bow.
 const LV = LIVE, F = LV.fall, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
+const acts = Array.from({ length: (LV.cheer + 200 - LV.first - LV.enter) / 100 }, (_, i) => LV.first + LV.enter + (i + 1) * 100);
 const leaving = E => [E.leave - 400, ...slow(E.leave, 'bow>idle'), E.leave + 300, ...gone(E.gone), E.end - 150];
 const frozen = [F.freeze - 400, F.freeze, F.freeze + 110, F.freeze + 200, F.freeze + 300, F.laugh, F.laugh + 90, F.laugh + 150,
   F.bonk - 450, F.bonk - 120, F.bonk, F.bonk + 100, ...slow(F.thaw, 'lvFrozen>surprised'), F.blush - 100, ...slow(F.blush, 'surprised>shy'), F.blush + 200,
@@ -76,7 +79,7 @@ const MOMENTS = {
     ...slow(HS.drink, 'hSpicy>hDrink'), ...slow(HS.stand, 'hPray>idle'), ...gone(HS.gone)]),
   mobileGame: at(DAILY.mobileGame[0], [...lying, MW.win, MW.win + 90, ...slow(MW.sit, 'mWin>mSit'), MW.stand, MW.stand + SLOW['mSit>mPhone'], ...gone(MW.gone)]),
   'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)]),
-  liveStream: [...opening, ...leaving(LV.calm)],
+  liveStream: [...opening, ...acts, ...slow(LV.calm.bow, 'cheer>bow'), ...leaving(LV.calm)],
   'liveStream-Mishap': [...opening, ...frozen, ...leaving(F)]
 };
 
