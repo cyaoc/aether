@@ -3206,10 +3206,10 @@ class Component extends DCLogic {
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
     const fx = (from, kind, p, ...more) => st.fx.push(['fanFx', from, kind, p, ...more]);
     const leave = E.leave + i * 60;
+    if (F.go === 'dive') fx(turn, 'starTrail', null, F, inn);   // drawFanFx fades it out after it lands
     if (u < inn || t >= leave) {
       const p = u < inn ? u / inn : 1 - k01(t, leave, leave + 600);
       Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
-      if (F.go === 'dive' && u < inn) fx(turn, 'starTrail', null, F, inn);
       return fan;
     }
     const w = u - inn;   // since it landed: its own act
