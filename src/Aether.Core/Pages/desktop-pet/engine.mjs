@@ -2336,22 +2336,40 @@ export class Engine extends EventTarget {
     const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), 'fox'];
     const mark = order[Math.floor(r() * (order.length - 2))];
     st.fans = order.map((f, i) => this.fanState(f, i, t - L.first - i * L.every, t, E, mark));
-    // her: waving to the camera, a heart to each side as they come, bowing
-    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [E.bow, 'bow'], [E.leave, 'idle']]);
+    // her: waving to the camera, a heart to each side as they come, bowing; frozen (as she cheers), then startled and hiding
+    // her face
+    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'],
+      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, 'liveCheer'); say(E.bow + 100, E.leave + 600, 'liveBye');
-    // the sprite spins the light up and sits on its top, waving its flag while they come; it spins the light away
-    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) };
+    // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
+    // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
+    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, phone = { x: ring.x, y: ring.y - 0.8 * h };
     const spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
     if (t < L.spin) st.sprite = 'nod';
     else if (t < L.up + 400) spin(L.spin);
-    else if (t < E.leave) this.sat(st, t >= L.first - 200 && t < L.cheer ? 'flag' : 'sHappy', top);
+    else if (t < E.leave) {
+      if (!o.mishap || t < E.freeze + 300 || t >= E.thaw) this.sat(st, t >= L.first - 200 && t < L.cheer ? 'flag' : 'sHappy', top);
+      else if (t < E.bonk - 450) this.sat(st, 'surprised', top);
+      else this.sat(st, 'hide', { x: phone.x + 0.55 * SPRITE_H - 10 * bump(t, E.bonk - 120, E.bonk + 120), y: phone.y });
+    }
     else if (t < E.gone[1]) spin(E.leave);
     else st.sprite = 'sHappy';
+    if (o.mishap) {
+      // her bubble stops mid-word as the picture does; blocks over her and the buffering wheel on her; the fans' flashes
+      if (t >= E.freeze - 500 && t < E.thaw) st.bubble = { text: this.saying('liveFrozen', o.seed + E.freeze), t: Math.min(t, E.freeze) - E.freeze + 500 };
+      if (t >= E.freeze && t < E.thaw) st.fx.push(['fanFx', E.freeze, 'mosaic', null, E.thaw - E.freeze], ['fanFx', E.freeze, 'loading', null, E.thaw - E.freeze]);
+      st.fans.forEach((f, i) => { if (f && t >= E.laugh) st.fx.push(['fanFx', E.laugh + 150 + i * 110, 'snap', { x: f.x, y: f.y }]); });
+      if (t >= E.bonk) { st.fx.push(['impact', E.bonk, { x: phone.x + 12, y: phone.y }]); st.shake = [[E.bonk, 2, 200]]; }
+      // going on, she starts: a jolt, a ! by her head; then she hides her face
+      if (t >= E.thaw) { st.fx.push(['bang', E.thaw], ['shock', E.thaw]); st.y -= 12 * bump(t, E.thaw, E.thaw + 320); }
+      say(E.blush + 100, E.bow - 100, 'liveNoScreenshot');
+    }
     return st;
   }
 
   // One fan of the 直播 daily (f, i-th to come), u ms after its turn (LIVE.first + i x every), t the show's time: coming in along
-  // its way, at its seat, cheering, leaving; null before it comes. The fox comes in drawn as mark (as) till its poof.
+  // its way, at its seat, cheering, laughing at the frozen stream, leaving; null before it comes. The fox comes in drawn as mark
+  // (as) till its poof.
   fanState(f, i, u, t, E, mark) {
     if (u < 0) return null;
     const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex, ey] = F.from;
@@ -2383,8 +2401,8 @@ export class Engine extends EventTarget {
         if (w < L.fox.poof) { fan.pose = 'disguise'; fan.as = mark; } else fan.pose = 'reveal';
         break;
     }
-    // all of them cheering
-    if (t >= L.cheer) fan.pose = 'cheer';
+    // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)
+    if (t >= L.cheer) fan.pose = t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
     return fan;
   }
 
