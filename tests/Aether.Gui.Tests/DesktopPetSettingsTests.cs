@@ -300,6 +300,9 @@ public sealed class DesktopPetSettingsTests
         AssertShows("MoodsTab", moods, hidden: dailyActions);
         GuiHarness.Tab(page, "日常");
         AssertShows("DailyTab", dailyActions, hidden: moods);
+        // 出事's note grows with each daily (#431): where it does not fit it ends in an ellipsis, whole on hover, not cut off.
+        Assert.Equal(width < 976, Assert.Single(page.MishapNote.TextLayout.TextLines).HasCollapsed);
+        Assert.Equal(page.MishapNote.Text, ToolTip.GetTip(page.MishapNote));
         PadDailyActions(page, 18);
         GuiHarness.AssertFits(page.FindControl<ScrollViewer>("DailyTab")!);
         return Task.CompletedTask;
