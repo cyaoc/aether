@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COS, DAILY, Engine, FOOT, GLOW, PK_SIGN, SPRITE_H, TWEEN, seeded } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
+import { COS, DAILY, Engine, FANS, FOOT, GLOW, PK_SIGN, SPRITE_H, TWEEN, seeded } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
 import { PK_INTEL } from '../../src/Aether.Core/Pages/desktop-pet/pk-intel.mjs';
 import { SETTINGS } from './Support/DesktopPetSettings.mjs';
 import { MEASURE, box, gamePet, gifts, item, play, playing, round, state } from './Support/DesktopPetGame.mjs';
@@ -466,6 +466,41 @@ test('a 手游 on the sofa: won she cheers kicking her legs, 10.6 s; lost the ph
   assertPlays('mobileGame', { mishap: true }, { ...lying, 6600: 'mStunned', 7400: 'mSmack', 8100: 'mOuch', 9800: 'mSit', 10400: 'mPhone' }, 11600);
 });
 
+test('a 直播: she waves to the camera, makes a heart to her left and then to her right as the 捧场大哥 come, and bows, 14.4 s', () => {
+  assertPlays('liveStream', { mishap: false }, { 0: 'wave', 1700: 'idle', 2000: 'lvHeartL', 5200: 'lvHeartR', 8400: 'idle', 11800: 'bow', 13100: 'idle' }, 14400);
+});
+
+// The 捧场大哥's seats from her left: the nine points of the board's SEAT_ARC (DP-DesktopPet.dc.html).
+const SEATS = { candy: [44, 242], catfish: [66, 170], bear: [110, 110], star: [171, 72], fox: [240, 58], drone: [309, 72], nova: [370, 110], submarine: [414, 170], monkey: [436, 242] };
+
+test('a 直播\'s ring light pops up at 1.3 s; a 捧场大哥 comes every 0.8 s from 2 s, the fox last at 8.4 s, each from its side to its seat on the arc; all cheer at 10.7 s and they leave one after another from 13.1 s', () => {
+  const [engine, at] = daily('liveStream', { mishap: false });
+  assert.deepEqual([at(1299).ring.a, at(1300).fx.some(([kind, from]) => kind === 'flash' && from === 1300), at(1400).ring.a > 0], [0, true, true]);
+  for (let i = 0; i < 9; i++) {
+    const turn = 2000 + i * 800, coming = at(turn).fans[i], seated = at(turn + (i === 8 ? 600 : 700)).fans[i], [x, y] = SEATS[seated.key];
+    assert.deepEqual([at(turn - 1).fans[i], [coming.x, coming.y], seated.x], [null, FANS[coming.key].from, x], coming.key);
+    assert.ok(Math.abs(seated.y - y) <= 2.5, seated.key);
+  }
+  assert.equal(at(8400).fans[8].key, 'fox');
+  assert.deepEqual([at(10699).fans.filter(f => f.pose === 'cheer'), at(10700).fans.map(f => f.pose)], [[], Array(9).fill('cheer')]);
+  assert.deepEqual([at(13099).fans.map(f => f.a), at(13100 + 8 * 60 + 600).fans.map(f => f.a)], [Array(9).fill(1), Array(9).fill(0)]);
+  assert.ok(Math.hypot(...['x', 'y'].map((k, j) => at(13400).fans[0][k] - SEATS[at(13400).fans[0].key][j])) > 20, 'the first is on its way out');
+  engine.entry({ uid: 1, nickname: '进场观众', wave: true });
+  assert.equal(playing(engine), 'liveStream');
+});
+
+test('a 直播\'s 捧场大哥 come from her left half first and then her right, each half in an order of its own, the fox always last, in the board\'s order from the same seed', () => {
+  const engine = gamePet(character), orders = new Set(), comers = seed => engine.eventState('liveStream', 9000, { mishap: false, seed }, 'x').fans;
+  for (let seed = 0; seed < 40; seed++) {
+    const keys = comers(seed).map(f => f.key);
+    assert.deepEqual([keys.slice(0, 4).sort(), keys.slice(4, 8).sort(), keys[8]], [['bear', 'candy', 'catfish', 'star'], ['drone', 'monkey', 'nova', 'submarine'], 'fox'], seed);
+    orders.add(keys.join());
+  }
+  assert.ok(orders.size > 20);
+  // the board's from seed 0, worked out on DP-DesktopPet.dc.html: the order and whom the fox looks like
+  assert.deepEqual([comers(0).map(f => f.key), comers(0)[8].as], [['candy', 'star', 'catfish', 'bear', 'drone', 'submarine', 'monkey', 'nova', 'fox'], 'star']);
+});
+
 // Each costume of a cos, done and gone wrong: dressed by 0.7 s, dressed back over the last 0.9 s, 7.4 s and 9.6 s.
 for (const [costume, label, calm, wrong] of [
   ['fighter', '格斗少女 bumps her gloves, takes her guard, throws a straight, an uppercut and a side kick and wipes her nose; cramped she does the splits, rubs her thigh and stands up',
@@ -572,8 +607,9 @@ test('a cos dresses her as one of the costumes of COS at random, or the one it i
 
 test('her first 日常小动作 on her own is the board\'s from the same seed: which one, whether it goes wrong and a cos\'s costume', () => {
   // the board's first from each seed (its update draws the daily, whether it goes wrong, then the costume), worked out on
-  // DP-DesktopPet.dc.html with its DAILY and COS: a cos in each of the seven costumes, and a 扭蛋 gone wrong
-  const BOARD = { 1: ['gacha', true], 4: ['cosplay', false, 'fire'], 43: ['cosplay', false, 'miao'], 89: ['cosplay', true, 'fighter'],
+  // DP-DesktopPet.dc.html with its DAILY and COS: a cos in each of the seven costumes, a 直播 done and gone wrong, and a 扭蛋 and
+  // a 火锅 gone wrong
+  const BOARD = { 1: ['hotpot', true], 6: ['gacha', true], 30: ['liveStream', false], 44: ['liveStream', true], 4: ['cosplay', false, 'fire'], 43: ['cosplay', false, 'miao'], 89: ['cosplay', true, 'fighter'],
     104: ['cosplay', false, 'warlord'], 107: ['cosplay', false, 'esports'], 111: ['cosplay', false, 'ninja'], 116: ['cosplay', false, 'ice'] };
   for (const [seed, picked] of Object.entries(BOARD)) {
     const engine = pet({}, seeded(+seed));
@@ -595,7 +631,7 @@ test('a gift cutting her 扭蛋 short as she turns the knob takes the cabinet, t
   assert.deepEqual([playing(engine), st.gacha, st.halves, st.pop], ['gift', undefined, undefined, undefined]);
 });
 
-for (const [kind, label, wrongly] of [['gacha', '扭蛋', 'empty'], ['hotpot', '火锅', 'spicy'], ['mobileGame', '手游', 'lost'], ['cosplay', 'cos', 'its costume\'s mishap']]) test(`a ${label} comes as one of the 日常小动作 left on, ${wrongly} as often as one goes wrong, and never once turned off`, () => {
+for (const [kind, label, wrongly] of [['gacha', '扭蛋', 'empty'], ['hotpot', '火锅', 'spicy'], ['mobileGame', '手游', 'lost'], ['cosplay', 'cos', 'its costume\'s mishap'], ['liveStream', '直播', 'frozen']]) test(`a ${label} comes as one of the 日常小动作 left on, ${wrongly} as often as one goes wrong, and never once turned off`, () => {
   const others = Object.keys(DAILY).filter(other => other !== kind);
   for (const [mishapPercent, wrong] of [[100, true], [0, false]]) {
     const engine = pet({ off: others, mishapPercent });
@@ -720,7 +756,7 @@ test('an entry lottery plays each step, and she reacts to a draw only when the �
 
 test('a pool lottery opens, calls a viewer and spins, reveals a draw at its DrawUntil and ends as a new lottery opens', t => {
   t.mock.method(Date, 'now', () => 0);
-  const engine = pet(), pool = so => ({ mode: 'Pool', id: 'P1', phase: 'Idle', uid: null, draws: [], drawUntil: null, ...so });
+  const engine = gamePet(character), pool = so => ({ mode: 'Pool', id: 'P1', phase: 'Idle', uid: null, draws: [], drawUntil: null, ...so });
   onAir(engine, pool());
   assert.deepEqual(steps(engine), ['PoolOpen']);
   advance(engine, 2600);
