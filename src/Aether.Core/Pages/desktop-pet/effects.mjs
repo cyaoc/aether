@@ -31,6 +31,7 @@ export function drawFx(g, f, st, her, now, pet) {
   // one of her props at her scale, turned by rot about (x, y): its middle, or px of its width from its left
   const prop = (im, x, y, rot, px = 0.5) => { const s = H / pet.art.anchor; g.save(); g.translate(x, y); g.rotate(rot); g.drawImage(im, -im.width * s * px, -im.height * s / 2, im.width * s, im.height * s); g.restore(); };
   switch (type) {
+    case 'fanFx': drawFanFx(g, f[2], t, f[3], f.slice(4), her); break;
     // Her frizzed hair smoothed by the sprite's magic (smooth): stars gather and circle her head (at f[2], f[3]), brightening,
     // for f[4] before its last pat lands; then a soft glow blooms over it and they fall down her hair as glitter.
     case 'hairMagic': {
@@ -616,5 +617,32 @@ export function drawFx(g, f, st, her, now, pet) {
       g.restore(); break;
     }
     case 'z': for (let i = 0; i < 3; i++) { const u = (now + i * 900) % 2700; g.save(); g.globalAlpha = Math.sin(Math.PI * u / 2700); g.fillStyle = '#C9D6FF'; g.font = `700 ${16 + i * 5}px ${SANS}`; g.fillText('Z', her.x + her.w * 0.75 + u * 0.02, her.y + 10 - u * 0.035); g.restore(); } break;
+  }
+}
+
+// The 直播 daily's own effects (['fanFx', from, kind, p, ...more], t since from): at a fan (p, on the page) or on her.
+function drawFanFx(g, kind, t, p, more, her) {
+  switch (kind) {
+    case 'mosaic': {   // the frozen picture breaking into blocks over her face and here and there on her
+      const [life] = more; if (t > life) break;
+      const B = 14, rr = seeded(Math.floor(t / 180) + 7), cols = ['#3A2A2E', '#F3D3C2', '#E8B9A8', '#2B2B33', '#C9A08F', '#FFFFFF'];
+      g.save(); g.globalAlpha = 0.85;
+      for (let y = her.y + her.h * 0.08; y < her.y + her.h * 0.42; y += B) for (let x = her.x + her.w * 0.2; x < her.x + her.w * 0.8; x += B) if (rr() < 0.4) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(Math.round(x), Math.round(y), B, B); }
+      for (let i = 0; i < 6; i++) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(her.x + rr() * her.w, her.y + her.h * (0.45 + rr() * 0.5), B, B); }
+      g.restore(); break;
+    }
+    case 'loading': {   // the buffering wheel over her, as on a frozen stream
+      const [life] = more; if (t > life) break;
+      const c = { x: her.x + her.w / 2, y: her.y + her.h * 0.55 };
+      g.save(); g.globalAlpha = k01(t, 0, 200); g.fillStyle = 'rgba(30,30,40,0.6)'; g.beginPath(); g.arc(c.x, c.y, 42, 0, Math.PI * 2); g.fill();
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.floor(t / 110) * Math.PI / 4; g.globalAlpha = k01(t, 0, 200) * (0.25 + 0.75 * i / 7); g.fillStyle = '#fff'; g.beginPath(); g.arc(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26, 6, 0, Math.PI * 2); g.fill(); }
+      g.restore(); break;
+    }
+    case 'snap': {   // a camera flash at a fan: a screenshot
+      if (t > 300) break;
+      g.save(); g.globalAlpha = 1 - t / 300; const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(p.x - 46, p.y - 46, 92, 92);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.beginPath(); g.moveTo(p.x + Math.cos(a) * 26, p.y + Math.sin(a) * 26); g.lineTo(p.x + Math.cos(a) * 40, p.y + Math.sin(a) * 40); g.stroke(); }
+      g.restore(); break;
+    }
   }
 }

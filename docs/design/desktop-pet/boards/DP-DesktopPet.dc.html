@@ -3136,7 +3136,7 @@ class Component extends DCLogic {
     const mark = order[Math.floor(r() * (order.length - 2))];
     const foxU = t - L.mid - L.foxIn;   // since the fox landed
     const turned = foxU >= L.fox.mark[0] && foxU < L.fox.mark[1];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E, turned && f === mark, mark, o.mishap));
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E, turned && f === mark, mark));
     // two of one fan: it starts (a hop and a !, its surprised drawing alone was too small to see) and so does she, till the
     // fox's poof (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”)
     const twin = t - foxU + L.fox.mark[0], delight = t - foxU + L.fox.cheer, m = st.fans.find(f => f?.key === mark);
@@ -3150,7 +3150,7 @@ class Component extends DCLogic {
     // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
     // bowing; frozen (as she cheers), then startled and hiding her face
     st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
-      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy'], [E.bow, 'bow'], [E.leave, 'idle']] : [[E.bow, 'bow'], [E.leave, 'idle']])]);
+      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, '捧场'); say(E.bow + 100, E.leave + 600, '下播');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
@@ -3181,7 +3181,7 @@ class Component extends DCLogic {
   // One fan of the 直播 daily, u ms after its turn (LIVE.first + its place in the order x every), t the show's time:
   // coming in along its way, its own act at its seat, cheering, laughing at the frozen stream, leaving; null before it
   // comes. marked: it is the one the fox looks like, turned round surprised; mark: that one (the fox is drawn as it).
-  fanState(st, f, i, u, t, E, marked, mark, mishap) {
+  fanState(st, f, i, u, t, E, marked, mark) {
     if (u < 0) return null;
     const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex, ey] = F.from, landed = t - u + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
@@ -3238,8 +3238,8 @@ class Component extends DCLogic {
         if (w >= L.fox.poof - 200) fx(landed + L.fox.poof - 200, 'poof', { x: sx, y: sy });
         break;
     }
-    // all of them cheering, then laughing at her frozen picture till it goes on
-    if (t >= L.cheer) fan.pose = mishap && t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
+    // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)
+    if (t >= L.cheer) fan.pose = t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
     else if (marked) fan.pose = 'surprised';
     return fan;
   }
