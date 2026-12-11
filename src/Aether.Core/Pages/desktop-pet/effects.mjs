@@ -701,7 +701,8 @@ function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
       for (let i = 0; i < 6; i++) {
         const u = t - i * 140; if (u < 0 || u > 1400) continue;
         const x = p.x + 8 * Math.sin(u / 180 + i * 2), y = p.y - u * 0.08, s = 10 + i % 3 * 3;
-        g.save(); g.globalAlpha = 0.9 * life(u, 0, 900, 500); heart(x, y - s, s, 0.55); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x - s * 0.2, y - s * 0.6, s * 0.12, 0, Math.PI * 2); g.stroke(); g.restore();
+        const a = life(u, 0, 900, 500);   // (heart sets its own alpha: it fades with the shine)
+        heart(x, y - s, s, 0.55 * a); g.save(); g.globalAlpha = 0.9 * a; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(x - s * 0.2, y - s * 0.6, s * 0.12, 0, Math.PI * 2); g.stroke(); g.restore();
       }
       break;
     case 'lantern': {   // the lantern brightening, warm specks of light rising from it

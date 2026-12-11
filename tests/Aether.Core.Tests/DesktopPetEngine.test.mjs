@@ -523,6 +523,13 @@ test('a 直播\'s 捧场大哥 come from her left half first and then her right,
   assert.deepEqual([first.map(f => f.key), first[8].as], [['candy', 'star', 'catfish', 'bear', 'drone', 'submarine', 'monkey', 'nova', 'fox'], 'star']);
 });
 
+// The most opaque thing a 直播's own effect of kind (fanFx) draws at ms of the show at (its globalAlpha; 0 for none).
+const brightest = (at, kind, ms) => {
+  const st = at(ms), seen = [0], g = new Proxy({}, { get: () => () => {}, set: (_, k, v) => (k === 'globalAlpha' && seen.push(v), true) });
+  for (const f of st.fx) if (f[2] === kind) drawFx(g, f, st, { x: 0, y: 0, w: 0, h: 0 }, ms);
+  return Math.max(...seen);
+};
+
 // Each 捧场大哥's own act, ms after it lands on its seat (seed 0: the i-th lands 2.7 s + i × 0.8 s in): its poses and the
 // effects (fanFx) setting off; the star's trail of sparkles from when it starts coming in.
 const ACTS = {
@@ -548,13 +555,10 @@ test('a 直播\'s 捧场大哥 each do their own act as they land: the candy puf
   assert.deepEqual([at(2700 + 700).fans[0].a, at(2700 + 1100).fans[0].a, at(2700 + 1100).fans[0].s < 1], [0, 1, true]);
   assert.deepEqual([at(5100 + 100), at(5100 + 800)].map(st => st.fx.findLast(f => f[2] === 'mark')[4]), ['?', '!']);
   // the star's trail goes on past its landing (3.5 s), fading out over 0.3 s: its brightest sparkle as it lands, 0.15 s and 0.299 s on
-  const brightest = ms => {
-    const st = at(ms), seen = [0], g = new Proxy({}, { get: () => () => {}, set: (_, k, v) => (k === 'globalAlpha' && seen.push(v), true) });
-    for (const f of st.fx) if (f[2] === 'starTrail') drawFx(g, f, st, { x: 0, y: 0, w: 0, h: 0 }, ms);
-    return Math.max(...seen);
-  };
-  const [landing, mid, last] = [3500, 3500 + 150, 3500 + 299].map(brightest);
+  const [landing, mid, last] = [3500, 3500 + 150, 3500 + 299].map(ms => brightest(at, 'starTrail', ms));
   assert.ok(landing > mid && mid > last && last > 0 && last < 0.01, `${landing} ${mid} ${last}`);
+  // the submarine's heart bubbles (from 7.4 s, the last of them 0.7 s on) fade out over their last 0.5 s, each heart with its shine
+  assert.deepEqual([brightest(at, 'heartBubbles', 8000), brightest(at, 'heartBubbles', 7400 + 700 + 1399) < 0.01], [0.9, true]);
 });
 
 test('a 直播\'s fox comes in drawn as one that came before it, never the one just before it, and goes poof into itself 0.9 s after it lands', () => {
