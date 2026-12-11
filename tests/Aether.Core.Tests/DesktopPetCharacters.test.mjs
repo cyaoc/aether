@@ -79,6 +79,10 @@ async function gamePoseChanges(character) {
   return changes;
 }
 
+// The in-betweens her 桌宠页 plays as fan goes from one pose to another, as drawFan finds them (drawn faded out: nothing to
+// draw on), or null.
+const fanRoute = (pet, fan, from, to) => { for (const pose of [from, to]) pet.drawFan(null, { key: fan, pose, a: 0 }); return pet.fanPv[fan].tween; };
+
 // Each change of a 捧场大哥's pose in a 直播 (each of 40 seeds, done and gone wrong: the fox looks like each of the others in
 // some) as fan:from>to, the 直播 it first comes in, and whether it is ever seen (both drawings shown, facing the same way:
 // turning round it simply switches, its in-betweens drawn facing one way), as the design package's tools/check-board.mjs
@@ -111,9 +115,10 @@ test('fans.json names each 捧场大哥\'s cells, in-betweens and cuts by its ow
 });
 
 test('each 捧场大哥 has a way across every change of its pose seen in a 直播: its in-betweens either way round, or a cut written down', () => {
-  const none = Object.entries(fanChanges(read('characters/1/character.json'))).filter(([key, { seen }]) => {
-    const [fan, pair] = key.split(':'), [from, to] = pair.split('>'), { transitions, cuts } = fans[fan];
-    return seen && !transitions[pair] && !transitions[`${to}>${from}`] && !cuts.includes(pair);
+  const character = read('characters/1/character.json'), pet = gamePet(character);
+  const none = Object.entries(fanChanges(character)).filter(([key, { seen }]) => {
+    const [fan, pair] = key.split(':');
+    return seen && !fanRoute(pet, fan, ...pair.split('>')) && !fans[fan].cuts.includes(pair);
   });
   assert.deepEqual(none.map(([key, { where }]) => `${key}（${where}）`), []);
 });

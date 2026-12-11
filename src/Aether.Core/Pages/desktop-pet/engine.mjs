@@ -2351,7 +2351,7 @@ export class Engine extends EventTarget {
     const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
     const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
     const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E));
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
     for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
     // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
     // till she cheers with them; its ! over the outer corner of its own head (by its head on its right the ! was read as its
@@ -2362,7 +2362,7 @@ export class Engine extends EventTarget {
       m.pose = 'surprised';
       if (t < twin + 900) {
         m.y -= 9 * bump(t, twin, twin + 280);
-        st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx || 1), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
+        st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
       }
       st.fx.push(['bang', twin], ['shock', twin]); st.y -= 10 * bump(t, twin, twin + 300);
     }
@@ -2388,7 +2388,7 @@ export class Engine extends EventTarget {
       // her bubble stops mid-word as the picture does; blocks over her and the buffering wheel on her; the fans' flashes
       if (t >= E.freeze - 500 && t < E.thaw) st.bubble = { text: this.saying('liveFrozen', o.seed + E.freeze), t: Math.min(t, E.freeze) - E.freeze + 500 };
       if (t >= E.freeze && t < E.thaw) st.fx.push(['fanFx', E.freeze, 'mosaic', null, E.thaw - E.freeze], ['fanFx', E.freeze, 'loading', null, E.thaw - E.freeze]);
-      st.fans.forEach((f, i) => { if (f && t >= E.laugh) st.fx.push(['fanFx', E.laugh + 150 + i * 110, 'snap', { x: f.x, y: f.y }]); });
+      if (t >= E.laugh) st.fans.forEach((f, i) => st.fx.push(['fanFx', E.laugh + 150 + i * 110, 'snap', { x: f.x, y: f.y }]));
       if (t >= E.bonk) { st.fx.push(['impact', E.bonk, { x: phone.x + 12, y: phone.y }]); st.shake = [[E.bonk, 2, 200]]; }
       // going on, she starts: a jolt, a ! by her head; then she hides her face
       if (t >= E.thaw) { st.fx.push(['bang', E.thaw], ['shock', E.thaw]); st.y -= 12 * bump(t, E.thaw, E.thaw + 320); }
@@ -2397,19 +2397,20 @@ export class Engine extends EventTarget {
     return st;
   }
 
-  // One fan of the 直播 daily (f, i-th to come), u ms after its turn (LIVE.first + i x every), t the show's time: coming in along
-  // its way, its own act at its seat (its effects in st.fx), cheering, laughing at the frozen stream, leaving; null before it
-  // comes.
-  fanState(st, f, i, u, t, E) {
+  // One fan of the 直播 daily (f, i-th to come, its turn at LIVE.first + i x every, u ms after it), t the show's time: coming in
+  // along its way, its own act at its seat (its effects in st.fx), cheering, laughing at the frozen stream, leaving; null before
+  // it comes.
+  fanState(st, f, i, t, E) {
+    const L = LIVE, turn = L.first + i * L.every, u = t - turn;
     if (u < 0) return null;
-    const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = t - u + inn;
+    const F = FANS[f], inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = turn + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
     const fx = (from, kind, p, ...more) => st.fx.push(['fanFx', from, kind, p, ...more]);
     const leave = E.leave + i * 60;
     if (u < inn || t >= leave) {
       const p = u < inn ? u / inn : 1 - k01(t, leave, leave + 600);
       Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
-      if (F.go === 'dive' && u < inn) fx(t - u, 'starTrail', null, F, inn);
+      if (F.go === 'dive' && u < inn) fx(turn, 'starTrail', null, F, inn);
       return fan;
     }
     const w = u - inn;   // since it landed: its own act

@@ -65,9 +65,9 @@ const cosMoments = (costume, mishap) => {
 // blocks and buffering wheel turning, her sprite starting, the 捧场大哥 laughing and their flashes, the sprite flying to the
 // phone and bumping it as the corner shakes, her start as it goes on, held till she hides her face, her bubble, the 捧场大哥
 // cheering again and her bow.
-const LV = LIVE, F = LV.fall, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
+const LV = LIVE, F = LV.fall, opening = [...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
 const acts = Array.from({ length: (LV.cheer + 200 - LV.first - LV.enter) / 100 }, (_, i) => LV.first + LV.enter + (i + 1) * 100);
-const leaving = E => [E.leave - 400, ...slow(E.leave, 'bow>idle'), E.leave + 300, ...gone(E.gone), E.end - 150];
+const leaving = E => [E.leave - 400, ...slow(E.leave, 'bow>idle'), E.leave + 300, ...gone(E.gone)];
 const frozen = [F.freeze - 400, F.freeze, F.freeze + 110, F.freeze + 200, F.freeze + 300, F.laugh, F.laugh + 90, F.laugh + 150,
   F.bonk - 450, F.bonk - 120, F.bonk, F.bonk + 100, ...slow(F.thaw, 'lvFrozen>surprised'), F.blush - 100, ...slow(F.blush, 'surprised>shy'), F.blush + 200,
   F.recheer, F.recheer + 90, ...slow(F.bow, 'shy>bow')];
@@ -79,8 +79,8 @@ const MOMENTS = {
     ...slow(HS.drink, 'hSpicy>hDrink'), ...slow(HS.stand, 'hPray>idle'), ...gone(HS.gone)]),
   mobileGame: at(DAILY.mobileGame[0], [...lying, MW.win, MW.win + 90, ...slow(MW.sit, 'mWin>mSit'), MW.stand, MW.stand + SLOW['mSit>mPhone'], ...gone(MW.gone)]),
   'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)]),
-  liveStream: [...opening, ...acts, ...slow(LV.calm.bow, 'cheer>bow'), ...leaving(LV.calm)],
-  'liveStream-Mishap': [...opening, ...frozen, ...leaving(F)]
+  liveStream: at(DAILY.liveStream[0], [...opening, ...acts, ...slow(LV.calm.bow, 'cheer>bow'), ...leaving(LV.calm)]),
+  'liveStream-Mishap': at(DAILY.liveStream[0] + DAILY.liveStream[1], [...opening, ...frozen, ...leaving(F)])
 };
 
 // Each case: what to do on the board and on the page at its start, and the moments to compare, in ms from its start.
