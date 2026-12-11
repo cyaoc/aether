@@ -2373,8 +2373,8 @@ export class Engine extends EventTarget {
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, 'liveCheer'); say(E.bow + 100, E.leave + 600, 'liveBye');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
-    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, phone = { x: ring.x, y: ring.y - 0.8 * h };
-    const spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
+    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, [px, py] = this.art.points.ringlight.phone;
+    const phone = { x: ring.x - w / 2 + px * k, y: ring.y - h + py * k }, spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
     if (t < L.spin) st.sprite = 'nod';
     else if (t < L.up + 400) spin(L.spin);
     else if (t < E.leave) {

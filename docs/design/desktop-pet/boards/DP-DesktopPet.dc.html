@@ -1003,6 +1003,8 @@ DAILY.手游 = [MOBILE.t.won.end, MOBILE.t.lost.end - MOBILE.t.won.end];
 // bumps the phone and the stream goes on: she hides her face, the fans cheer again, she bows. enter: how long a fan takes
 // to fly, run or hop in to its seat (the fox drops in, foxIn).
 const LIVE = { ring: 70, spin: 700, up: 1300, hi: 1700, first: 2000, every: 800, enter: 700, foxIn: 600, cheer: 10700,
+  // her phone in the ring light's picture, in its px: the middle across, a fifth of its height down
+  phone: [73.5, 74.6],
   // the fox, from when it lands: the one it looks like turns round startled (mark), and so does she, till she cheers with
   // them (cheer); it goes poof and is the fox (poof)
   fox: { mark: 300, poof: 900, cheer: 1500 },
@@ -3172,8 +3174,8 @@ class Component extends DCLogic {
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, '捧场'); say(E.bow + 100, E.leave + 600, '下播');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
-    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, phone = { x: ring.x, y: ring.y - 0.8 * h };
-    const spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
+    const top = { x: ring.x + 4, y: ring.y - h - 0.32 * SPRITE_H + 2 * Math.sin(t / 420) }, [px, py] = L.phone;
+    const phone = { x: ring.x - w / 2 + px * k, y: ring.y - h + py * k }, spin = a => this.spinAt(st, t, a, { x: ring.x, y: ring.y - h * 0.62 });
     if (t < L.spin) st.sprite = 'nod';
     else if (t < L.up + 400) spin(L.spin);
     else if (t < E.leave) {
