@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { COS, DAILY, Engine, FANS, FOOT, GLOW, PK_SIGN, SPRITE_H, TWEEN, seeded } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
+import { drawFx } from '../../src/Aether.Core/Pages/desktop-pet/effects.mjs';
 import { PK_INTEL } from '../../src/Aether.Core/Pages/desktop-pet/pk-intel.mjs';
 import { SETTINGS } from './Support/DesktopPetSettings.mjs';
 import { MEASURE, box, gamePet, gifts, item, play, playing, round, state } from './Support/DesktopPetGame.mjs';
@@ -546,8 +547,14 @@ test('a 直播\'s 捧场大哥 each do their own act as they land: the candy puf
   // the candy gone in its burst, coming back small; the bear's ? and then its !
   assert.deepEqual([at(2700 + 700).fans[0].a, at(2700 + 1100).fans[0].a, at(2700 + 1100).fans[0].s < 1], [0, 1, true]);
   assert.deepEqual([at(5100 + 100), at(5100 + 800)].map(st => st.fx.findLast(f => f[2] === 'mark')[4]), ['?', '!']);
-  // the star's trail goes on past its landing (3.5 s), for drawFanFx to fade it out
-  assert.ok(at(3500 + 299).fx.some(f => f[0] === 'fanFx' && f[1] === 2800 && f[2] === 'starTrail'));
+  // the star's trail goes on past its landing (3.5 s), fading out over 0.3 s: its brightest sparkle as it lands, 0.15 s and 0.299 s on
+  const brightest = ms => {
+    const st = at(ms), seen = [0], g = new Proxy({}, { get: () => () => {}, set: (_, k, v) => (k === 'globalAlpha' && seen.push(v), true) });
+    for (const f of st.fx) if (f[2] === 'starTrail') drawFx(g, f, st, { x: 0, y: 0, w: 0, h: 0 }, ms);
+    return Math.max(...seen);
+  };
+  const [landing, mid, last] = [3500, 3500 + 150, 3500 + 299].map(brightest);
+  assert.ok(landing > mid && mid > last && last > 0 && last < 0.01, `${landing} ${mid} ${last}`);
 });
 
 test('a 直播\'s fox comes in drawn as one that came before it, never the one just before it, and goes poof into itself 0.9 s after it lands', () => {

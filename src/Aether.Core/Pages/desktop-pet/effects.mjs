@@ -630,7 +630,7 @@ function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
       for (let i = 1; i <= 8; i++) {
         const u = t - i * 55; if (u < 0 || u > inn) continue;
         const { x, y } = fanWay(F, u / inn);
-        star(x, y, 9 - i * 0.8, ['#FFF6B0', '#FFE27A', '#fff'][i % 3], (1 - i / 9) * (t < inn + 300 ? 1 : 0));
+        star(x, y, 9 - i * 0.8, ['#FFF6B0', '#FFE27A', '#fff'][i % 3], (1 - i / 9) * (1 - k01(t, inn, inn + 300)));
       }
       break;
     }
