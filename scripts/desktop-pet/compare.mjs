@@ -58,10 +58,12 @@ const cosMoments = (costume, mishap) => {
   return at(end, [...poses.slice(1).flatMap(([ms, pose], i) => slow(ms, `${poses[i][1]}>${pose}`)), ...fx.flatMap(ms => [ms, ms + 100]),
     ...sprite.flatMap(ms => [ms, ms + 200]), ...(I ? [I.pop + 250, I.pop + 500, ...I.pick] : [])]);
 };
-// The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; her
-// standing up from her bow, the 捧场大哥 leaving one after another and the light shrinking away. Gone wrong it is the same till
-// the stream freezes.
+// The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; every
+// 100 ms from then till all cheer, each one's act and its effects, the fox's poof, the twins and her start (each change of pose
+// at 0, 100 and 200 ms on: its in-betweens, 90 ms each); her bow, standing up from it, the 捧场大哥 leaving one after another
+// and the light shrinking away. Gone wrong it is the same till the stream freezes.
 const LV = LIVE, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
+const acts = Array.from({ length: (LV.cheer + 200 - LV.first - LV.enter) / 100 }, (_, i) => LV.first + LV.enter + (i + 1) * 100);
 const MOMENTS = {
   gacha: at(DAILY.gacha[0], [...give, ...up, T.open - 20, T.open, T.open + W.rise, T.open + W.down - 20, W.hug - 100, W.hug, ...gone(W.gone)]),
   'gacha-Mishap': at(DAILY.gacha[0] + DAILY.gacha[1], [...give, ...up, L.wail, L.wail + 130, L.wail + 260, ...gone(L.gone)]),
@@ -70,7 +72,7 @@ const MOMENTS = {
     ...slow(HS.drink, 'hSpicy>hDrink'), ...slow(HS.stand, 'hPray>idle'), ...gone(HS.gone)]),
   mobileGame: at(DAILY.mobileGame[0], [...lying, MW.win, MW.win + 90, ...slow(MW.sit, 'mWin>mSit'), MW.stand, MW.stand + SLOW['mSit>mPhone'], ...gone(MW.gone)]),
   'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)]),
-  liveStream: [...opening, LV.calm.leave - 400, ...slow(LV.calm.leave, 'bow>idle'), LV.calm.leave + 300, ...gone(LV.calm.gone), DAILY.liveStream[0] - 150],
+  liveStream: [...opening, ...acts, ...slow(LV.calm.bow, 'cheer>bow'), LV.calm.leave - 400, ...slow(LV.calm.leave, 'bow>idle'), LV.calm.leave + 300, ...gone(LV.calm.gone), DAILY.liveStream[0] - 150],
   'liveStream-Mishap': opening
 };
 
