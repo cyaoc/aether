@@ -22,16 +22,16 @@ public sealed class DesktopPetBrowserTests
           return box;
         })()
         """;
-    // playDaily(kind, mishap, ms, each): plays the 日常小动作 kind from its start, its pictures loaded first, a frame every 1/60 s
-    // for ms on one made-up clock, the page's and performance.now's (her in-betweens go by it), calling each with the moment,
-    // ms into it, after drawing each frame.
+    // playDaily(kind, mishap, ms, each, from): plays the 日常小动作 kind from its start, its pictures loaded first, a frame every
+    // 1/60 s for ms on one made-up clock, the page's and performance.now's (her in-betweens go by it), calling each with the
+    // moment, ms into it, after drawing each frame, the first of them `from` ms into it (none before, as on a page that drew none).
     private const string PlayDaily = """
-        const playDaily = async (kind, mishap, ms, each) => {
-          let clock = performance.now();
+        const playDaily = async (kind, mishap, ms, each, from = 0) => {
+          let clock = performance.now() + from;
           performance.now = () => clock;
           pet.start(kind, { mishap }); await Promise.all(Object.values(pet.loads));
           const { start } = pet.cur;
-          for (let t = 0; t < ms; t += 1000 / 60) { pet.master.currentTime = start + t; clock += 1000 / 60; pet.frame(); each(t); }
+          for (let t = from; t < ms; t += 1000 / 60) { pet.master.currentTime = start + t; clock += 1000 / 60; pet.frame(); each(t); }
         };
         """;
     private static readonly string[] DailySheets = ["pose-3-daily-1", "pose-9-ski", "pose-10-gym", "pose-11-hike", "pose-12-cycle", "pose-19-gacha", "pose-20-gacha2", "pose-22-gacha3", "sprite-pose-4", "pose-23-daily", "pose-24-hotpot", "pose-25-hotpot2", "pose-26-sofa",
@@ -426,10 +426,13 @@ public sealed class DesktopPetBrowserTests
             })()
             """, seen);
 
-    [Fact]
-    public Task A_captain_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms() =>
-        // When the ring light and the 捧场大哥 were drawn last, in ms after the 舰长 came: they fly and shrink away for 450 ms
-        // (LIVE_GO) from the frame after, the first without the 直播, then nothing of it is left.
+    [Theory]
+    [InlineData("captain")]
+    // a 试演 of the 直播 in the middle of one: the next one's ring light and 捧场大哥 only come after 1.3 s and 2 s
+    [InlineData("liveStream")]
+    public Task Another_show_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms(string cutter) =>
+        // When the ring light and the 捧场大哥 were drawn last, in ms after the show came: they fly and shrink away for 450 ms
+        // (LIVE_GO) from the frame after, the first of the show, then nothing of the 直播 is left.
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
@@ -444,7 +447,7 @@ public sealed class DesktopPetBrowserTests
                 if (cut == null && t >= 9000) {
                   fanPictures = new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
                     ...Object.values(pet.fanTweens).flatMap(tweens => Object.values(tweens).flat().map(c => c.im))]);
-                  pet.start('captain', { nickname: '星河' }); cut = performance.now();
+                  pet.start('{{cutter}}', { nickname: '星河' }); cut = performance.now();
                 }
               });
               return JSON.stringify([last.ring, last.fans].map(ms => ms > 400 && ms < 450 + 1000 / 60));
@@ -452,25 +455,29 @@ public sealed class DesktopPetBrowserTests
             """, "[true,true]");
 
     [Theory]
-    [InlineData(14400 + 600)]
+    [InlineData(14400 + 600, 0)]
     // started in the middle of the last one, as a 试演 is
-    [InlineData(12000)]
-    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them(int lastMs) =>
-        // The last 直播 left each 捧场大哥 cheering; in the next, none shows an in-between till it first changes its pose there
-        // (all nine have come in by 9 s, in an order of that 直播's own).
+    [InlineData(12000, 0)]
+    // and first drawn when all nine are in, the last one's still flying off
+    [InlineData(12000, 9100)]
+    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them(int lastMs, int from) =>
+        // The last 直播 left each 捧场大哥 cheering; in the next, drawn from `from`, none of its own shows an in-between till it
+        // first changes its pose there (all nine have come in by 9 s, in an order of that 直播's own).
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
-              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), drawFan = pet.drawFan.bind(pet);
-              let tweens = new Set(), cameAs = {}, coming = false, drawn = false;
-              pet.drawFan = (g, p) => {
-                if ((cameAs[p.key] ??= p.pose) !== p.pose) cameAs[p.key] = false;
-                coming = cameAs[p.key] === p.pose; drawFan(g, p); coming = false;
+              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), draw = pet.draw.bind(pet), drawFan = pet.drawFan.bind(pet);
+              let tweens = new Set(), cameAs = {}, st = null, coming = false, drawn = false;
+              pet.draw = (g, s, now) => { st = s; draw(g, s, now); };
+              pet.drawFan = (g, p, ...rest) => {
+                const own = !!st.fans?.includes(p);
+                if (own && (cameAs[p.key] ??= p.pose) !== p.pose) cameAs[p.key] = false;
+                coming = own && cameAs[p.key] === p.pose; drawFan(g, p, ...rest); coming = false;
               };
               g.drawImage = (im, ...rest) => { drawn ||= coming && tweens.has(im); drawImage(im, ...rest); };
               await playDaily('liveStream', false, {{lastMs}}, () => {});
               tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im))); cameAs = {};
-              await playDaily('liveStream', false, 9000, () => {});
+              await playDaily('liveStream', false, 9000 + {{from}}, () => {}, {{from}});
               return JSON.stringify(drawn);
             })()
             """, "false");

@@ -428,12 +428,11 @@ export class Pet extends Engine {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / this.art.anchor * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt));
     this.rt = rt;
-    // the 直播's ring light and 捧场大哥; cut short by an event, they fly back the way they came and it shrinks away
-    const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring }, rt, LIVE_GO), gone = back && ease(back.u);
-    const fans = st.fans || back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
-    for (const k in this.fanPv) if (!fans?.some(f => f?.key === k)) delete this.fanPv[k];   // only those on the page keep how they stood: the next 直播's come in as they come
-    const ring = st.ring || back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) };
-    if (ring) this.drawPopped(g, this.props.ringlight, ring);
+    // the 直播's ring light and 捧场大哥 (of: the 直播 they are in); cut short by an event or by another 直播 (a 试演), they fly back
+    // the way they came and it shrinks away, as the next one's come in as they come
+    const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring, of: this.cur }, rt, LIVE_GO), gone = back && ease(back.u);
+    const leaving = back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
+    for (const ring of [back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) }, st.ring]) if (ring) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
     const bub = st.bubble?.text && this.bubbleBox(g, st, her, this.bubSide);
     this.bubSide = bub?.side;
@@ -460,7 +459,7 @@ export class Pet extends Engine {
       if (u >= 1) this.signBack = null; else flying({ x: f.x + (to.x - f.x) * u, y: f.y + (to.y - f.y) * u, a: f.a * (1 - u), k: 1 - 0.85 * u }, f.words);
     }
     if (sp && !st.sBehind && !st.sOver) this.drawSprite(g, st, sp, now);
-    if (fans) for (const f of fans) if (f) this.drawFan(g, f);
+    for (const [fans, of] of [[leaving, back?.of], [st.fans, this.cur]]) for (const f of fans || []) if (f) this.drawFan(g, f, of);
     if (st.gift) this.drawGift(g, st.gift);
     for (const f of st.fx) if (!BACK.has(f[0])) drawFx(g, f, st, her, now, this);
     this.drawGame(g, st, now, her, bub); this.drawBuzzer(g, now);
@@ -469,12 +468,13 @@ export class Pet extends Engine {
     g.restore();
   }
 
-  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another, lets go of from where it was
-  // over ms (this[name + 'Back']): what it was with u, how far it has gone (0 to 1); null when there is none going.
+  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another (or by another of its own, for
+  // a v saying which show it is in, of), lets go of from where it was over ms (this[name + 'Back']): what it was with u, how
+  // far it has gone (0 to 1); null when there is none going.
   letGo(name, v, rt, ms) {
     const held = name + 'Held', back = name + 'Back';
+    if (this[held] && (!v || v.of !== this[held].of)) { this[back] = { ...this[held], at: rt }; this[held] = null; }
     if (v) this[held] = v;
-    else if (this[held]) { this[back] = { ...this[held], at: rt }; this[held] = null; }
     const u = this[back] && k01(rt - this[back].at, 0, ms);
     if (u >= 1) this[back] = null;
     return this[back] && { ...this[back], u };
@@ -876,10 +876,12 @@ export class Pet extends Engine {
   // A 捧场大哥's drawing of pose (fans.json).
   fanCell(f, pose) { return this.still(pose, this.fanArt[f].poses); }
 
-  // A 捧场大哥 at p, its drawing's centre, FAN_H tall by its idle ruler: a change of its pose plays its in-betweens either way
-  // round (tweenNow). The fox in disguise (p.as) is drawn as that one, idle.
-  drawFan(g, p) {
-    const rt = performance.now(), pv = (this.fanPv ??= {})[p.key] ??= { pose: p.pose, at: -1e9, tween: null, flip: p.flip };
+  // A 捧场大哥 at p, its drawing's centre, FAN_H tall by its idle ruler, in the 直播 of: a change of its pose there plays its
+  // in-betweens either way round (tweenNow); in the next 直播 it comes in as it comes. The fox in disguise (p.as) is drawn as
+  // that one, idle.
+  drawFan(g, p, of) {
+    const rt = performance.now(), was = this.fanPv?.[p.key];
+    const pv = was && was.of === of ? was : (this.fanPv ??= {})[p.key] = { pose: p.pose, at: -1e9, tween: null, flip: p.flip, of };
     const [, f] = tweenNow(pv, p, (a, b) => either(this.fanTweens[p.key], a, b), rt);
     if (!p.a) return;
     const c = f || this.fanCell(p.as || p.key, p.as ? 'idle' : p.pose), k = FAN_H / c.ruler * p.s;
