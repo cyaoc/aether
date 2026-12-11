@@ -2351,7 +2351,7 @@ export class Engine extends EventTarget {
     const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
     const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
     const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E));
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
     for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
     // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
     // till she cheers with them; its ! over the outer corner of its own head (by its head on its right the ! was read as its
@@ -2397,19 +2397,20 @@ export class Engine extends EventTarget {
     return st;
   }
 
-  // One fan of the 直播 daily (f, i-th to come), u ms after its turn (LIVE.first + i x every), t the show's time: coming in along
-  // its way, its own act at its seat (its effects in st.fx), cheering, laughing at the frozen stream, leaving; null before it
-  // comes.
-  fanState(st, f, i, u, t, E) {
+  // One fan of the 直播 daily (f, i-th to come, its turn at LIVE.first + i x every, u ms after it), t the show's time: coming in
+  // along its way, its own act at its seat (its effects in st.fx), cheering, laughing at the frozen stream, leaving; null before
+  // it comes.
+  fanState(st, f, i, t, E) {
+    const L = LIVE, turn = L.first + i * L.every, u = t - turn;
     if (u < 0) return null;
-    const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = t - u + inn;
+    const F = FANS[f], inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = turn + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
     const fx = (from, kind, p, ...more) => st.fx.push(['fanFx', from, kind, p, ...more]);
     const leave = E.leave + i * 60;
     if (u < inn || t >= leave) {
       const p = u < inn ? u / inn : 1 - k01(t, leave, leave + 600);
       Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
-      if (F.go === 'dive' && u < inn) fx(t - u, 'starTrail', null, F, inn);
+      if (F.go === 'dive' && u < inn) fx(turn, 'starTrail', null, F, inn);
       return fan;
     }
     const w = u - inn;   // since it landed: its own act
