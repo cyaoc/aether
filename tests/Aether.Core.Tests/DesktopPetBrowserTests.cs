@@ -451,18 +451,26 @@ public sealed class DesktopPetBrowserTests
             })()
             """, "[true,true]");
 
-    [Fact]
-    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them() =>
-        // The last 直播 left each 捧场大哥 cheering; in the next, the first comes in (2 s to 2.7 s) without any in-betweens.
+    [Theory]
+    [InlineData(14400 + 600)]
+    // started in the middle of the last one, as a 试演 is
+    [InlineData(12000)]
+    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them(int lastMs) =>
+        // The last 直播 left each 捧场大哥 cheering; in the next, none shows an in-between till it first changes its pose there
+        // (all nine have come in by 9 s, in an order of that 直播's own).
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
-              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g);
-              let tweens = new Set(), drawn = false;
-              g.drawImage = (im, ...rest) => { drawn ||= tweens.has(im); drawImage(im, ...rest); };
-              await playDaily('liveStream', false, 14400 + 600, () => {});
-              tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im)));
-              await playDaily('liveStream', false, 2700, () => {});
+              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), drawFan = pet.drawFan.bind(pet);
+              let tweens = new Set(), cameAs = {}, coming = false, drawn = false;
+              pet.drawFan = (g, p) => {
+                if ((cameAs[p.key] ??= p.pose) !== p.pose) cameAs[p.key] = false;
+                coming = cameAs[p.key] === p.pose; drawFan(g, p); coming = false;
+              };
+              g.drawImage = (im, ...rest) => { drawn ||= coming && tweens.has(im); drawImage(im, ...rest); };
+              await playDaily('liveStream', false, {{lastMs}}, () => {});
+              tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im))); cameAs = {};
+              await playDaily('liveStream', false, 9000, () => {});
               return JSON.stringify(drawn);
             })()
             """, "false");

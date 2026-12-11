@@ -4087,7 +4087,7 @@ class Component extends DCLogic {
     // shrinks away in LIVE_GO ms (they used to vanish)
     const back = this.letGo('live', st.fans && { fans: st.fans, ring: st.ring }, rt, LIVE_GO), gone = back && ease(back.u);
     const fans = st.fans || back?.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) });
-    if (!fans) this.fanPv = null;   // the next 直播's 捧场大哥 come in as they come, not turning from how this one left them
+    for (const k in this.fanPv) if (!fans?.some(f => f?.key === k)) delete this.fanPv[k];   // only those on the page keep how they stood: the next 直播's come in as they come
     const ring = st.ring || back && { ...back.ring, a: back.ring.a * (1 - gone), s: back.ring.s * (1 - 0.3 * gone) };
     if (ring) this.drawPopped(g, this.props.ringlight, ring);
     const her = this.herBox(st);
