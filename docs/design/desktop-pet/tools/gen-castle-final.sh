@@ -3,7 +3,7 @@
 # from the chosen design sheet with the rose window and sky bridges of another.
 set -e
 T=${0:A:h}; M=${T:h:h}/mascot; G=${1:A}; out=$2
-body="$(cat $T/castle-base.txt) $(cat $T/castle-final.txt) $(cat $T/castle-negative.txt)"
+body="$(<$T/castle-base.txt) $(<$T/castle-final.txt) $(<$T/castle-negative.txt)"
 rm -f $G/$out.png
 prompt="Use your built-in image generation tool (not code) to create ONE image, then copy the generated PNG file to $G/$out.png. Do not write any code. Image: $body"
 print -r -- "$prompt" | $T/codex.sh -C $G -i ${3:A} -i $M/textures/sprite-idle.webp -i ${4:A} -i ${5:A} -o $G/$out.log.txt

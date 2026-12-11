@@ -6,7 +6,7 @@
 set -e
 T=${0:A:h}; M=${T:h:h}/mascot; G=${1:A}; out=$2; f=$3; shift 3
 sheet=$T/fan-$f-sheet.txt; [[ -f $sheet ]] || sheet=$T/fan-sheet.txt
-body="$(cat $T/fan-$f-base.txt) $(cat $sheet) $(cat $T/fan-negative.txt)"
+body="$(<$T/fan-$f-base.txt) $(<$sheet) $(<$T/fan-negative.txt)"
 refs=(-i $M/textures/sprite-sheet.webp -i ${T:h}/textures/prankster-pose-1.webp); for r in "$@"; do refs+=(-i ${r:A}); done
 rm -f "${G:?}/${out:?}.png"  # the success check below must not pass on an old file
 prompt="Use your built-in image generation tool (not code) to create ONE image, then copy the generated PNG file to $G/$out.png. Do not write any code. Image: $body"

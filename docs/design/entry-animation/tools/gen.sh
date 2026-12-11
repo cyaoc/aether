@@ -8,9 +8,9 @@ for r in "$@"; do [[ -f $G/$r ]] || { echo "missing ref $r"; exit 1; }; done
 # Figures are drawn from the master sheets, so every pose keeps the same person, clothes and sword.
 [[ -n $BACKGROUND || -n $SHEET || $1 == sheet-* ]] || { echo "first reference must be a master sheet (sheet-*.png)"; exit 1; }
 args=(); for r in "$@"; do args+=(-i $G/$r); done
-body=$(cat $pf)
-if [[ -n $BACKGROUND ]]; then body="$body $(cat $T/prompt-negative-bg.txt)"
-else body="$body $(cat $T/prompt-anatomy.txt) $(cat $T/prompt-negative.txt) $(cat $T/prompt-check.txt)"; fi
+body=$(<$pf)
+if [[ -n $BACKGROUND ]]; then body="$body $(<$T/prompt-negative-bg.txt)"
+else body="$body $(<$T/prompt-anatomy.txt) $(<$T/prompt-negative.txt) $(<$T/prompt-check.txt)"; fi
 rm -f $G/$out.png  # the success check below must not pass on an old file
 prompt="Use your built-in image generation tool (not code) to create ONE image, then copy the generated PNG file to $G/$out.png. Do not write any code. Image: $body"
 print -r -- "$prompt" | codex exec --skip-git-repo-check -s workspace-write -C $G $args -o $G/$out.log.txt
