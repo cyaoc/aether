@@ -368,11 +368,20 @@ export class Pet extends Engine {
   // A part of SEGMENTS: one of her sheets, or the 捧场大哥 (fans).
   loadPart(k) { return k === 'fans' ? this.load(k, () => this.measureFans()) : this.loadSheet(k); }
 
-  // (after it has started: a cos loads the costume it picked)
+  // (after it has started: a cos loads the costume it picked). The show it cuts short lets go of what it drew from now on,
+  // however late the next frame comes (cut: letGo; the first since the last frame).
   start(name, opts) {
+    const c = this.cur;
     super.start(name, opts);
+    if (c && this.cur !== c) this.cutOff(c);
     if (this.cur?.name === name) for (const k of this.segments(name, this.cur.opts)) this.loadPart(k);
   }
+
+  drop() { if (this.cur) this.cutOff(this.cur); super.drop(); }
+
+  // Show c cut short now, the first since the last frame: what it drew lets go from here (letGo), on the page's clock (at) and
+  // its own (now).
+  cutOff(c) { this.cut ??= { of: c, at: performance.now(), now: this.now() }; }
 
   update(now) {
     if (this.gm.due) this.loadGame();
@@ -402,6 +411,7 @@ export class Pet extends Engine {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     if (this.on) this.draw(g, this.stateAt(now), now);
+    this.cut = null;
   }
 
   draw(g, st, now) {
@@ -428,10 +438,12 @@ export class Pet extends Engine {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / this.art.anchor * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt));
     this.rt = rt;
-    // the 直播's ring light and 捧场大哥, each 直播's own (of: which it is; pv: how each 捧场大哥 last stood in it); cut short by an
-    // event or by another 直播 (a 试演), they fly back the way they came and it shrinks away, each 直播's going on as it was
-    const live = st.fans && { fans: st.fans, ring: st.ring, of: this.cur, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
-    const lives = [...this.letGo('live', live, rt, LIVE_GO).map(({ u, ...b }) => {
+    // the 直播's ring light and 捧场大哥, each 直播's own (pv: how each 捧场大哥 last stood in it, kept with its 直播 by letGo); cut
+    // short by an event or by another 直播 (a 试演), they fly back the way they came and it shrinks away, each 直播's going on as it was
+    const live = st.fans && { fans: st.fans, ring: st.ring, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
+    // (cut short, as it was at the cut: those gone by then do not come back)
+    const atCut = (h, cut) => { const s = { fx: [] }, ring = this.liveStage(s, ...this.showAt(h.of, cut.now)); return { ...h, fans: s.fans, ring }; };
+    const lives = [...this.letGo('live', live, rt, LIVE_GO, atCut).map(({ u, ...b }) => {
       const gone = ease(u);
       return { ...b, fans: b.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) }),
         ring: { ...b.ring, a: b.ring.a * (1 - gone), s: b.ring.s * (1 - 0.3 * gone) } };
@@ -471,13 +483,19 @@ export class Pet extends Engine {
     g.restore();
   }
 
-  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another (or by another of its own, for
-  // a v saying which show it is in, of), lets go of from where it was over ms (this[name + 'Back']): each one still going,
-  // what it was with u, how far it has gone (0 to 1).
-  letGo(name, v, rt, ms) {
-    const held = name + 'Held', back = name + 'Back';
-    if (this[held] && (!v || v.of !== this[held].of)) { this[back] = [...this[back] || [], { ...this[held], at: rt }]; this[held] = null; }
-    if (v) this[held] = v;
+  // What a show draws while it lasts (v, kept as this[name + 'Held'] with the show it is in, of) and, gone from it or its show
+  // gone, lets go of over ms (this[name + 'Back']): its show going on, from now as it was; cut short by another show (or another
+  // of its own), from the cut as it was then (was: worked out again at the cut, what was drawn last maybe long before; else
+  // that). Its show over by its own time, it is gone from the page already and is dropped (drawn a frame late, it came back).
+  // Each one still going, what it was with u, how far it has gone (0 to 1).
+  letGo(name, v, rt, ms, was = h => h) {
+    const held = name + 'Held', back = name + 'Back', h = this[held];
+    if (h && (!v || h.of !== this.cur)) {
+      const cut = this.cut?.of === h.of && this.cut, gone = h.of === this.cur ? { ...h, at: rt } : cut ? { ...was(h, cut), at: cut.at } : null;
+      if (gone) this[back] = [...this[back] || [], gone];
+      this[held] = null;
+    }
+    if (v) this[held] = { ...v, of: this.cur };
     this[back] = this[back]?.map(b => ({ ...b, u: k01(rt - b.at, 0, ms) })).filter(b => b.u < 1);
     return this[back] || [];
   }
@@ -565,7 +583,7 @@ export class Pet extends Engine {
     // in-betweens), and once it is out of her hands it flies back into her sprite (draw: signBack)
     this.signShown = !!c.sign;
     if (c.sign) { const words = this.signWords = st.sign || this.signWords || []; this.drawSignOn(g, c, b, words); this.signHeld = { ...this.signSpot({ ...st, x }, c), words }; }
-    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: rt }; this.signHeld = null; }   // (signFly: her show carries it on)
+    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: this.cut?.at ?? rt }; this.signHeld = null; }   // (signFly: her show carries it on)
     g.restore();
   }
 

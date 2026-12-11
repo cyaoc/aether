@@ -1045,6 +1045,10 @@ for (const f of Object.values(FANS)) {
 // she turns to her right as the first on her right comes (right); the fox comes after all the others (mid)
 LIVE.right = LIVE.first + Object.values(FANS).filter(f => f.half < 0).length * LIVE.every;
 LIVE.mid = LIVE.first + (Object.keys(FANS).length - 1) * LIVE.every;
+// the fox lands at mid + foxIn: from fox.mark on, the one it looks like and she start (twin), till they cheer with the rest
+// (delight)
+LIVE.twin = LIVE.mid + LIVE.foxIn + LIVE.fox.mark;
+LIVE.delight = LIVE.mid + LIVE.foxIn + LIVE.fox.cheer;
 // A fan's in-betweens, as her TRANS ('<fan>:<pose>><pose>': strip; the other way round backwards), drawn by
 // tools/pk-inbetween.py --fan. Turning round (coming in sideways, then facing the viewer) changes at once.
 const FANTRANS = {
@@ -1435,7 +1439,9 @@ class Component extends DCLogic {
   start(name, opts) {
     const now = this.now();
     if (opts.until != null && opts.until - now < PK_SIGN.least) return this.note(`${name}：只剩 ${Math.max(0, (opts.until - now) / 1000).toFixed(1)} 秒，不举牌`);
-    if (this.cur) this.note(`${this.cur.name} 被 ${name} 打断`);
+    // the show it cuts short lets go of what it drew from now on, however late the next frame comes (cut: letGo; the first
+    // since the last frame)
+    if (this.cur) { this.note(`${this.cur.name} 被 ${name} 打断`); this.cut ??= { of: this.cur, at: performance.now(), now }; }
     // a PK countdown cut off goes back to the head of the queue: once the bigger show is over it is held up again for
     // what is left, if PK_SIGN.least or more (the check above); every other show cut off is gone
     if (this.cur?.opts.until != null && this.cur.name !== name) this.queue.unshift({ name: this.cur.name, opts: this.cur.opts });
@@ -2783,6 +2789,9 @@ class Component extends DCLogic {
     if (LINES[key] && u >= 600 && u < 4600) st.bubble = { text: this.fill(this.saying(key, now - u + 600)), t: u - 600 };
   }
 
+  // How far show c is at now (t) and the options its state is worked out with (seed: the same all through it).
+  showAt(c, now) { return [now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }]; }
+
   eventState(name, t, opts, line) {
     const st = this.base();
     st._t = t; st.glow = GLOW[EVENTS[name]?.glow || EVENTS[name]?.tier || 'D'];
@@ -3143,33 +3152,12 @@ class Component extends DCLogic {
   // The 直播 daily (LIVE): o.mishap the stream freezes. Her spot stays FOOT; the ring light stands at her left.
   live(t, st, o, line) {
     st._t = t;
-    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / ANCHOR;
-    const say = this.sayer(st, t, o, line);
-    const im = this.props.ringlight, w = im.width * k, h = im.height * k, ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w, h }, [L.up, E.gone]);
-    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
-    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
-    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
-    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
-    const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
-    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
-    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
-    // till she cheers with them (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”); its ! over the outer corner of its
-    // own head (on the arc the fans sit close, and by its head on its right the ! was read as its neighbour's; out past it, the
-    // ones at the arc's ends had it off the page)
-    const landed = L.mid + L.foxIn, twin = landed + L.fox.mark, delight = landed + L.fox.cheer;
-    if (t >= twin && t < delight) {
-      const m = st.fans.find(f => f.key === mark);
-      m.pose = 'surprised';
-      if (t < twin + 900) {
-        m.y -= 9 * bump(t, twin, twin + 280);
-        st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
-      }
-      st.fx.push(['bang', twin], ['shock', twin]); st.y -= 10 * bump(t, twin, twin + 300);
-    }
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, k = H / ANCHOR, say = this.sayer(st, t, o, line), ring = this.liveStage(st, t, o), { w, h } = ring;
+    // two of one fan (liveStage): she starts too, till she cheers with them
+    if (t >= L.twin && t < L.delight) { st.fx.push(['bang', L.twin], ['shock', L.twin]); st.y -= 10 * bump(t, L.twin, L.twin + 300); }
     // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
     // bowing; frozen (as she cheers), then startled and hiding her face
-    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
+    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [L.twin, 'surprised'], [L.delight, 'cheer'],
       ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, '捧场'); say(E.bow + 100, E.leave + 600, '下播');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
@@ -3196,6 +3184,33 @@ class Component extends DCLogic {
       say(E.blush + 100, E.bow - 100, '别截图');
     }
     return st;
+  }
+
+  // The 直播's ring light (st.ring, and returned) and 捧场大哥 (st.fans) at t of it, their effects in st.fx; nothing of hers and no
+  // line picked (no die cast): a 直播 cut short is worked out at the cut with it again, for what is left of it to fly off.
+  liveStage(st, t, o) {
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / ANCHOR, im = this.props.ringlight;
+    const ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w: im.width * k, h: im.height * k }, [L.up, E.gone]);
+    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
+    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
+    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
+    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
+    const mark = order[Math.floor(r() * (order.length - 2))];
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
+    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
+    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
+    // till she cheers with them (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”); its ! over the outer corner of its
+    // own head (on the arc the fans sit close, and by its head on its right the ! was read as its neighbour's; out past it, the
+    // ones at the arc's ends had it off the page)
+    if (t >= L.twin && t < L.delight) {
+      const m = st.fans.find(f => f.key === mark);
+      m.pose = 'surprised';
+      if (t < L.twin + 900) {
+        m.y -= 9 * bump(t, L.twin, L.twin + 280);
+        st.fx.push(['fanFx', L.twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
+      }
+    }
+    return ring;
   }
 
   // One fan of the 直播 daily, u ms after its turn (LIVE.first + its place in the order i x every), t the show's time:
@@ -4030,7 +4045,7 @@ class Component extends DCLogic {
         if (c.opts.kept) for (const a of [300, 1100]) st.y -= 12 * bump(now - c.start, a, a + 320);   // saved by the gift, she cheers (kept)
       }
       else if (c && now < c.start + c.pre) { st = this.base(); st.pose = 'awake'; st.sprite = 'surprised'; st.fx.push(['bang', c.start], ['shock', c.start], ['sweat', c.start + 200]); st.y -= 10 * bump(now - c.start, 0, 300); st.bubble = { text: this.fill(c.wakeLine), t: now - c.start }; }
-      else if (c) { st = this.eventState(c.name, now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }, this.fill(c.line, c.name, c.opts)); if (c.name === '城堡' && st.bubble?.at) st.bubble.text = this.fill(c.gateLine || (c.gateLine = this.pick('城堡·门口'))); }
+      else if (c) { st = this.eventState(c.name, ...this.showAt(c, now), this.fill(c.line, c.name, c.opts)); if (c.name === '城堡' && st.bubble?.at) st.bubble.text = this.fill(c.gateLine || (c.gateLine = this.pick('城堡·门口'))); }
       // only blind boxes have a state of their own while the round comes in (she shakes them); gifts have played at once,
       // and once their show is over she is herself again, not holding the 中礼物's box (she used to pick it up after a
       // plain thank-you, until the round's 3 s were up)
@@ -4046,6 +4061,7 @@ class Component extends DCLogic {
       if (this.cfg.game) st = this.gameState(st, now);
     } else st = this.sceneState(now);
     this.draw(canvas.getContext('2d'), st, now);
+    this.cut = null;
   }
 
   demo(now) {
@@ -4088,11 +4104,13 @@ class Component extends DCLogic {
     if (st.emblem) this.drawProp(g, this.props.emblem, st.emblem.x, st.emblem.y + this.props.emblem.height * H / ANCHOR * st.emblem.s / 2, st.emblem.s, st.emblem.a);
     const rt = performance.now(), dt = Math.min(100, rt - (this.rt ?? rt)) * this.cfg.speed;
     this.rt = rt;
-    // the 直播 daily's ring light and fans, each 直播's own (of: which it is; pv: how each fan last stood in it); cut short by an
-    // event or by another 直播, the fans fly back the way they came and the light shrinks away in LIVE_GO ms (they used to
-    // vanish), each 直播's going on as it was
-    const live = st.fans && { fans: st.fans, ring: st.ring, of: this.cur, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
-    const lives = [...this.letGo('live', live, rt, LIVE_GO).map(({ u, ...b }) => {
+    // the 直播 daily's ring light and fans, each 直播's own (pv: how each fan last stood in it, kept with its 直播 by letGo); cut
+    // short by an event or by another 直播, the fans fly back the way they came and the light shrinks away in LIVE_GO ms (they
+    // used to vanish), each 直播's going on as it was
+    const live = st.fans && { fans: st.fans, ring: st.ring, pv: this.liveHeld?.of === this.cur ? this.liveHeld.pv : {} };
+    // (cut short, as it was at the cut: those gone by then do not come back)
+    const atCut = (h, cut) => { const s = { fx: [] }, ring = this.liveStage(s, ...this.showAt(h.of, cut.now)); return { ...h, fans: s.fans, ring }; };
+    const lives = [...this.letGo('live', live, rt, LIVE_GO, atCut).map(({ u, ...b }) => {
       const gone = ease(u);
       return { ...b, fans: b.fans.map(f => f && { ...f, x: f.x + (FANS[f.key].from[0] - f.x) * gone, y: f.y + (FANS[f.key].from[1] - f.y) * gone, a: f.a * (1 - gone) }),
         ring: { ...b.ring, a: b.ring.a * (1 - gone), s: b.ring.s * (1 - 0.3 * gone) } };
@@ -4131,13 +4149,19 @@ class Component extends DCLogic {
     if (this.cfg.caption) this.drawCaption(g, st, now, px, py);
   }
 
-  // What a show draws while it lasts (v, kept as this[name + 'Held']) and, cut off by another (or by another of its own, for
-  // a v saying which show it is in, of), lets go of from where it was over ms (this[name + 'Back']): each one still going,
-  // what it was with u, how far it has gone (0 to 1).
-  letGo(name, v, rt, ms) {
-    const held = name + 'Held', back = name + 'Back';
-    if (this[held] && (!v || v.of !== this[held].of)) { this[back] = [...this[back] || [], { ...this[held], at: rt }]; this[held] = null; }
-    if (v) this[held] = v;
+  // What a show draws while it lasts (v, kept as this[name + 'Held'] with the show it is in, of) and, gone from it or its show
+  // gone, lets go of over ms (this[name + 'Back']): its show going on, from now as it was; cut short by another show (or another
+  // of its own), from the cut as it was then (was: worked out again at the cut, what was drawn last maybe long before; else
+  // that). Its show over by its own time, it is gone from the page already and is dropped (drawn a frame late, it came back).
+  // Each one still going, what it was with u, how far it has gone (0 to 1).
+  letGo(name, v, rt, ms, was = h => h) {
+    const held = name + 'Held', back = name + 'Back', h = this[held];
+    if (h && (!v || h.of !== this.cur)) {
+      const cut = this.cut?.of === h.of && this.cut, gone = h.of === this.cur ? { ...h, at: rt } : cut ? { ...was(h, cut), at: cut.at } : null;
+      if (gone) this[back] = [...this[back] || [], gone];
+      this[held] = null;
+    }
+    if (v) this[held] = { ...v, of: this.cur };
     this[back] = this[back]?.map(b => ({ ...b, u: k01((rt - b.at) * this.cfg.speed, 0, ms) })).filter(b => b.u < 1);
     return this[back] || [];
   }
@@ -4216,7 +4240,7 @@ class Component extends DCLogic {
     // the in-betweens), and once it is out of her hands it flies back into her sprite (frame: signBack)
     this.signShown = !!c.sign;
     if (c.sign) { const words = this.signWords = st.sign || this.signWords || []; this.drawSignOn(g, c, b, words); this.signHeld = { ...this.signSpot({ ...st, x }, c), words }; }
-    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: rt }; this.signHeld = null; }   // (signFly: her show carries it on)
+    else if (this.signHeld) { if (!st.signFly) this.signBack = { ...this.signHeld, at: this.cut?.at ?? rt }; this.signHeld = null; }   // (signFly: her show carries it on)
     g.restore();
   }
 

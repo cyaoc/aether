@@ -34,6 +34,11 @@ public sealed class DesktopPetBrowserTests
           for (let t = from; t < ms; t += 1000 / 60) { pet.master.currentTime = start + t; clock += 1000 / 60; pet.frame(); each(t); }
         };
         """;
+    // fanPictures(): the pictures the 捧场大哥 are drawn from, their sheets' and their in-betweens', once they are loaded.
+    private const string FanPictures = """
+        const fanPictures = () => new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
+          ...Object.values(pet.fanTweens).flatMap(tweens => Object.values(tweens).flat().map(c => c.im))]);
+        """;
     private static readonly string[] DailySheets = ["pose-3-daily-1", "pose-9-ski", "pose-10-gym", "pose-11-hike", "pose-12-cycle", "pose-19-gacha", "pose-20-gacha2", "pose-22-gacha3", "sprite-pose-4", "pose-23-daily", "pose-24-hotpot", "pose-25-hotpot2", "pose-26-sofa",
         "pose-27-cos-ninja", "pose-28-cos-ninja2", "pose-29-cos-fire", "pose-30-cos-fire2", "pose-31-cos-ice", "pose-32-cos-ice2", "pose-33-cos-miao", "pose-34-cos-miao2",
         "pose-35-cos-esports", "pose-36-cos-esports2", "pose-37-cos-warlord", "pose-38-cos-warlord2", "pose-39-cos-fighter", "pose-40-cos-fighter2", "sprite-pose-6", "pose-41-live"];
@@ -434,28 +439,58 @@ public sealed class DesktopPetBrowserTests
     [InlineData("liveStream,captain")]
     public Task Another_show_cutting_a_直播_short_sends_the_捧场大哥_and_the_ring_light_off_the_page_in_450_ms(string cutters) =>
         // When the ring light and the 捧场大哥 were drawn last, in ms after the first of the shows (one every 0.1 s) came: they
-        // fly and shrink away for 450 ms (LIVE_GO) from the frame after, the first of the show, then nothing of the 直播 is left.
+        // fly and shrink away for 450 ms (LIVE_GO) from when it came, then nothing of the 直播 is left.
         AssertOnAFreshPageAsync($$"""
             (async () => {
               {{PlayDaily}}
+              {{FanPictures}}
               const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), last = { ring: null, fans: null };
               const cutters = '{{cutters}}'.split(',');
-              let cut = null, fanPictures = null, next = 0;
+              let cut = null, fans = null, next = 0;
               g.drawImage = (im, ...rest) => {
                 if (cut != null && im === pet.props.ringlight) last.ring = performance.now() - cut;
-                if (cut != null && fanPictures.has(im)) last.fans = performance.now() - cut;
+                if (cut != null && fans.has(im)) last.fans = performance.now() - cut;
                 drawImage(im, ...rest);
               };
               await playDaily('liveStream', false, 9600, t => {
                 if (next < cutters.length && t >= 9000 + 100 * next) {
-                  fanPictures ??= new Set([...Object.values(pet.fanArt).flatMap(b => Object.keys(b.sheets)).map(k => pet.cells[k][0].im),
-                    ...Object.values(pet.fanTweens).flatMap(tweens => Object.values(tweens).flat().map(c => c.im))]);
+                  fans ??= fanPictures();
                   pet.start(cutters[next++], { nickname: '星河' }); cut ??= performance.now();
                 }
               });
-              return JSON.stringify([last.ring, last.fans].map(ms => ms > 400 && ms < 450 + 1000 / 60));
+              return JSON.stringify([last.ring, last.fans].map(ms => ms > 400 && ms < 450));
             })()
             """, "[true,true]");
+
+    [Theory]
+    // a 舰长 coming 10 ms after the last frame: the 450 ms (LIVE_GO) go from when it came
+    [InlineData(false, 9000, 9010, 10000)]
+    // over by its own time (14.4 s; gone wrong, 17.3 s): all of it has gone by then, and it does not leave again
+    [InlineData(false, 9000, null, 15000)]
+    [InlineData(true, 15000, null, 18000)]
+    // a 舰长 coming between the two frames once the 捧场大哥 and the light have gone (14.35 s), or once the 直播 is over (14.9 s;
+    // gone wrong, 17.8 s): it lets go of what was there when it came, nothing
+    [InlineData(false, 9000, 14350, 14360)]
+    [InlineData(false, 9000, 14900, 14910)]
+    [InlineData(true, 15000, 17800, 17810)]
+    public Task A_直播_drawn_again_late_after_it_was_cut_short_or_over_has_nothing_of_it_left_on_that_frame(bool mishap, int last, int? cut, int next) =>
+        // Its last frame drawn `last` ms in and the next only at `next` (a busy machine, a page in the background), a 舰长 coming
+        // at `cut` if any: on that frame neither the ring light nor any 捧场大哥 is drawn.
+        AssertOnAFreshPageAsync($$"""
+            (async () => {
+              {{PlayDaily}}
+              {{FanPictures}}
+              await playDaily('liveStream', {{(mishap ? "true" : "false")}}, {{last}}, () => {});
+              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g), fans = fanPictures(), drawn = { ring: 0, fans: 0 };
+              g.drawImage = (im, ...rest) => { drawn.ring += im === pet.props.ringlight; drawn.fans += fans.has(im); drawImage(im, ...rest); };
+              // both clocks to ms into the 直播, from its last frame
+              const { start } = pet.cur, rt = performance.now(), shown = pet.master.currentTime - start;
+              const to = ms => { performance.now = () => rt + ms - shown; pet.master.currentTime = start + ms; };
+              if ({{cut ?? -1}} >= 0) { to({{cut ?? -1}}); pet.guard({ guardLevel: 3, nickname: '星河', spend: 198 }); }
+              to({{next}}); pet.frame();
+              return JSON.stringify(drawn);
+            })()
+            """, """{"ring":0,"fans":0}""");
 
     [Theory]
     [InlineData(14400 + 600, 0)]

@@ -293,6 +293,10 @@ for (const f of Object.values(FANS)) {
 // she turns to her right as the first on her right comes; the fox comes after all the others
 LIVE.right = LIVE.first + Object.values(FANS).filter(f => f.half < 0).length * LIVE.every;
 LIVE.mid = LIVE.first + (Object.keys(FANS).length - 1) * LIVE.every;
+// the fox lands at mid + foxIn: from fox.mark on, the one it looks like and she start (twin), till they cheer with the rest
+// (delight)
+LIVE.twin = LIVE.mid + LIVE.foxIn + LIVE.fox.mark;
+LIVE.delight = LIVE.mid + LIVE.foxIn + LIVE.fox.cheer;
 // Cut off by a bigger show, the fans fly back the way they came and the ring light shrinks away in LIVE_GO ms.
 export const LIVE_GO = 450;
 // A fan's way in (p 0 to 1; out it goes the same way back): runners and hoppers at an even pace, fliers slowing down. The
@@ -1784,7 +1788,7 @@ export class Engine extends EventTarget {
     }
     else if (c && now < c.start + c.pre) { st = this.base(); st.pose = 'awake'; st.sprite = 'surprised'; st.fx.push(['bang', c.start], ['shock', c.start], ['sweat', c.start + 200]); st.y -= 10 * bump(now - c.start, 0, 300); st.bubble = { text: this.fill(c.wakeLine), t: now - c.start }; }
     else if (c) {
-      st = this.eventState(c.name, now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }, this.fill(c.line, c.name, c.opts));
+      st = this.eventState(c.name, ...this.showAt(c, now), this.fill(c.line, c.name, c.opts));
       // she says her line at the castle's gate once she gets there
       if (c.name === 'castle' && st.bubble?.at) st.bubble.text = this.fill(c.gateLine ??= this.pick('castleGate'), c.name, c.opts);
       if (c.opts.game && st.bubble?.text) this.speaking = { c, text: st.bubble.text, from: now - st.bubble.t };
@@ -1828,6 +1832,9 @@ export class Engine extends EventTarget {
     const u = since % 15000;
     if (this.lines[key] && u >= 600 && u < 4600) st.bubble = { text: this.fill(this.saying(key, now - u + 600), key, { keyword: this.lottery?.keyword }), t: u - 600 };
   }
+
+  // How far show c is at now (t) and the options its state is worked out with (seed: the same all through it).
+  showAt(c, now) { return [now - c.start - c.pre, { ...c.opts, seed: Math.floor(c.start), at: now }]; }
 
   // A show's state t ms in; a lottery's is its step's (opts.result).
   eventState(name, t, opts, line) {
@@ -2344,31 +2351,12 @@ export class Engine extends EventTarget {
   // The 直播 daily (LIVE): o.mishap the stream freezes. Her spot stays FOOT; the ring light stands at her left.
   live(t, st, o, line) {
     st._t = t;
-    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / this.art.anchor, say = this.sayer(st, t, o, line);
-    const im = this.props.ringlight, w = im.width * k, h = im.height * k, ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w, h }, [L.up, E.gone]);
-    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
-    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
-    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
-    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
-    const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
-    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
-    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
-    // till she cheers with them; its ! over the outer corner of its own head (by its head on its right the ! was read as its
-    // neighbour's; out past it, the ones at the arc's ends had it off the page)
-    const landed = L.mid + L.foxIn, twin = landed + L.fox.mark, delight = landed + L.fox.cheer;
-    if (t >= twin && t < delight) {
-      const m = st.fans.find(f => f.key === mark);
-      m.pose = 'surprised';
-      if (t < twin + 900) {
-        m.y -= 9 * bump(t, twin, twin + 280);
-        st.fx.push(['fanFx', twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
-      }
-      st.fx.push(['bang', twin], ['shock', twin]); st.y -= 10 * bump(t, twin, twin + 300);
-    }
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, k = H / this.art.anchor, say = this.sayer(st, t, o, line), ring = this.liveStage(st, t, o), { w, h } = ring;
+    // two of one fan (liveStage): she starts too, till she cheers with them
+    if (t >= L.twin && t < L.delight) { st.fx.push(['bang', L.twin], ['shock', L.twin]); st.y -= 10 * bump(t, L.twin, L.twin + 300); }
     // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
     // bowing; frozen (as she cheers), then startled and hiding her face
-    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
+    st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [L.twin, 'surprised'], [L.delight, 'cheer'],
       ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, 'liveCheer'); say(E.bow + 100, E.leave + 600, 'liveBye');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
@@ -2395,6 +2383,32 @@ export class Engine extends EventTarget {
       say(E.blush + 100, E.bow - 100, 'liveNoScreenshot');
     }
     return st;
+  }
+
+  // The 直播's ring light (st.ring, and returned) and 捧场大哥 (st.fans) at t of it, their effects in st.fx; nothing of hers and no
+  // line picked (no die cast): a 直播 cut short is worked out at the cut with it again, for what is left of it to fly off.
+  liveStage(st, t, o) {
+    const L = LIVE, E = o.mishap ? L.fall : L.calm, r = seeded(o.seed + 429), k = H / this.art.anchor, im = this.props.ringlight;
+    const ring = st.ring = this.brought(st, t, { x: L.ring, y: FOOT.y, w: im.width * k, h: im.height * k }, [L.up, E.gone]);
+    // who comes when (the same all through one show: its seed): her left half in a shuffled order, then her right, the fox
+    // last; and whom the fox looks like: not the one just before it, still busy with its own act when the fox lands
+    const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
+    const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
+    const mark = order[Math.floor(r() * (order.length - 2))];
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t, E));
+    for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
+    // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
+    // till she cheers with them; its ! over the outer corner of its own head (by its head on its right the ! was read as its
+    // neighbour's; out past it, the ones at the arc's ends had it off the page)
+    if (t >= L.twin && t < L.delight) {
+      const m = st.fans.find(f => f.key === mark);
+      m.pose = 'surprised';
+      if (t < L.twin + 900) {
+        m.y -= 9 * bump(t, L.twin, L.twin + 280);
+        st.fx.push(['fanFx', L.twin, 'mark', { x: clamp(m.x + 24 * Math.sign(m.x - SEAT_ARC.cx), 12, PAGE.w - 12), y: m.y - 30 }, '!', 900]);
+      }
+    }
+    return ring;
   }
 
   // One fan of the 直播 daily (f, i-th to come, its turn at LIVE.first + i x every, u ms after it), t the show's time: coming in
