@@ -466,8 +466,8 @@ test('a 手游 on the sofa: won she cheers kicking her legs, 10.6 s; lost the ph
   assertPlays('mobileGame', { mishap: true }, { ...lying, 6600: 'mStunned', 7400: 'mSmack', 8100: 'mOuch', 9800: 'mSit', 10400: 'mPhone' }, 11600);
 });
 
-test('a 直播: she waves to the camera, makes a heart to her left and then to her right as the 捧场大哥 come, and bows, 14.4 s', () => {
-  assertPlays('liveStream', { mishap: false }, { 0: 'wave', 1700: 'idle', 2000: 'lvHeartL', 5200: 'lvHeartR', 8400: 'idle', 11800: 'bow', 13100: 'idle' }, 14400);
+test('a 直播: she waves to the camera, makes a heart to her left and then to her right as the 捧场大哥 come, is startled by two of one, cheers with them and bows, 14.4 s', () => {
+  assertPlays('liveStream', { mishap: false }, { 0: 'wave', 1700: 'idle', 2000: 'lvHeartL', 5200: 'lvHeartR', 8400: 'idle', 9299: 'idle', 9300: 'surprised', 10500: 'cheer', 11800: 'bow', 13100: 'idle' }, 14400);
 });
 
 // The 捧场大哥's seats from her left: the nine points of the board's SEAT_ARC (DP-DesktopPet.dc.html).
@@ -499,6 +499,62 @@ test('a 直播\'s 捧场大哥 come from her left half first and then her right,
   assert.ok(orders.size > 20);
   // the board's from seed 0, worked out on DP-DesktopPet.dc.html: the order and whom the fox looks like
   assert.deepEqual([comers(0).map(f => f.key), comers(0)[8].as], [['candy', 'star', 'catfish', 'bear', 'drone', 'submarine', 'monkey', 'nova', 'fox'], 'star']);
+});
+
+// Each 捧场大哥's own act, ms after it lands on its seat (seed 0: the i-th lands 2.7 s + i × 0.8 s in): its poses and the
+// effects (fanFx) setting off; the star's trail of sparkles from when it starts coming in.
+const ACTS = {
+  candy: { poses: { 99: 'idle', 100: 'puff', 699: 'puff', 700: 'idle' }, fx: { 700: 'candyBoom' } },
+  star: { poses: { 100: 'toss', 800: 'idle' }, fx: { [-700]: 'starTrail', 250: 'stardust' } },
+  catfish: { poses: { 100: 'gift', 1000: 'idle' }, fx: { 150: 'pant' } },
+  bear: { poses: { 100: 'forgot', 800: 'remember', 1500: 'idle' }, fx: { 100: 'mark', 800: 'mark' } },
+  drone: { poses: { 100: 'cheer', 1300: 'idle' }, fx: { 150: 'ledHeart' } },
+  submarine: { poses: { 100: 'look', 700: 'cheer', 1500: 'idle' }, fx: { 700: 'heartBubbles' } },
+  monkey: { poses: { 100: 'ball', 600: 'idle' }, fx: { 600: 'lantern' } },
+  nova: { poses: { 449: 'idle', 450: 'bat', 900: 'idle' }, fx: { 0: 'planet' } }
+};
+
+test('a 直播\'s 捧场大哥 each do their own act as they land: the candy puffs up and bursts, the star tosses its stardust, the bear forgets and remembers, the catfish holds up its gift, the drone draws a heart, the kitten bats a planet, the submarine looks round and the monkey somersaults', () => {
+  const [, at] = daily('liveStream', { mishap: false });
+  Object.entries(ACTS).forEach(([key, { poses, fx }], i) => {
+    const landed = 2700 + i * 800, fan = ms => at(landed + ms).fans[i];
+    assert.equal(fan(0).key, key);
+    assert.deepEqual(Object.keys(poses).map(ms => fan(+ms).pose), Object.values(poses), key);
+    for (const [ms, kind] of Object.entries(fx)) assert.ok(at(landed + +ms).fx.some(f => f[0] === 'fanFx' && f[1] === landed + +ms && f[2] === kind), `${key}'s ${kind}`);
+  });
+  // the candy gone in its burst, coming back small; the bear's ? and then its !
+  assert.deepEqual([at(2700 + 700).fans[0].a, at(2700 + 1100).fans[0].a, at(2700 + 1100).fans[0].s < 1], [0, 1, true]);
+  assert.deepEqual([at(5100 + 100), at(5100 + 800)].map(st => st.fx.findLast(f => f[2] === 'mark')[4]), ['?', '!']);
+});
+
+test('a 直播\'s fox comes in drawn as one that came before it, never the one just before it, and goes poof into itself 0.9 s after it lands', () => {
+  const [, at] = daily('liveStream', { mishap: false }), fox = ms => at(ms).fans[8];
+  assert.deepEqual([8400, 8999, 9000, 9899].map(ms => [fox(ms).pose, fox(ms).as]), Array(4).fill(['disguise', 'star']));
+  assert.deepEqual([fox(9900).pose, fox(9900).as, fox(10700).pose], ['reveal', undefined, 'cheer']);
+  assert.ok(at(9700).fx.some(f => f[0] === 'fanFx' && f[1] === 9700 && f[2] === 'poof'));
+  const engine = gamePet(character);
+  for (let seed = 0; seed < 40; seed++) {
+    const fans = engine.eventState('liveStream', 9000, { mishap: false, seed }, 'x').fans;
+    assert.ok(fans.slice(0, 7).some(f => f.key === fans[8].as), seed);
+  }
+});
+
+test('a 直播\'s two of one fan: from 0.3 s after the fox lands the one it looks like is startled till 1.5 s, hopping, its ! over its own head on the page; she starts too, and cheers with them from 1.5 s', () => {
+  const [, at] = daily('liveStream', { mishap: false }), star = ms => at(ms).fans[1];
+  assert.deepEqual([9299, 9300, 10499, 10500, 10700].map(ms => star(ms).pose), ['idle', 'surprised', 'surprised', 'idle', 'cheer']);
+  assert.ok(star(9440).y < star(9299).y - 5, 'it hops');
+  const st = at(9300);
+  assert.ok(['bang', 'shock'].every(kind => st.fx.some(f => f[0] === kind && f[1] === 9300)));
+  assert.ok(at(9450).y < FOOT.y - 5, 'she hops');
+  // its ! nearer its own seat than any other's, inside the page, whichever it is (seeds 0 to 39 pick each of the others)
+  const engine = gamePet(character), marked = new Set();
+  for (let seed = 0; seed < 40; seed++) {
+    const s = engine.eventState('liveStream', 9300, { mishap: false, seed }, 'x'), mark = s.fans[8].as, [, , , p, ch] = s.fx.find(f => f[2] === 'mark' && f[1] === 9300);
+    const near = Object.entries(SEATS).sort(([, a], [, b]) => Math.hypot(a[0] - p.x, a[1] - p.y) - Math.hypot(b[0] - p.x, b[1] - p.y))[0][0];
+    assert.deepEqual([ch, near, p.x >= 12 && p.x <= 468], ['!', mark, true], `${seed}: ${mark}`);
+    marked.add(mark);
+  }
+  assert.equal(marked.size, 8);
 });
 
 // Each costume of a cos, done and gone wrong: dressed by 0.7 s, dressed back over the last 0.9 s, 7.4 s and 9.6 s.
