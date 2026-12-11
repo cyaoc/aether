@@ -2413,34 +2413,35 @@ export class Engine extends EventTarget {
       Object.assign(fan, fanWay(F, p), { pose: u < inn ? F.enter || 'idle' : 'cheer', flip: u < inn && !!F.enter && ex < sx, a: t >= leave ? k01(p, 0, 0.35) : 1 });
       return fan;
     }
-    const w = u - inn;   // since it landed: its own act
+    // since it landed: its own act, its poses from a till b (on) and its effects from ms on (after), at its seat or by it
+    const w = u - inn, on = (a, b) => w >= a && w < b, after = (ms, kind, p, ...more) => { if (w >= ms) fx(landed + ms, kind, p, ...more); };
+    const seat = { x: sx, y: sy }, head = { x: sx + 28, y: sy - 44 };
     switch (f) {
-      case 'star': if (w >= 100 && w < 800) fan.pose = 'toss'; if (w >= 250) fx(landed + 250, 'stardust', { x: sx, y: sy }); break;
+      case 'star': if (on(100, 800)) fan.pose = 'toss'; after(250, 'stardust', seat); break;
       case 'candy':
-        if (w >= 100 && w < 700) { fan.pose = 'puff'; fan.x += 2 * Math.sin(t / 25); }
-        else if (w >= 700 && w < 1100) fan.a = 0;
-        else if (w >= 1100 && w < 1500) fan.s = 0.4 + 0.6 * ease(k01(w, 1100, 1350)) + 0.08 * bump(w, 1250, 1500);
-        if (w >= 700) fx(landed + 700, 'candyBoom', { x: sx, y: sy });
+        if (on(100, 700)) { fan.pose = 'puff'; fan.x += 2 * Math.sin(t / 25); }
+        else if (on(700, 1100)) fan.a = 0;
+        else if (on(1100, 1500)) fan.s = 0.4 + 0.6 * ease(k01(w, 1100, 1350)) + 0.08 * bump(w, 1250, 1500);
+        after(700, 'candyBoom', seat);
         break;
       case 'bear':
-        if (w >= 100 && w < 800) fan.pose = 'forgot'; else if (w >= 800 && w < 1500) fan.pose = 'remember';
-        if (w >= 100) fx(landed + 100, 'mark', { x: sx + 28, y: sy - 44 }, '?', 700);
-        if (w >= 800) fx(landed + 800, 'mark', { x: sx + 28, y: sy - 44 }, '!', 700);
+        if (on(100, 800)) fan.pose = 'forgot'; else if (on(800, 1500)) fan.pose = 'remember';
+        after(100, 'mark', head, '?', 700); after(800, 'mark', head, '!', 700);
         break;
-      case 'catfish': if (w >= 100 && w < 1000) fan.pose = 'gift'; if (w >= 150) fx(landed + 150, 'pant', { x: sx + 30, y: sy - 2 }); break;
-      case 'drone': if (w >= 100 && w < 1300) fan.pose = 'cheer'; if (w >= 150) fx(landed + 150, 'ledHeart', { x: sx, y: sy - 4 }); break;
-      case 'nova': if (w >= 450 && w < 900) fan.pose = 'bat'; fx(landed, 'planet', { x: sx, y: sy }); break;
+      case 'catfish': if (on(100, 1000)) fan.pose = 'gift'; after(150, 'pant', { x: sx + 30, y: sy - 2 }); break;
+      case 'drone': if (on(100, 1300)) fan.pose = 'cheer'; after(150, 'ledHeart', { x: sx, y: sy - 4 }); break;
+      case 'nova': if (on(450, 900)) fan.pose = 'bat'; after(0, 'planet', seat); break;
       case 'submarine':
-        if (w >= 100 && w < 700) fan.pose = 'look'; else if (w >= 700 && w < 1500) fan.pose = 'cheer';
-        if (w >= 700) fx(landed + 700, 'heartBubbles', { x: sx + 2, y: sy - 38 });
+        if (on(100, 700)) fan.pose = 'look'; else if (on(700, 1500)) fan.pose = 'cheer';
+        after(700, 'heartBubbles', { x: sx + 2, y: sy - 38 });
         break;
       case 'monkey':
-        if (w >= 100 && w < 600) { const p = k01(w, 100, 600); fan.pose = 'ball'; fan.rot = -2 * Math.PI * ease(p); fan.y -= 34 * Math.sin(Math.PI * p); }
-        if (w >= 600) fx(landed + 600, 'lantern', { x: sx - 24, y: sy + 8 });
+        if (on(100, 600)) { const p = k01(w, 100, 600); fan.pose = 'ball'; fan.rot = -2 * Math.PI * ease(p); fan.y -= 34 * Math.sin(Math.PI * p); }
+        after(600, 'lantern', { x: sx - 24, y: sy + 8 });
         break;
       case 'fox':   // disguised (live draws it as another) till its poof: a puff of smoke, at its thickest the fox is there
         fan.pose = w < L.fox.poof ? 'disguise' : 'reveal';
-        if (w >= L.fox.poof - 200) fx(landed + L.fox.poof - 200, 'poof', { x: sx, y: sy });
+        after(L.fox.poof - 200, 'poof', seat);
         break;
     }
     // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)

@@ -624,13 +624,14 @@ export function drawFx(g, f, st, her, now, pet) {
 
 // The 直播 daily's own effects (['fanFx', from, kind, p, ...more], t since from): at a 捧场大哥 (p, on the page) or on her.
 function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
+  const gold = ['#FFF6B0', '#FFE27A', '#fff'];   // the shooting star's sparkles
   switch (kind) {
     case 'starTrail': {   // sparkles left along the shooting star's way in
       const [F, inn] = more;
       for (let i = 1; i <= 8; i++) {
         const u = t - i * 55; if (u < 0 || u > inn) continue;
         const { x, y } = fanWay(F, u / inn);
-        star(x, y, 9 - i * 0.8, ['#FFF6B0', '#FFE27A', '#fff'][i % 3], (1 - i / 9) * (1 - k01(t, inn, inn + 300)));
+        star(x, y, 9 - i * 0.8, gold[i % 3], (1 - i / 9) * (1 - k01(t, inn, inn + 300)));
       }
       break;
     }
@@ -638,7 +639,7 @@ function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
       for (let i = 0; i < 12; i++) {
         const u = t - i * 45; if (u < 0 || u > 1300) continue;
         const q = u / 1300, ang = Math.PI * (1.05 + 0.9 * i / 11), d = 26 + 46 * ease(Math.min(1, u / 500));
-        star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8 - 30 * q, (6 + r() * 5) * (0.75 + 0.25 * Math.sin(u / 70 + i)), ['#FFF6B0', '#FFE27A', '#fff'][i % 3], 1 - q * q);
+        star(p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d * 0.8 - 30 * q, (6 + r() * 5) * (0.75 + 0.25 * Math.sin(u / 70 + i)), gold[i % 3], 1 - q * q);
       }
       break;
     case 'candyBoom': {   // a puff, and little wrapped candies flying out to its sides and over it, slowing down

@@ -9,7 +9,8 @@ import { SETTINGS } from './DesktopPetSettings.mjs';
 
 const read = path => JSON.parse(readFileSync(new URL('../../../src/Aether.Core/Pages/' + path, import.meta.url), 'utf8'));
 const { shows } = read('desktop-pet/shows.json'), prankster = read('desktop-pet/prankster/prankster.json'), fans = read('desktop-pet/fans/fans.json');
-const named = transitions => Object.fromEntries(Object.keys(transitions).map(pair => [pair, [pair, pair]]));
+// In-betweens named by their transitions (each pair's two frames its name), for routes to be compared by name.
+export const named = transitions => Object.fromEntries(Object.keys(transitions).map(pair => [pair, [pair, pair]]));
 const CELL = { x: 0, y: 0, w: 100, h: 100, cx: 50, cy: 50, ox: 0, oy: 0, ground: 100, ruler: 100, rope: 0.5, tip: { x: 0, y: 40 }, sign: { x: 50, y: 20, a: 0, e: 'b', hold: 'b', h: 40 } };
 const FRAME = 1000 / 60;
 // Where the 对手情报卡's words are measured, every word 0 wide.

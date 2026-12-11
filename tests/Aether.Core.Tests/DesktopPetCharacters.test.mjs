@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { COS, DAILY, MOOD } from '../../src/Aether.Core/Pages/desktop-pet/engine.mjs';
-import { gamePet } from './Support/DesktopPetGame.mjs';
+import { gamePet, named } from './Support/DesktopPetGame.mjs';
 import { NAME, ROUTES, STAR, STEP, VIEWERS, drive, frames, walk } from '../../scripts/desktop-pet/routes.mjs';
 
 const pages = new URL('../../src/Aether.Core/Pages/', import.meta.url), read = path => JSON.parse(readFileSync(new URL(path, pages), 'utf8'));
@@ -35,11 +35,7 @@ function everyState(character) {
 }
 
 // Her 桌宠页 with each of her in-betweens named by its transition, as loading her sheets gives the routes them.
-function routing(character) {
-  const pet = gamePet(character);
-  pet.tweens = Object.fromEntries(Object.keys(character.desktopPet.transitions).map(pair => [pair, [pair, pair]]));
-  return pet;
-}
+const routing = character => Object.assign(gamePet(character), { tweens: named(character.desktopPet.transitions) });
 
 // Each change of pose in a show the page plays (each 试演 variant, each cos costume), from standing in and back out to it, with
 // the first show it comes in.
