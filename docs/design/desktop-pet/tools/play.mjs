@@ -19,7 +19,7 @@ const [name, kindCostume, mishap] = what.split(':'), [kind, costume] = (kindCost
 // What it plays on, as x with its canvas cv and the page's corner on it, and how the show starts.
 const target = page ? {
   url: `http://localhost:${port}/desktop-pet`,
-  setup: `const { pet: x } = await import('/desktop-pet/page.mjs'); await Promise.all(Object.keys(x.art.sheets).map(k => x.loadSheet(k)));
+  setup: `const { pet: x } = await import('/desktop-pet/page.mjs'); await Promise.all([...Object.keys(x.art.sheets).map(k => x.loadSheet(k)), x.loadPart('fans')]);
     x.resize(480, 640); const cv = x.canvas, corner = [0, 0];`,
   start: `x.testShow(${JSON.stringify({ show, variant: kind ?? null, nickname: '星河', costume: pageCostume })})`
 } : {
