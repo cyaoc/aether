@@ -188,6 +188,20 @@ def key(img):
     return np.dstack([np.clip(fg, 0, 255), alpha * 255])
 
 
+def key_magenta(img):
+    """key() for a magenta ground (a green creature, the 直播 daily's submarine): the same sums, green and magenta swapped."""
+    a = np.asarray(img.convert("RGB"), dtype=np.float32)
+    m = np.minimum(a[..., 0], a[..., 2]) - a[..., 1]
+    alpha = np.clip(1 - (m - 8) / 235, 0, 1)
+    alpha[alpha < 0.06] = 0
+    fg = (a - (1 - alpha)[..., None] * np.array([255, 0, 255], np.float32)) / np.maximum(alpha, 0.06)[..., None]
+    cap = fg[..., 1] + 24
+    over = np.minimum(fg[..., 0], fg[..., 2]) > cap
+    fg[..., 0] = np.where(over, np.minimum(fg[..., 0], cap), fg[..., 0])
+    fg[..., 2] = np.where(over, np.minimum(fg[..., 2], cap), fg[..., 2])
+    return np.dstack([np.clip(fg, 0, 255), alpha * 255])
+
+
 def drop_strays(f):
     """Codex's figures can reach over into the next quarter (a standing head poking up into the frame above): small
     pieces touching the frame's edge are cut away. Props apart from her inside the frame (a box in the air) stay."""
@@ -215,11 +229,11 @@ def drop_strays(f):
     return f
 
 
-def codex_frames(path, side):
-    """Codex's 2 x 2 grid of frames, each keyed off its green and cleared of strays, at side x side."""
+def codex_frames(path, side, keyer=key):
+    """Codex's 2 x 2 grid of frames, each keyed off its green (or with keyer, its magenta) and cleared of strays, at side x side."""
     img = Image.open(path)
     gw, gh = img.width // 2, img.height // 2
-    return [drop_strays(key(img.crop(((k % 2) * gw, (k // 2) * gh, (k % 2 + 1) * gw, (k // 2 + 1) * gh)).resize((side, side), Image.LANCZOS))) for k in range(4)]
+    return [drop_strays(keyer(img.crop(((k % 2) * gw, (k // 2) * gh, (k % 2 + 1) * gw, (k // 2 + 1) * gh)).resize((side, side), Image.LANCZOS))) for k in range(4)]
 
 
 def bbox(a):

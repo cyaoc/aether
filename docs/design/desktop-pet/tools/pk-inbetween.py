@@ -1,6 +1,10 @@
 """Make the in-between frames of a change from one pose of the prankster to another (the chest game's PKTRANS).
 
-python pk-inbetween.py <name> <from pose> <to pose> <out dir> [--tries 2]
+python pk-inbetween.py <name> <from pose> <to pose> <out dir> [--tries 2] [--fan <fan>]
+
+--fan draws one of the 直播 daily's fans instead (FANS on the board: its sheet textures/fan-<fan>-poses.webp and its
+cells' names), who it is from FAN_WHO, with fan-frames-negative.txt; the submarine, mint green itself, on magenta. The
+last line printed is then its FANTRANS entry.
 
 As inbetween.py does for her: one 2 x 2 grid on flat green, frame 1 the first pose and frame 4 the second, each as the
 board shows it (scaled by its sheet's ruler to the first pose's sheet, and lined up on its centre of mass, where the
@@ -25,27 +29,39 @@ from PIL import Image
 T = Path(__file__).resolve().parent
 PKG = T.parent
 sys.path.insert(0, str(T))
-from petlib import codex_frames  # noqa: E402
+from petlib import codex_frames, key, key_magenta  # noqa: E402
 
 CELL, OVERLAP, SIZE = 512, 0.85, 0.15
 BOARD = (PKG / "boards/DP-DesktopPet.dc.html").read_text(encoding="utf-8")
 PKPOSE = {p: (k, int(i)) for p, k, i in re.findall(r"(\w+): \['(pk\d)', (\d)\]", re.search(r"const PKPOSE = \{(.*?)\};", BOARD, re.S).group(1))}
 BLOB = dict(re.findall(r"(\w+): '([0-9a-f]{32})'", re.search(r"const BLOB = \{(.*?)\n\};", BOARD, re.S).group(1)))
 FILES = json.loads((PKG / "tools/blobs.json").read_text())
+FANS = {f: (sheet, re.findall(r"'(\w+)'", cells)) for f, sheet, cells in re.findall(r"(\w+): \{ sheet: '(fan\w+)', cells: \[([^\]]*)\]", BOARD)}
+# who each fan is, for codex (its design sheet: textures/fan-<fan>-sheet.webp)
+FAN_WHO = {"star": "plump soft lemon-yellow star with a pale-silver crescent-moon clip on its top point",
+           "candy": "round glossy pink wrapped candy with pink-and-white striped wrapper twists for arms and a little fuse on top",
+           "bear": "milk-tea bear cub with a pink sticky note on its forehead and a thin red string tied on its right paw",
+           "catfish": "grey-blue round catfish with a mint sweatband, two long curling whiskers and white sneakers",
+           "drone": "cream-white little drone with four pink propellers, big blue eyes and an antenna with signal arcs",
+           "nova": "creamy-white kitten astronaut in a pastel nebula-print spacesuit, with a clear cat-ear glass helmet and a pink star badge",
+           "submarine": "mint-green toy submarine with its face in the round porthole and a periscope on top",
+           "monkey": "chestnut-brown monkey holding a red paper lantern in its right paw",
+           "fox": "orange fox kit with a white chest and a big white-tipped tail"}
 PROMPT = ("Use your built-in image generation tool (not code) to edit the attached image into ONE new image, then copy "
           "the generated PNG file to {out}. Do not write any code. The attached image is a 2 by 2 grid of FOUR ANIMATION "
-          "FRAMES on flat #00FF00 green, in this order: top-left, top-right, bottom-left, bottom-right. Frame 1 (top-left) "
+          "FRAMES on flat {ground}, in this order: top-left, top-right, bottom-left, bottom-right. Frame 1 (top-left) "
           "and frame 4 (bottom-right) are already drawn: keep them exactly as they are, at the same size and in the same "
           "place. Draw frame 2 (top-right) and frame 3 (bottom-left), the in-between moments of one continuous movement "
-          "from frame 1 to frame 4: the same little purple cloud creature with the black eye mask, its proportions, line "
+          "from frame 1 to frame 4: the same {who}, its proportions, line "
           "art, colors and rendering exactly as in frames 1 and 4, exactly as big as in frames 1 and 4, in the middle of "
           "its quarter where frames 1 and 4 are in theirs; its expression goes over gradually from frame 1's to frame "
-          "4's. Each frame stays inside its own quarter on the same perfectly flat solid #00FF00 green, with no green "
+          "4's. Each frame stays inside its own quarter on the same perfectly flat solid {ground}, with no {colour} "
           "anywhere on it. {what} DO NOT DRAW: {negative}")
+PK_WHO = "little purple cloud creature with the black eye mask"
 
 
-def cell(pose):
-    k, i = PKPOSE[pose]
+def cell(pose, fan=None):
+    k, i = (FANS[fan][0], FANS[fan][1].index(pose)) if fan else PKPOSE[pose]
     a = np.asarray(Image.open(PKG / FILES[BLOB[k]]).convert("RGBA"), np.float32)
     w, h = a.shape[1] // 3, a.shape[0] // 2
     ruler = a[:h, :w, 3] > 40
@@ -99,18 +115,26 @@ def main():
         k = argv.index("--tries")
         tries = int(argv[k + 1])
         del argv[k:k + 2]
+    fan = None
+    if "--fan" in argv:
+        k = argv.index("--fan")
+        fan = argv[k + 1]
+        del argv[k:k + 2]
     name, a_pose, b_pose, out = argv[0], argv[1], argv[2], Path(argv[3]).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    A, ra = cell(a_pose)
-    B, rb = cell(b_pose)
+    magenta = fan == "submarine"
+    ground, colour, keyer = ("#FF00FF magenta", "magenta", key_magenta) if magenta else ("#00FF00 green", "green", key)
+    A, ra = cell(a_pose, fan)
+    B, rb = cell(b_pose, fan)
     mid = (CELL / 2, CELL / 2)
     PA, PB = placed(A, 1, mid), placed(B, ra / rb, mid)   # the poses as laid into their quarters
-    grid = Image.new("RGBA", (2 * CELL, 2 * CELL), (0, 255, 0, 255))
+    grid = Image.new("RGBA", (2 * CELL, 2 * CELL), (255, 0, 255, 255) if magenta else (0, 255, 0, 255))
     grid.alpha_composite(Image.fromarray(PA.round().astype(np.uint8)), (0, 0))
     grid.alpha_composite(Image.fromarray(PB.round().astype(np.uint8)), (CELL, CELL))
     grid.convert("RGB").save(out / f"{name}-grid.png")
     prompt = PROMPT.format(out=out / f"{name}-frames.png", what=(T / f"frames/{name}.txt").read_text().strip(),
-                           negative=(T / "pk-frames-negative.txt").read_text().strip())
+                           negative=(T / ("fan-frames-negative.txt" if fan else "pk-frames-negative.txt")).read_text().strip(),
+                           who=FAN_WHO[fan] if fan else PK_WHO, ground=ground, colour=colour)
     best = None
     for t in range(tries):
         (out / f"{name}-frames.png").unlink(missing_ok=True)
@@ -119,7 +143,7 @@ def main():
         if not (out / f"{name}-frames.png").exists():
             print(f"try {t + 1}: codex gave no image")
             continue
-        F = codex_frames(out / f"{name}-frames.png", CELL)
+        F = codex_frames(out / f"{name}-frames.png", CELL, keyer)
         d1, x1, y1 = onto(F[0], PA)
         d4, x4, y4 = onto(F[3], PB)
         F = [slid(f, round(x1 + (x4 - x1) * k / 3), round(y1 + (y4 - y1) * k / 3)) for k, f in enumerate(F)]
@@ -145,7 +169,7 @@ def main():
     check = Image.new("RGBA", (4 * CELL, CELL), (200, 200, 208, 255))
     check.alpha_composite(Image.fromarray(strip.round().clip(0, 255).astype(np.uint8)))
     check.convert("RGB").resize((4 * CELL // 2, CELL // 2)).save(out / f"{name}-check.png")
-    print(f"'{a_pose}>{b_pose}': '{name}'")
+    print(f"'{fan + ':' if fan else ''}{a_pose}>{b_pose}': '{name}'")
 
 
 if __name__ == "__main__":
