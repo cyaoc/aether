@@ -66,7 +66,7 @@ const js = `(() => {
   res.fans = { changes: 0, tween: 0, turn: 0, hidden: 0, none: [] };
   for (const [k, { where, ok }] of Object.entries(fanPairs)) {
     const [f, ab] = k.split(':'), [a, b] = ab.split('>'); res.fans.changes++;
-    if (dc.fanTweens[k] || dc.fanTweens[f + ':' + b + '>' + a]) res.fans.tween++; else if (ok || FANCUT.has(k)) res.fans[ok || 'turn']++; else res.fans.none.push(k + '（' + where + '）');
+    if (dc.fanTweens[f][ab] || dc.fanTweens[f][b + '>' + a]) res.fans.tween++; else if (ok || FANCUT.has(k)) res.fans[ok || 'turn']++; else res.fans.none.push(k + '（' + where + '）');
   }
   return res;
 })()`;
