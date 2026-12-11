@@ -450,6 +450,24 @@ function assertPlays(show, opts, poses, end) {
   assert.equal(playing(engine), null);
 }
 
+// What else a 日常小动作 has at those ms (at: daily's): an effect of that kind setting off (fx, one kind or several; a 直播's own,
+// fanFx, by its kind) or turning (turn, its f[4]: the ice pillars shattering, a butterfly settling on her fingertip, the light
+// arrow shooting off), the corner starting to shake (shake), her sprite's drawing (sprite) making for a spot off the page's
+// left (offLeft), the kind of line she says (line; null: no bubble) and the pose of every 捧场大哥 (fans).
+function assertMoments(at, moments) {
+  for (const [ms, { fx, turn, shake, sprite, offLeft, line, fans }] of Object.entries(moments)) {
+    const st = at(+ms);
+    for (const kind of [fx ?? []].flat()) assert.ok(st.fx.some(f => (f[0] === 'fanFx' ? f[2] : f[0]) === kind && f[1] === +ms), `${kind} at ${ms}`);
+    if (turn) assert.ok(st.fx.some(f => f[0] === turn && f[4] === +ms), `${turn} turning at ${ms}`);
+    if (shake) assert.ok(st.shake.some(([from]) => from === +ms), `shake at ${ms}`);
+    if (sprite) assert.equal(st.sprite, sprite, ms);
+    // (its whole drawing past the edge)
+    if (offLeft) assert.ok(st.sp[0] === 'at' && st.sp[1] < -SPRITE_H, `off the page's left at ${ms}`);
+    if (line !== undefined) assert.ok(line ? lines[line].includes(st.bubble?.text) : !st.bubble, `${line} at ${ms}`);
+    if (fans) assert.deepEqual(st.fans.map(f => f.pose), Array(9).fill(fans), ms);
+  }
+}
+
 test('a 扭蛋 takes her to the cabinet and back: won she hugs the plush, 14.8 s; empty she wails and wipes her tears, 15.2 s', () => {
   assertPlays('gacha', { mishap: false }, { 0: 'gPointHome', 4300: 'gPress', 5000: 'gTurn', 7400: 'gTake', 9000: 'gShake', 10000: 'gTwist', 11400: 'gHug', 14000: 'idle' }, 14800);
   assertPlays('gacha', { mishap: true }, { 10500: 'gEmpty', 11400: 'gWail', 13500: 'gWipe', 14700: 'idle' }, 15200);
@@ -557,6 +575,22 @@ test('a 直播\'s two of one fan: from 0.3 s after the fox lands the one it look
   assert.equal(marked.size, 8);
 });
 
+test('a 直播 gone wrong freezes on a silly frame of her as she speaks, the 捧场大哥 laugh and take screenshots, her sprite bumps the phone, she starts, hides her face and bows, 17.3 s', () => {
+  assertPlays('liveStream', { mishap: true }, { 11499: 'cheer', 11500: 'lvFrozen', 12899: 'lvFrozen', 12900: 'surprised', 13599: 'surprised', 13600: 'shy', 14799: 'shy', 14800: 'bow', 16000: 'idle' }, 17300);
+  const [, at] = daily('liveStream', { mishap: true });
+  // the 捧场大哥 flash one after another from 11.85 s, every 0.11 s; its sprite is not in the picture: it starts on the light,
+  // flies to the phone and bumps it, the corner shaking
+  assertMoments(at, { 10700: { fans: 'cheer' }, 11000: { line: 'liveFrozen' }, 11500: { fx: ['mosaic', 'loading'], sprite: 'sHappy' }, 11699: { fans: 'cheer' },
+    11700: { fans: 'laugh' }, 11800: { sprite: 'surprised' }, 11850: { fx: 'snap' }, 12250: { sprite: 'hide' }, 12730: { fx: 'snap' },
+    12700: { fx: 'impact', shake: true }, 12900: { fx: ['bang', 'shock'], sprite: 'sHappy', line: null }, 13700: { line: 'liveNoScreenshot' },
+    14599: { fans: 'laugh' }, 14600: { fans: 'cheer' }, 14900: { line: 'liveBye' }, 16000: { sprite: 'glow' } });
+  // her bubble stops mid-word with the picture: the same line, no longer popping up
+  const said = [11000, 11500, 12000, 12899].map(ms => at(ms).bubble);
+  assert.deepEqual([said.map(b => b.text), said.map(b => b.t)], [Array(4).fill(said[0].text), [0, 500, 500, 500]]);
+  assert.ok(at(13060).y < at(12899).y, 'she jumps as it goes on');
+  assert.deepEqual(at(16000 + 8 * 60 + 600).fans.map(f => f.a), Array(9).fill(0));
+});
+
 // Each costume of a cos, done and gone wrong: dressed by 0.7 s, dressed back over the last 0.9 s, 7.4 s and 9.6 s.
 for (const [costume, label, calm, wrong] of [
   ['fighter', '格斗少女 bumps her gloves, takes her guard, throws a straight, an uppercut and a side kick and wipes her nose; cramped she does the splits, rubs her thigh and stands up',
@@ -585,10 +619,7 @@ for (const [costume, label, calm, wrong] of [
   assertPlays('cosplay', { mishap: true, costume }, wrong, 9600);
 });
 
-// What else a cos in its costume, done or gone wrong, has at those ms: an effect of that kind setting off (fx) or turning (turn,
-// its f[4]: the ice pillars shattering, a butterfly settling on her fingertip, the light arrow shooting off), the corner
-// starting to shake (shake), her sprite's drawing (sprite) making for a spot off the page's left (offLeft) and the kind of
-// line she says (line; null: no bubble).
+// What else a cos in its costume, done or gone wrong, has at those ms (assertMoments).
 for (const [costume, mishap, label, moments] of [
   ['fire', false, '火焰扇子女忍者\'s fan leaves her hand at 3.08 s and sparks back in it at 4.3 s', { 3080: { fx: 'fanFly' }, 4300: { fx: 'spark' } }],
   ['fire', true, '火焰扇子女忍者\'s fan still burns in her hand and her ponytail catches; her sprite blows it out, it smokes and she says it is singed',
@@ -607,17 +638,7 @@ for (const [costume, mishap, label, moments] of [
   ['warlord', true, '绿袍女武将\'s string stings her hand, her sprite flies round to blow on it and she says she will hit it next time',
     { 3300: { line: 'cosWarlordSting', sprite: 'surprised' }, 3480: { fx: 'impact' }, 3600: { fx: 'tears' }, 3700: { sprite: 'sBlow' }, 4100: { fx: 'blowAir' }, 6000: { line: 'cosWarlordAgain' } }]
 ]) test(`a cos as ${label}`, () => {
-  const [, at] = daily('cosplay', { mishap, costume });
-  for (const [ms, { fx, turn, shake, sprite, offLeft, line }] of Object.entries(moments)) {
-    const st = at(+ms);
-    if (fx) assert.ok(st.fx.some(([kind, from]) => kind === fx && from === +ms), `${fx} at ${ms}`);
-    if (turn) assert.ok(st.fx.some(f => f[0] === turn && f[4] === +ms), `${turn} turning at ${ms}`);
-    if (shake) assert.ok(st.shake.some(([from]) => from === +ms), `shake at ${ms}`);
-    if (sprite) assert.equal(st.sprite, sprite, ms);
-    // (its whole drawing past the edge)
-    if (offLeft) assert.ok(st.sp[0] === 'at' && st.sp[1] < -SPRITE_H, `off the page's left at ${ms}`);
-    if (line !== undefined) assert.ok(line ? lines[line].includes(st.bubble?.text) : !st.bubble, `${line} at ${ms}`);
-  }
+  assertMoments(daily('cosplay', { mishap, costume })[1], moments);
 });
 
 test('绿袍女武将\'s light arrow lies level along her crossbow as she aims', () => {

@@ -3149,7 +3149,7 @@ class Component extends DCLogic {
     const mix = keys => keys.map(f => [r(), f]).sort((a, b) => a[0] - b[0]).map(([, f]) => f);
     const keys = Object.keys(FANS), order = [...mix(keys.filter(f => FANS[f].half < 0)), ...mix(keys.filter(f => FANS[f].half > 0)), ...keys.filter(f => !FANS[f].half)];
     const mark = order[Math.floor(r() * (order.length - 2))];
-    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E, o.mishap));
+    st.fans = order.map((f, i) => this.fanState(st, f, i, t - L.first - i * L.every, t, E));
     for (const f of st.fans) if (f?.pose === 'disguise') f.as = mark;
     // two of one fan: it starts (its surprised drawing, a hop and a !: the drawing alone was too small to see) and so does she,
     // till she cheers with them (用户：“我说的是出现两一个一样的观众、为啥没有吃惊的表情”); its ! over the outer corner of its
@@ -3168,7 +3168,7 @@ class Component extends DCLogic {
     // her: waving to the camera, a heart to each side as they come, startled by the twins and cheering when it is the fox,
     // bowing; frozen (as she cheers), then startled and hiding her face
     st.pose = at(t, [[0, 'wave'], [L.hi, 'idle'], [L.first, 'lvHeartL'], [L.right, 'lvHeartR'], [L.mid, 'idle'], [twin, 'surprised'], [delight, 'cheer'],
-      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy'], [E.bow, 'bow'], [E.leave, 'idle']] : [[E.bow, 'bow'], [E.leave, 'idle']])]);
+      ...(o.mishap ? [[E.freeze, 'lvFrozen'], [E.thaw, 'surprised'], [E.blush, 'shy']] : []), [E.bow, 'bow'], [E.leave, 'idle']]);
     say(200, L.hi + 200); say(L.first + 200, L.first + 3200, '捧场'); say(E.bow + 100, E.leave + 600, '下播');
     // the sprite spins the light up and sits on its top, waving its flag while they come; behind the camera it does not
     // freeze: it starts, flies down to the phone and bumps it, and the stream goes on; it spins the light away
@@ -3199,7 +3199,7 @@ class Component extends DCLogic {
   // One fan of the 直播 daily, u ms after its turn (LIVE.first + its place in the order x every), t the show's time:
   // coming in along its way, its own act at its seat, cheering, laughing at the frozen stream, leaving; null before it
   // comes.
-  fanState(st, f, i, u, t, E, mishap) {
+  fanState(st, f, i, u, t, E) {
     if (u < 0) return null;
     const F = FANS[f], L = LIVE, inn = f === 'fox' ? L.foxIn : L.enter, [sx, sy] = F.seat, [ex] = F.from, landed = t - u + inn;
     const fan = { key: f, x: sx, y: sy + 2.5 * Math.sin(t / 430 + i * 1.7), pose: 'idle', a: 1, s: 1, rot: 0, flip: false };
@@ -3241,8 +3241,8 @@ class Component extends DCLogic {
         if (w >= L.fox.poof - 200) fx(landed + L.fox.poof - 200, 'poof', { x: sx, y: sy });
         break;
     }
-    // all of them cheering, then laughing at her frozen picture till it goes on
-    if (t >= L.cheer) fan.pose = mishap && t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
+    // all of them cheering, then laughing at her frozen picture till it goes on (only a stream gone wrong, fall, has a laugh)
+    if (t >= L.cheer) fan.pose = t >= E.laugh && t < E.recheer ? 'laugh' : 'cheer';
     return fan;
   }
 
@@ -3353,7 +3353,7 @@ class Component extends DCLogic {
         break;
       }
       case 'mosaic': {   // the frozen picture breaking into blocks over her face and here and there on her
-        const [life] = more; if (t > life) break;
+        const [span] = more; if (t > span) break;
         const B = 14, rr = seeded(Math.floor(t / 180) + 7), cols = ['#3A2A2E', '#F3D3C2', '#E8B9A8', '#2B2B33', '#C9A08F', '#FFFFFF'];
         g.save(); g.globalAlpha = 0.85;
         for (let y = her.y + her.h * 0.08; y < her.y + her.h * 0.42; y += B) for (let x = her.x + her.w * 0.2; x < her.x + her.w * 0.8; x += B) if (rr() < 0.4) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(Math.round(x), Math.round(y), B, B); }
@@ -3361,7 +3361,7 @@ class Component extends DCLogic {
         g.restore(); break;
       }
       case 'loading': {   // the buffering wheel over her, as on a frozen stream
-        const [life] = more; if (t > life) break;
+        const [span] = more; if (t > span) break;
         const c = { x: her.x + her.w / 2, y: her.y + her.h * 0.55 };
         g.save(); g.globalAlpha = k01(t, 0, 200); g.fillStyle = 'rgba(30,30,40,0.6)'; g.beginPath(); g.arc(c.x, c.y, 42, 0, Math.PI * 2); g.fill();
         for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.floor(t / 110) * Math.PI / 4; g.globalAlpha = k01(t, 0, 200) * (0.25 + 0.75 * i / 7); g.fillStyle = '#fff'; g.beginPath(); g.arc(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26, 6, 0, Math.PI * 2); g.fill(); }

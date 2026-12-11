@@ -710,6 +710,27 @@ function drawFanFx(g, kind, t, p, more, her, { star, heart, r, life, glyph }) {
       for (let i = 0; i < 8; i++) { const u = t - i * 120; if (u < 0 || u > 1100) continue; g.save(); g.globalAlpha = a * (1 - u / 1100); g.fillStyle = i % 2 ? '#FFD98A' : '#FFB86B'; g.beginPath(); g.arc(p.x + (r() - 0.5) * 40 + 6 * Math.sin(u / 150 + i), p.y - 10 - u * 0.06, 2.5, 0, Math.PI * 2); g.fill(); g.restore(); }
       break;
     }
+    case 'mosaic': {   // the frozen picture breaking into blocks over her face and here and there on her
+      const [span] = more; if (t > span) break;
+      const B = 14, rr = seeded(Math.floor(t / 180) + 7), cols = ['#3A2A2E', '#F3D3C2', '#E8B9A8', '#2B2B33', '#C9A08F', '#FFFFFF'];
+      g.save(); g.globalAlpha = 0.85;
+      for (let y = her.y + her.h * 0.08; y < her.y + her.h * 0.42; y += B) for (let x = her.x + her.w * 0.2; x < her.x + her.w * 0.8; x += B) if (rr() < 0.4) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(Math.round(x), Math.round(y), B, B); }
+      for (let i = 0; i < 6; i++) { g.fillStyle = cols[Math.floor(rr() * cols.length)]; g.fillRect(her.x + rr() * her.w, her.y + her.h * (0.45 + rr() * 0.5), B, B); }
+      g.restore(); break;
+    }
+    case 'loading': {   // the buffering wheel over her, as on a frozen stream
+      const [span] = more; if (t > span) break;
+      const c = { x: her.x + her.w / 2, y: her.y + her.h * 0.55 };
+      g.save(); g.globalAlpha = k01(t, 0, 200); g.fillStyle = 'rgba(30,30,40,0.6)'; g.beginPath(); g.arc(c.x, c.y, 42, 0, Math.PI * 2); g.fill();
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + Math.floor(t / 110) * Math.PI / 4; g.globalAlpha = k01(t, 0, 200) * (0.25 + 0.75 * i / 7); g.fillStyle = '#fff'; g.beginPath(); g.arc(c.x + Math.cos(a) * 26, c.y + Math.sin(a) * 26, 6, 0, Math.PI * 2); g.fill(); }
+      g.restore(); break;
+    }
+    case 'snap': {   // a camera flash at a fan: a screenshot
+      if (t > 300) break;
+      g.save(); g.globalAlpha = 1 - t / 300; const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, 46); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(p.x - 46, p.y - 46, 92, 92);
+      g.strokeStyle = '#fff'; g.lineWidth = 3; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; g.beginPath(); g.moveTo(p.x + Math.cos(a) * 26, p.y + Math.sin(a) * 26); g.lineTo(p.x + Math.cos(a) * 40, p.y + Math.sin(a) * 40); g.stroke(); }
+      g.restore(); break;
+    }
     case 'poof': {   // the fox's disguise going: a puff of smoke over it, thickest at 200 ms, and sparkles
       if (t > 800) break;
       const a = t < 200 ? ease(t / 200) : 1 - k01(t, 200, 800);
