@@ -59,9 +59,15 @@ const cosMoments = (costume, mishap) => {
     ...sprite.flatMap(ms => [ms, ms + 200]), ...(I ? [I.pop + 250, I.pop + 500, ...I.pick] : [])]);
 };
 // The 直播's (LIVE): the ring light popping up, her wave and her heart to her left, the first 捧场大哥 coming in and landing; her
-// standing up from her bow, the 捧场大哥 leaving one after another and the light shrinking away. Gone wrong it is the same till
-// the stream freezes.
-const LV = LIVE, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
+// standing up from her bow, the 捧场大哥 leaving one after another and the light shrinking away (leaving). Gone wrong, besides:
+// her bubble coming as she speaks and the stream freezing, its blocks and buffering wheel turning, her sprite starting, the
+// 捧场大哥 laughing and their flashes, the sprite flying to the phone and bumping it as the corner shakes, her start as it goes
+// on, held till she hides her face, her bubble, the 捧场大哥 cheering again and her bow.
+const LV = LIVE, F = LV.fall, opening = [200, 600, ...popUp(LV.up), ...slow(LV.hi, 'wave>idle'), ...slow(LV.first, 'idle>lvHeartL'), LV.first + 300, LV.first + LV.enter];
+const leaving = E => [E.leave - 400, ...slow(E.leave, 'bow>idle'), E.leave + 300, ...gone(E.gone), E.end - 150];
+const frozen = [F.freeze - 400, F.freeze, F.freeze + 110, F.freeze + 200, F.freeze + 300, F.laugh, F.laugh + 90, F.laugh + 150,
+  F.bonk - 450, F.bonk - 120, F.bonk, F.bonk + 100, ...slow(F.thaw, 'lvFrozen>surprised'), F.blush - 100, ...slow(F.blush, 'surprised>shy'), F.blush + 200,
+  F.recheer, F.recheer + 90, ...slow(F.bow, 'shy>bow')];
 const MOMENTS = {
   gacha: at(DAILY.gacha[0], [...give, ...up, T.open - 20, T.open, T.open + W.rise, T.open + W.down - 20, W.hug - 100, W.hug, ...gone(W.gone)]),
   'gacha-Mishap': at(DAILY.gacha[0] + DAILY.gacha[1], [...give, ...up, L.wail, L.wail + 130, L.wail + 260, ...gone(L.gone)]),
@@ -70,8 +76,8 @@ const MOMENTS = {
     ...slow(HS.drink, 'hSpicy>hDrink'), ...slow(HS.stand, 'hPray>idle'), ...gone(HS.gone)]),
   mobileGame: at(DAILY.mobileGame[0], [...lying, MW.win, MW.win + 90, ...slow(MW.sit, 'mWin>mSit'), MW.stand, MW.stand + SLOW['mSit>mPhone'], ...gone(MW.gone)]),
   'mobileGame-Mishap': at(DAILY.mobileGame[0] + DAILY.mobileGame[1], [...lying, ML.stun, ML.smack, ML.smack + 90, ML.smack + 140, ML.ouch, ...slow(ML.sit, 'mOuch>mSit'), ...gone(ML.gone)]),
-  liveStream: [...opening, LV.calm.leave - 400, ...slow(LV.calm.leave, 'bow>idle'), LV.calm.leave + 300, ...gone(LV.calm.gone), DAILY.liveStream[0] - 150],
-  'liveStream-Mishap': opening
+  liveStream: [...opening, ...leaving(LV.calm)],
+  'liveStream-Mishap': [...opening, ...frozen, ...leaving(F)]
 };
 
 // Each case: what to do on the board and on the page at its start, and the moments to compare, in ms from its start.
