@@ -1,0 +1,1 @@
+4) surprised: front view, exactly like the surprised drawing of its design sheet. 5) flying forward: three-quarter view facing the viewer's LEFT, its body tilted forward, the propellers spinning (soft blurred discs), its light strip glowing, a happy face. 6) leave the bottom-right cell EMPTY: draw nothing in it.

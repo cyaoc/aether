@@ -379,7 +379,9 @@ class Component extends DCLogic {
         // the cos daily (#418): what she says as she strikes each costume's pose
         ['白眼忍者', 'cos 成白眼格斗忍者、亮相时', []], ['火扇忍者', 'cos 成火焰扇子女忍者、亮相时', []], ['冰系女将军', 'cos 成冰系女将军、亮相时', []],
         ['苗疆少女', 'cos 成苗疆蛊毒少女、亮相时', []], ['电竞少女', 'cos 成电竞少女、亮相时', []], ['绿袍女将', 'cos 成绿袍女武将、亮相时', []],
-        ['格斗少女', 'cos 成格斗少女、亮相时', []]]],
+        ['格斗少女', 'cos 成格斗少女、亮相时', []],
+        // the 直播 daily (#429): no names, it is a show
+        ['直播', '开播、对着镜头挥手时', []], ['捧场', '大哥们进来、她比心时', []], ['下播', '鞠躬下播时', []]]],
       ['出事', [['破音', '哼歌破音时', []], ['砸到脚', '哑铃砸到脚时', []], ['摔屁股墩', '爬山摔了屁股墩时', []], ['拍拍土', '爬起来拍土时', []],
         ['骑车摔倒', '骑车摔倒时', []], ['贴创可贴', '摔了膝盖、贴创可贴时', []], ['滑雪摔跤', '滑雪扎进雪堆时', []],
         ['扭空', '拧开扭蛋是空的、愣住时', []], ['没扭中', '跪坐着大哭时', []], ['打起精神', '擦泪站起来时', []],
@@ -391,7 +393,8 @@ class Component extends DCLogic {
         ['毛毛虫', '苗疆少女的罐里爬出毛毛虫', []], ['松口气', '精灵把虫子拎走、她站起来时', []],
         ['转枪', '电竞少女学人转枪时', []], ['砸头', '手枪掉下来砸到头时', []],
         ['弦打手', '绿袍女将上弦时弦打到手', []], ['再来', '捡起巨弩、再竖起来时', []],
-        ['抽筋', '格斗少女侧踢时腿抽筋、劈叉', []], ['先热身', '精灵拉她起来、揉着腿时', []]]],
+        ['抽筋', '格斗少女侧踢时腿抽筋、劈叉', []], ['先热身', '精灵拉她起来、揉着腿时', []],
+        ['卡住', '直播画面卡住、气泡停在半句时', []], ['别截图', '画面恢复、她捂着脸时', []]]],
       // the chest game: hers, and the prankster's (its bubble is narrow: six to a line, two lines, a space starts the second)
       ['小游戏·她', [['宝箱摔下来', '有货的宝箱摔下来、她扑上去时', []], ['打得好', '有人送人气票砸中它时', n], ['怎么砸我', '有人送小花花砸中她时', n],
         ['别丢啦', '站它那边的人发弹幕，纸团连着砸中她时', n], ['绝杀守住', '最后 10 秒或时间到时，有人送礼让她赢（替换守住了那句）', n],
@@ -438,6 +441,8 @@ class Component extends DCLogic {
       电竞少女: ['打游戏我是认真的！', '准备开枪～'], 转枪: ['看我转枪～', '帅不帅？'], 砸头: ['好痛…', '呜…起包了…'],
       绿袍女将: ['看我的巨弩！', '女将军出征！'], 弦打手: ['好痛！弦、弦打到手了…', '呜…手指…'], 再来: ['下、下次一定射中！', '再来一次…'],
       格斗少女: ['今天 cos 格斗家！', '看我的连击！'], 抽筋: ['腿、腿抽筋了…', '劈、劈叉下不来了…'], 先热身: ['下次…先热身…', '拉伸好重要…'],
+      直播: ['开播啦～', '大家晚上好～'], 捧场: ['哇，大家都来啦！', '欢迎欢迎～'], 下播: ['谢谢捧场～', '下播啦，下次见～'],
+      卡住: ['谢谢大——', '那个我跟你们说——'], 别截图: ['别截图啦！', '刚、刚才不算！'],
       宝箱摔下来: ['啊！我的宝箱！'], 打得好: ['{昵称}打得好！'], 怎么砸我: ['{昵称}！怎么砸我呀！'], 别丢啦: ['{昵称}！别丢啦～'], 绝杀守住: ['{昵称}绝杀！守住啦！'], 守住了: ['守住啦！最后一下是{昵称}！连守 {连守} 次！'],
       打跑了: ['谢谢{昵称}！把它打跑啦！', '{昵称}好厉害…它飞走了！'], 被偷了: ['呜…宝箱被拿走了…', '我的宝箱…'], 被偷后沮丧: ['我的宝箱…', '下次一定守住…', '（偷偷看）下次有人帮我守吗…'],
       探头: ['嘘—— 别告诉她'], 记仇: ['上次砸我的 {昵称}在吗？'], 炫耀: ['上次那箱 真不错～'], 空箱: ['……空的？ 白偷了！'],
@@ -541,7 +546,7 @@ class Component extends DCLogic {
         set: e => edited({ moods: { ...moodVals, [label]: e.target.value } }) };
     });
     const actOn = s.acts ?? {};
-    const acts = ['哼歌', '举哑铃', '爬山', '骑车', '滑雪', '扭蛋', '火锅', '手游', 'cos'].map(label => {
+    const acts = ['哼歌', '举哑铃', '爬山', '骑车', '滑雪', '扭蛋', '火锅', '手游', 'cos', '直播'].map(label => {
       const on = actOn[label] !== false;
       return { label, ...this.switchOf(t, on), toggle: () => edited({ acts: { ...actOn, [label]: !on } }) };
     });
@@ -611,7 +616,7 @@ class Component extends DCLogic {
       mid, big, setMid: e => edited({ mid: e.target.value }), setBig: e => edited({ big: e.target.value }),
       tierHint: '按一轮的投入，盲盒也一样', groups,
       moods, from: s.from ?? '20', to: s.to ?? '40', setFrom: e => edited({ from: e.target.value }), setTo: e => edited({ to: e.target.value }), acts,
-      mishap, setMishap: e => edited({ mishap: e.target.value }), mishapNote: mishapOff ? '填了 0：不会出事' : '砸到脚、破音、摔一跤、扭蛋落空、辣到、砸脸、cos 失手；填 0 就不出事',
+      mishap, setMishap: e => edited({ mishap: e.target.value }), mishapNote: mishapOff ? '填了 0：不会出事' : '砸到脚、破音、摔一跤、扭蛋落空、辣到、砸脸、cos 失手、直播卡住；填 0 就不出事',
       mishapNoteColor: mishapOff ? t.accentText : t.muted,
       // the list scrolls in its box; opened on the game's lines it shows them as if scrolled down to the picked one's group
       catsShown: gameLines && !s.cat ? cats.slice(cats.findLastIndex((c, i) => c.head && i < cats.findIndex(x => x.label === pick))) : cats, cat, lines, chips, hasChips: chips.length > 0, noChips: chips.length === 0, insertTarget: lineList.length > 1 ? '到第 ' + (focus + 1) + ' 句' : '', listW,

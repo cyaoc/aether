@@ -1,16 +1,18 @@
-// node tools/motion-scan.mjs [port] [--page]: plays every event (each ending of a blind box too) and daily action on the board,
+// node tools/motion-scan.mjs [port] [--page] [--only <word>]: plays every event (each ending of a blind box too) and daily action on the board,
 // once from calm and once from happy (where the sprite circles her), and tracks the sprite frame by frame: any frame it
 // moves more than 20 px (at 60 fps) is printed. A sprite that dashes that fast reads as a jump: its circle used to take
 // its angle from a clock, so a show handing over to the happy idle sent it across her at 29 px a frame, and stills never
 // showed it. With --page it plays Aether's 桌宠页 instead, every row of its 演出表 with each 试演 variant (a cos in each costume
 // of the page's COS). Speeds are taken on the clock the sprite's speed cap uses: the time each frame was drawn at, which
 // follow() takes its step from (a performance.now read after the frame came a few ms late now and then made a 13 px step
-// look like 22). server.mjs must be running on the port (8820); it plays in real time, about ten minutes for the whole board.
+// look like 22). server.mjs must be running on the port (8820); it plays in real time, about half an hour for the whole board;
+// --only plays just the runs whose label has that word in it (--only 直播: the 直播 daily and its mishap).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const here = new URL('.', import.meta.url).pathname;
 const args = process.argv.slice(2), page = args.includes('--page') && args.splice(args.indexOf('--page'), 1);
+const only = args.includes('--only') ? args.splice(args.indexOf('--only'), 2)[1] : '';
 const port = args[0] || 8820, LIMIT = 20;
 const board = fs.readFileSync(here + '../boards/DP-DesktopPet.dc.html', 'utf8');
 const block = name => board.match(new RegExp(`const ${name} = \\{([\\s\\S]*?)\\};`))[1];
@@ -36,6 +38,7 @@ const target = page ? `
 const js = `(async () => {
   ${target}
   const frame = () => new Promise(r => requestAnimationFrame(r)), out = [];
+  runs.splice(0, runs.length, ...runs.filter(([label]) => label.includes(${JSON.stringify(only)})));
   for (const happy of [false, true]) for (const [label, name, opts] of runs) {
     reset(); x.nextDaily = 1e12;
     const keepHappy = () => { if (happy) { const n = x.now(); x.recent = [n, n, n]; } };

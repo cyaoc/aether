@@ -58,7 +58,9 @@ PROPS = {"flagship": ((1536, 1024), (170, 990), [], (2.0, 2.45)),
          "bowl": ((1024, 1024), (300, 900), [], (0.10, 0.19)),
          "soymilk": ((1024, 1024), (300, 900), [], (0.14, 0.24)),
          # the 手游 daily (#411): a sofa she lies on full length, her head on the right armrest
-         "sofa": ((1024, 1024), (220, 900), [], (0.38, 0.56))}
+         "sofa": ((1024, 1024), (220, 900), [], (0.38, 0.56)),
+         # the 直播 daily (#429): a ring light with her phone in it on a tripod, to her left, the top of the ring over her head
+         "ringlight": ((1024, 1024), (700, 900), [], (1.0, 1.25))}
 DRAW = ("Use your built-in image generation tool (not code) to edit the LAST attached image into ONE new image, then copy "
         "the generated PNG file to {out}. Do not write any code. The last attached image is a canvas of perfectly flat "
         "solid #00FF00 green with a chibi girl already standing in it: keep her exactly as she is, the same size, in the "

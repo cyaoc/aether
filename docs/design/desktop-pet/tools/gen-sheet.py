@@ -40,7 +40,7 @@ SHEETS = {1: ("common", "pet-base", None), 2: ("lottery", "pet-base", None), 3: 
           9: ("ski9", "ski-pose-base", "ski-sheet"), 10: ("gym10", "outfit-pose-base", "gym-sheet"),
           11: ("hike11", "outfit-pose-base", "hike-sheet"), 12: ("cycle12", "outfit-pose-base", "cycle-sheet"),
           18: ("pkSign", "pet-base", None), 19: ("gacha19", "pet-base", None), 20: ("gacha20", "pet-base", None),
-          23: ("daily23", "pet-base", None)}
+          23: ("daily23", "pet-base", None), 41: ("live41", "pet-base", None)}
 # the cos daily (#418): two sheets per cosplay, each drawn from its design sheet textures/cos-<name>-sheet.webp
 COS = ["ninja", "fire", "ice", "miao", "esports", "warlord", "fighter"]
 SHEETS.update({27 + 2 * k + j: (f"{c}{27 + 2 * k + j}", "cos-pose-base", f"cos-{c}-sheet") for k, c in enumerate(COS) for j in (0, 1)})
@@ -70,7 +70,10 @@ FIRST_NAMES = {"gacha19": [None, "gBattery", "gShake", "gTwist", "gHug", "gEmpty
                "warlord37": [None, "wlReady", "wlPose", "wlCrouch", "wlPull", "wlAim"],
                "warlord38": [None, "wlShot", "wlShoulder", "wlSting", None, None],
                "fighter39": [None, "ftReady", "ftBump", "ftGuard", "ftPunch", "ftUpper"],
-               "fighter40": [None, "ftKick", "ftWipe", "ftSplit", "ftRub", None]}
+               "fighter40": [None, "ftKick", "ftWipe", "ftSplit", "ftRub", None],
+               # the 直播 daily (#429): hearts to the fans on her upper left and upper right, frozen. Cell 4 (waving straight
+               # up at the row over her head) came out looking at the viewer and 8-11% off three times: the hearts cover that row
+               "live41": [None, "lvHeartL", "lvHeartR", None, "lvFrozen", None]}
 CASTLE = [None, "pIdle", "spin", "curtsy", "walkA", "lookBack"]  # the castle's princess idle moves to cell 2
 # upright on the ground line: her eyes are as high above her feet as the anchor's
 UPRIGHT = {"wave", "cheer", "surprised", "announce", "point", "hope", "clap", "crack", "pout", "shy", "hum", "giftBox",
@@ -80,7 +83,7 @@ UPRIGHT = {"wave", "cheer", "surprised", "announce", "point", "hope", "clap", "c
            "hHungry", "mPhone", "njReady", "njShy", "njSettle", "njLensOut", "njLensIn", "njThanks", "fnReady", "fnPose", "fnCatch", "fnSinged",
            "icReady", "icProud", "icSnapReady", "icSnap", "icArms", "icRubNose", "miReady", "miPose", "miHold", "miOpen",
            "miFinger", "miBug", "miRelief", "esReady", "esV", "esBlow", "esTwirl", "wlReady", "wlPose", "wlShoulder",
-           "ftReady", "ftBump", "ftWipe"}
+           "ftReady", "ftBump", "ftWipe", "lvHeartL", "lvHeartR", "lvFrozen"}
 NAMES = ["top-left", "top-middle", "top-right", "bottom-left", "bottom-middle", "bottom-right"]
 NEW = ("Use your built-in image generation tool (not code) to create ONE image, then copy the generated PNG file to {out}. "
        "Do not write any code. The LAST attached image is the canvas to fill; the image just before it is the approved "
