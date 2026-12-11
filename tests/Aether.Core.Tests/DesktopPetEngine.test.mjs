@@ -490,6 +490,8 @@ test('a 直播: she waves to the camera, makes a heart to her left and then to h
 
 // The 捧场大哥's seats from her left: the nine points of the board's SEAT_ARC (DP-DesktopPet.dc.html).
 const SEATS = { candy: [44, 242], catfish: [66, 170], bear: [110, 110], star: [171, 72], fox: [240, 58], drone: [309, 72], nova: [370, 110], submarine: [414, 170], monkey: [436, 242] };
+// A 直播 done from seed (the order the 捧场大哥 come in and whom the fox looks like are its), ms in, on her 桌宠页.
+const liveFrom = (seed, ms) => gamePet(character).eventState('liveStream', ms, { mishap: false, seed }, 'x');
 
 test('a 直播\'s ring light pops up at 1.3 s; a 捧场大哥 comes every 0.8 s from 2 s, the fox last at 8.4 s, each from its side to its seat on the arc; all cheer at 10.7 s and they leave one after another from 13.1 s', () => {
   const [engine, at] = daily('liveStream', { mishap: false });
@@ -508,15 +510,16 @@ test('a 直播\'s ring light pops up at 1.3 s; a 捧场大哥 comes every 0.8 s 
 });
 
 test('a 直播\'s 捧场大哥 come from her left half first and then her right, each half in an order of its own, the fox always last, in the board\'s order from the same seed', () => {
-  const engine = gamePet(character), orders = new Set(), comers = seed => engine.eventState('liveStream', 9000, { mishap: false, seed }, 'x').fans;
+  const orders = new Set();
   for (let seed = 0; seed < 40; seed++) {
-    const keys = comers(seed).map(f => f.key);
+    const keys = liveFrom(seed, 9000).fans.map(f => f.key);
     assert.deepEqual([keys.slice(0, 4).sort(), keys.slice(4, 8).sort(), keys[8]], [['bear', 'candy', 'catfish', 'star'], ['drone', 'monkey', 'nova', 'submarine'], 'fox'], seed);
     orders.add(keys.join());
   }
   assert.ok(orders.size > 20);
   // the board's from seed 0, worked out on DP-DesktopPet.dc.html: the order and whom the fox looks like
-  assert.deepEqual([comers(0).map(f => f.key), comers(0)[8].as], [['candy', 'star', 'catfish', 'bear', 'drone', 'submarine', 'monkey', 'nova', 'fox'], 'star']);
+  const first = liveFrom(0, 9000).fans;
+  assert.deepEqual([first.map(f => f.key), first[8].as], [['candy', 'star', 'catfish', 'bear', 'drone', 'submarine', 'monkey', 'nova', 'fox'], 'star']);
 });
 
 // Each 捧场大哥's own act, ms after it lands on its seat (seed 0: the i-th lands 2.7 s + i × 0.8 s in): its poses and the
@@ -550,9 +553,8 @@ test('a 直播\'s fox comes in drawn as one that came before it, never the one j
   assert.deepEqual([8400, 8999, 9000, 9899].map(ms => [fox(ms).pose, fox(ms).as]), Array(4).fill(['disguise', 'star']));
   assert.deepEqual([fox(9900).pose, fox(9900).as, fox(10700).pose], ['reveal', undefined, 'cheer']);
   assert.ok(at(9700).fx.some(f => f[0] === 'fanFx' && f[1] === 9700 && f[2] === 'poof'));
-  const engine = gamePet(character);
   for (let seed = 0; seed < 40; seed++) {
-    const fans = engine.eventState('liveStream', 9000, { mishap: false, seed }, 'x').fans;
+    const fans = liveFrom(seed, 9000).fans;
     assert.ok(fans.slice(0, 7).some(f => f.key === fans[8].as), seed);
   }
 });
@@ -565,9 +567,9 @@ test('a 直播\'s two of one fan: from 0.3 s after the fox lands the one it look
   assert.ok(['bang', 'shock'].every(kind => st.fx.some(f => f[0] === kind && f[1] === 9300)));
   assert.ok(at(9450).y < FOOT.y - 5, 'she hops');
   // its ! nearer its own seat than any other's, inside the page, whichever it is (seeds 0 to 39 pick each of the others)
-  const engine = gamePet(character), marked = new Set();
+  const marked = new Set();
   for (let seed = 0; seed < 40; seed++) {
-    const s = engine.eventState('liveStream', 9300, { mishap: false, seed }, 'x'), mark = s.fans[8].as, [, , , p, ch] = s.fx.find(f => f[2] === 'mark' && f[1] === 9300);
+    const s = liveFrom(seed, 9300), mark = s.fans[8].as, [, , , p, ch] = s.fx.find(f => f[2] === 'mark' && f[1] === 9300);
     const near = Object.entries(SEATS).sort(([, a], [, b]) => Math.hypot(a[0] - p.x, a[1] - p.y) - Math.hypot(b[0] - p.x, b[1] - p.y))[0][0];
     assert.deepEqual([ch, near, p.x >= 12 && p.x <= 468], ['!', mark, true], `${seed}: ${mark}`);
     marked.add(mark);
