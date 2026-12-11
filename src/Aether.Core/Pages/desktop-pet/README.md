@@ -118,7 +118,8 @@ flying round her `fanFly`, its flames `fireAt` and the smoke after them `smoke`,
 land, where the fan leaves her hand and comes back to it, where a shot leaves the muzzle and an arrow lies in its groove,
 where her sprite takes her hand, puts her cap back on and blows, and where what she drops pops from, lands and is handed
 back, are her `points.cos.<costume>` (her sprite's lips as it blows, the same in every costume, `points.cos.lips`), its timelines, effects (the ice pillars' places, in her heights from her feet) and her
-sprite's ways stay in `COS`; the 直播's is the stream freezing: `LIVE`, `live` (the board's 直播), her ring light, and the nine
+sprite's ways stay in `COS`; the 直播's is the stream freezing (its own effects `fanFx`, `drawFanFx`: blocks over her
+`mosaic`, the buffering wheel `loading`, the 捧场大哥's screenshots `snap`): `LIVE`, `live` (the board's 直播), her ring light, and the nine
 捧场大哥, `FANS`, each coming in its own way (`fanState`) to its seat on one arc over her head (`SEAT_ARC`, `FAN_H` tall), her left
 half first, then her right, the fox last, by the show's seed; cut short, they fly back the way they came and the light shrinks
 away in `LIVE_GO` ms (`letGo`, as the 对手情报卡 rolls up)), entries, gifts, blind boxes,
