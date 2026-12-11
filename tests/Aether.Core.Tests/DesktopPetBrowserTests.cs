@@ -451,6 +451,22 @@ public sealed class DesktopPetBrowserTests
             })()
             """, "[true,true]");
 
+    [Fact]
+    public Task A_second_直播_brings_its_捧场大哥_in_as_they_come_not_turning_from_how_the_last_one_left_them() =>
+        // The last 直播 left each 捧场大哥 cheering; in the next, the first comes in (2 s to 2.7 s) without any in-betweens.
+        AssertOnAFreshPageAsync($$"""
+            (async () => {
+              {{PlayDaily}}
+              const g = pet.canvas.getContext('2d'), drawImage = g.drawImage.bind(g);
+              let tweens = new Set(), drawn = false;
+              g.drawImage = (im, ...rest) => { drawn ||= tweens.has(im); drawImage(im, ...rest); };
+              await playDaily('liveStream', false, 14400 + 600, () => {});
+              tweens = new Set(Object.values(pet.fanTweens).flatMap(byPose => Object.values(byPose).flat().map(c => c.im)));
+              await playDaily('liveStream', false, 2700, () => {});
+              return JSON.stringify(drawn);
+            })()
+            """, "false");
+
     [Theory]
     [InlineData("pkOpponent", "intelHeld", "intelBack")]
     [InlineData("pkLastSeconds", "signHeld", "signBack")]
