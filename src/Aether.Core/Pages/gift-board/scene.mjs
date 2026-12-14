@@ -1,6 +1,6 @@
 // The Pixi scene of one board: the mascot, the ribbon, the top three cards, the pills and the sprite (design package GB1). It is
 // built for a layout and a list of rows; every frame it is placed again from the clock, the scroll and the running event.
-import { CARDS, LAYOUT, TOP_COUNT, lapLength, scrolledY, shiftedGeometry, slotGeometry, slotsOf, spriteHome } from './layout.mjs';
+import { CARDS, LAYOUT, TOP_COUNT, inWindow, lapLength, listTop, scrolledY, shiftedGeometry, slotGeometry, slotsOf, spriteHome, windowRows } from './layout.mjs';
 import { EVENTS, ambient, cardFlash, easeBack, easeInOut, entryMotion, flare, lerpGeometry, nameTurn, numeralPop, rowKind, twinkle, unfolded } from './motion.mjs';
 import { Entry } from './entry.mjs';
 import { PAD } from './paint.mjs';
@@ -10,6 +10,8 @@ import { canvasOf, k, out } from '../video/animations/toolkit.mjs';
 const SPRITE_ON_RIBBON = 0.7;
 // A name that is not taking its turn to scroll shows from its start.
 const STILL_NAME = { offset: 0, alpha: 1 };
+// Every shape goes with its geometry, which Pixi keeps once given `children` alone; the textures are the kit's, kept.
+const DESTROYED = { children: true, context: true };
 
 export class Scene {
   /** `rows` are the board's rows in rank order; `kit` is `{ textures, images, giftBoard }`, the last the current character's
@@ -109,21 +111,15 @@ export class Scene {
   }
 
   // The pills' backing and rank numbers stay where the slots are; the rows' entries move over them. A list too long for the
-  // page scrolls as two copies in a loop, behind a mask that fades its top and bottom.
+  // page scrolls as two copies in a loop, behind a mask that fades its top and bottom. Only the pills in the window have a
+  // backing, from a pool as big as the window has needed (placeSlotPlates).
   buildRows() {
-    const { textures } = this.kit, copies = this.scrolls ? 2 : 1;
     this.rowsLayer = new PIXI.Container();
     this.panel.addChild(this.rowsLayer);
     this.slotPlates = [];
-    for (let copy = 0; copy < copies; copy++)
-      for (let pill = 0; pill < this.rowCount; pill++) {
-        const plate = new PIXI.Sprite(textures.row), numeral = new PIXI.Sprite(textures.rowNumeral(pill + TOP_COUNT + 1));
-        numeral.anchor.set(0.5);
-        this.rowsLayer.addChild(plate, numeral);
-        this.slotPlates.push({ pill, copy, plate, numeral });
-      }
+    this.plateLayer = new PIXI.Container();
     this.entryRows = new PIXI.Container();
-    this.rowsLayer.addChild(this.entryRows);
+    this.rowsLayer.addChild(this.plateLayer, this.entryRows);
     if (this.scrolls) this.rowsLayer.mask = this.addFade();
   }
 
@@ -144,9 +140,9 @@ export class Scene {
     return sprite;
   }
 
+  // A row's entry is made when it is to be placed and destroyed when it no longer is (placeEntries), keyed by its row and copy.
   buildEntries() {
-    this.entries = this.rows.flatMap(row => (this.scrolls ? [0, 1] : [0]).map(copy => new Entry(row, copy, this.kit)));
-    for (const entry of this.entries) this.topLayer.addChild(entry.container);
+    this.entries = new Map();
   }
 
   /** Places everything for the clock `t`, the list scrolled by `scroll`, the running `event` (none between events), how long
@@ -154,6 +150,8 @@ export class Scene {
    * `nameClock`. Returns the climbing row's place, which the effects follow. */
   update(t, scroll, event, landedAgo, nameClock) {
     const frame = { t, scroll, event, u: event && t - event.startedAt, turn: nameTurn(this.nameOvers, nameClock) };
+    // Through an event the rows that move go one pill down, so the window holds a row more above and below.
+    frame.window = windowRows(this.layout, this.rowCount, scroll, event ? 1 : 0);
     this.placeSlotPlates(frame);
     this.cards.forEach((card, rank) => {
       card.visible = rank < this.rows.length;
@@ -177,20 +175,32 @@ export class Scene {
   }
 
   // Only the part of the scrolling list inside the page is placed; the rest waits out of sight.
-  inWindow(y) {
-    const { rowsY, viewHeight } = this.layout;
-    return !this.scrolls || (y > rowsY - LAYOUT.rowPitch && y < rowsY + viewHeight);
+  inSight(y) {
+    return !this.scrolls || inWindow(this.layout, y);
   }
 
+  // The pills in the window take the backings and rank numbers from the top down; the ones left over are hidden.
   placeSlotPlates(frame) {
-    for (const { pill, copy, plate, numeral } of this.slotPlates) {
-      const y = this.rowY(pill, copy, frame.scroll);
+    const { textures } = this.kit;
+    while (this.slotPlates.length < frame.window.length) {
+      const plate = new PIXI.Sprite(textures.row), numeral = new PIXI.Sprite();
+      numeral.anchor.set(0.5);
+      numeral.scale.set(0.9);
+      this.plateLayer.addChild(plate, numeral);
+      this.slotPlates.push({ plate, numeral });
+    }
+    this.slotPlates.forEach(({ plate, numeral }, i) => {
+      if (i >= frame.window.length) {
+        plate.visible = numeral.visible = false;
+        return;
+      }
+      const [pill, copy] = frame.window[i], y = this.rowY(pill, copy, frame.scroll);
+      numeral.texture = textures.rowNumeral(pill + TOP_COUNT + 1);
       plate.position.set(LAYOUT.contentX - PAD, y - PAD);
       numeral.position.set(LAYOUT.columns.rank, y + LAYOUT.rowHeight / 2 + 1);
-      numeral.scale.set(0.9);
-      plate.visible = numeral.visible = this.inWindow(y) && pill + TOP_COUNT < this.rows.length;
+      plate.visible = numeral.visible = this.inSight(y);
       plate.alpha = numeral.alpha = this.slotAlpha(pill + TOP_COUNT, frame);
-    }
+    });
   }
 
   geometryAt(slot, copy, scroll) {
@@ -207,7 +217,7 @@ export class Scene {
     const to = this.geometryAt(slot, entry.copy, scroll), moving = before != null && before !== slot;
     const from = moving ? this.geometryAt(before, entry.copy, scroll) : to;
     const rising = id === event?.id, { g, arc } = moving ? this.slide(from, to, rising, frame) : { g: to, arc: 0 };
-    if (g.tier === 3 && !this.inWindow(g.y)) return undefined;
+    if (g.tier === 3 && !this.inSight(g.y)) return undefined;
     const role = rising ? 'rising' : event && before === this.slots[event.id] ? 'overtaken' : 'other';
     return { g, from, to, moving, arc, motion: entryMotion(rowKind(event), role, u) };
   }
@@ -218,18 +228,52 @@ export class Scene {
     return { g: lerpGeometry(from, to, ease(progress)), arc: rising ? 14 * Math.sin(Math.PI * Math.min(1, progress)) : 0 };
   }
 
+  /** The rows placed this frame, each `[slot, copy]`, by rank and a row's first copy before its second: the top three, the pills
+   * in the window and, through an event on a scrolling list, the row it is about, the one a card gives up to the first pill and
+   * the one moving to the top of the list from its bottom. */
+  rowsToPlace({ window, event, scroll }) {
+    const places = [...CARDS.map((_, slot) => [slot, 0]), ...window.map(([pill, copy]) => [pill + TOP_COUNT, copy])];
+    if (event && this.scrolls) {
+      const top = listTop(this.layout, this.rowCount, scroll);
+      places.push([TOP_COUNT, 0], [this.slots[event.id], 0], [this.slots[event.id], 1]);
+      if (top) places.push([top[0] + TOP_COUNT, top[1]]);
+    }
+    return places.filter(([slot]) => slot < this.rows.length).sort(([a, c], [b, d]) => a - b || c - d);
+  }
+
   placeEntries(frame) {
-    let riser;
-    for (const entry of this.entries) {
+    let riser, restack = false;
+    const entries = new Map();
+    for (const [slot, copy] of this.rowsToPlace(frame)) {
+      const row = this.rows[slot], key = row.id + ' ' + copy;
+      if (entries.has(key)) continue;
+      let entry = this.entries.get(key);
+      if (!entry) {
+        entry = new Entry(row, copy, this.kit);
+        this.topLayer.addChild(entry.container);
+        restack = true;
+      }
+      entries.set(key, entry);
       const placement = this.placement(entry, frame);
       entry.container.visible = placement !== undefined;
       if (!placement) continue;
-      // Pills in a scrolling list are masked; anything that changes place, and the top three, are not.
-      const layer = this.scrolls && !placement.moving && this.slots[entry.row.id] >= TOP_COUNT ? this.entryRows : this.topLayer;
-      if (entry.container.parent !== layer) layer.addChild(entry.container);
-      entry.apply(placement.g, placement.motion, placement.arc, frame.turn?.rank === this.slots[entry.row.id] ? frame.turn : STILL_NAME);
-      if (entry.row.id === frame.event?.id) riser ??= placement;
+      // Pills in a scrolling list are masked, those moving one pill along included; the top three, the climber and the row a card
+      // gives up are not.
+      const crosses = placement.moving && (row.id === frame.event.id || frame.event.slots[row.id] < TOP_COUNT);
+      const layer = this.scrolls && slot >= TOP_COUNT && !crosses ? this.entryRows : this.topLayer;
+      if (entry.container.parent !== layer) {
+        layer.addChild(entry.container);
+        restack = true;
+      }
+      entry.apply(placement.g, placement.motion, placement.arc, frame.turn?.rank === slot ? frame.turn : STILL_NAME);
+      if (row.id === frame.event?.id) riser ??= placement;
     }
+    for (const [key, entry] of this.entries) if (!entries.has(key)) entry.container.destroy(DESTROYED);
+    this.entries = entries;
+    // An entry put in a layer lands on top of it, so the layers are stacked again as when every row had an entry: by rank, a row's
+    // first copy under its second. Where two overlap, that decides which shows. Taken out and put back, not just put back: only that
+    // has the top layer sort by zIndex again, which keeps the climber on top.
+    if (restack) for (const { container } of entries.values()) container.parent.addChild(container.parent.removeChild(container));
     return riser;
   }
 
@@ -255,7 +299,7 @@ export class Scene {
   }
 
   destroy() {
-    this.root.destroy({ children: true });
+    this.root.destroy(DESTROYED);
     this.fadeTexture?.destroy(true);
   }
 }

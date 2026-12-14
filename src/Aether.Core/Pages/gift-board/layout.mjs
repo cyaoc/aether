@@ -47,6 +47,36 @@ export function scrolledY(layout, lap, scroll, y) {
   return moved < layout.rowsY - lap + layout.viewHeight ? moved + lap * 2 : moved;
 }
 
+/** Whether a scrolling list shows the row at y: from a pitch above its top, where the row is fading in, to its bottom. */
+export const inWindow = (layout, y) => y > layout.rowsY - LAYOUT.rowPitch && y < layout.rowsY + layout.viewHeight;
+
+/** The pills a list of `rowCount` pills scrolled by `scroll` shows, `more` to spare above and below, each `[pill, copy]`, from the
+ * top down; a list that fits its page shows every pill once. The two copies lie end to end: position j stands at
+ * rowsY + j × rowPitch − scroll, its pill is j mod (rowCount + 1), the last being the empty row, and its copy j ÷ (rowCount + 1).
+ * A position `scrolledY` brings back from the top stands two laps lower, as position j + 2 (rowCount + 1). */
+export function windowRows(layout, rowCount, scroll, more) {
+  if (rowCount <= layout.fit) return Array.from({ length: rowCount }, (_, pill) => [pill, 0]);
+  const period = rowCount + 1, pitch = LAYOUT.rowPitch, rows = [];
+  // These are inWindow's bounds: the positions from a pitch above the list's top to its bottom.
+  const last = Math.ceil((scroll + layout.viewHeight) / pitch) - 1 + more;
+  for (let i = Math.floor(scroll / pitch) - more; i <= last; i++) {
+    const row = pillAt(i < 2 * period ? i : i - 2 * period, rowCount);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+/** The pill and copy at the top of a scrolling list, the first position `scrolledY` has not brought back from the top. Through an
+ * event the row moving down one pill into it comes from the bottom of the list, crossing the whole window. */
+export const listTop = (layout, rowCount, scroll) =>
+  pillAt(Math.max(0, Math.ceil((scroll - lapLength(rowCount) + layout.viewHeight) / LAYOUT.rowPitch)), rowCount);
+
+// The pill and copy at position j of the two copies laid end to end; nothing at an empty row or past both copies.
+function pillAt(j, rowCount) {
+  const period = rowCount + 1;
+  return j >= 0 && j < 2 * period && j % period < rowCount ? [j % period, Math.floor(j / period)] : undefined;
+}
+
 /** Each row's slot: its rank counted from 0. */
 export const slotsOf = rows => Object.fromEntries(rows.map((row, rank) => [row.id, rank]));
 

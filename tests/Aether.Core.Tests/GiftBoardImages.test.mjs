@@ -7,7 +7,7 @@ const loads = [];
 globalThis.Image = class { set src(url) { loads.push({ url, image: this }); } };
 const EMPTY = { empty: true };
 globalThis.PIXI = { Texture: { EMPTY, from: image => ({ image, destroyedWithSource: undefined, destroy(withSource) { this.destroyedWithSource = withSource; } }) } };
-const { RemoteImages, RETRY_MS } = await import('../../src/Aether.Core/Pages/gift-board/images.mjs');
+const { RemoteImages, RETRY_MS, smallAvatar } = await import('../../src/Aether.Core/Pages/gift-board/images.mjs');
 
 // The oldest load of the address still pending arrives, or fails.
 const settle = async (url, outcome) => {
@@ -80,4 +80,14 @@ test('a picture that arrives on a later try is shown, and one let go of while it
   await arrive('a');
   assert.equal(images.texture('a').image, loads[2].image);
   assert.equal(loads.filter(load => load.url === 'b').length, 1);
+});
+
+test("a B站 jpg or png avatar is asked for at 128 × 128, and any other picture as it is", () => {
+  assert.equal(smallAvatar('https://i0.hdslb.com/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
+  assert.equal(smallAvatar('https://i2.hdslb.com/bfs/face/abc.jpeg'), 'https://i2.hdslb.com/bfs/face/abc.jpeg@128w_128h_1c.webp');
+  assert.equal(smallAvatar('http://i1.hdslb.com/bfs/face/member/noface.png'), 'http://i1.hdslb.com/bfs/face/member/noface.png@128w_128h_1c.webp');
+  for (const url of ['https://i0.hdslb.com/bfs/face/abc.jpg@96w_96h.webp', 'https://i0.hdslb.com/bfs/face/abc.gif', 'https://i0.hdslb.com/bfs/face/abc.webp',
+    'https://i0.hdslb.com/face/abc.jpg', 'https://example.com/bfs/face/abc.jpg', 'https://hdslb.com.example.com/bfs/face/abc.jpg',
+    'data:image/png;base64,iVBORw0KGgo=', ''])
+    assert.equal(smallAvatar(url), url);
 });
