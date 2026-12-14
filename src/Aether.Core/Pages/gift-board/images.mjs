@@ -12,15 +12,22 @@ export const GUARD_BADGE = { 1: BADGE_ROOT + 'icon-guard1.png', 2: BADGE_ROOT + 
 
 // The image host answers a Referer from another site with 403, and none with 200 and `Access-Control-Allow-Origin: *`.
 export const REMOTE = { referrerPolicy: 'no-referrer', crossOrigin: 'anonymous' };
-// The image host gives a B站 jpg or png picture at another size for a suffix; gif and webp avatars are untried and stay as they are.
-// An address is split into its host (any case, any port) and a path under /bfs/ with no query and no suffix yet.
-const PICTURE = /^https?:\/\/([^/?#@]+)(\/bfs\/[^?#@]+\.(jpe?g|png))$/, IMAGE_HOST = /\.hdslb\.com(:\d+)?$/i;
+// The image host gives a B站 jpg or png picture at another size for a suffix to its path; gif and webp avatars are untried and stay
+// as they are, as does a path that has a suffix already.
+const RESIZABLE_PATH = /^\/bfs\/[^@]*\.(jpe?g|png)$/;
 
 /** The address of an avatar at 128 × 128: the board draws one 66 design px across at most, and B站 sends most at 512 × 512.
  * shortcut: a board scaled past about 1.9 shows it a little soft; ask for a bigger size once someone scales it that far. */
 export function smallAvatar(url) {
-  const host = PICTURE.exec(url)?.[1];
-  return host && IMAGE_HOST.test(host) ? url + '@128w_128h_1c.webp' : url;
+  let address;
+  try {
+    address = new URL(url);
+  } catch {
+    return url;   // a viewer without a picture has an empty one
+  }
+  if (!address.hostname.endsWith('.hdslb.com') || !RESIZABLE_PATH.test(address.pathname)) return url;
+  address.pathname += '@128w_128h_1c.webp';
+  return address.href;
 }
 
 // A picture that failed to load is tried again this long after, up to LOADS loads in all.

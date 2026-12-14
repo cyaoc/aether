@@ -65,11 +65,12 @@ export function windowRows(layout, rowCount, scroll, more) {
   const period = rowCount + 1, pitch = LAYOUT.rowPitch, shown = new Map();
   // The two copies lie end to end, position i at about rowsY + i × pitch − scroll, and one `scrolledY` brings back from the top as
   // position i + 2 (rowCount + 1); that finds the positions about the window. Each is decided by where pillY and inWindow put it,
-  // one more each side for where they round apart from this sum.
+  // with half a row to spare: the scene sums a place, or a row's place one pill on, another way, which can round a row on an edge
+  // here to just inside it there. The scene's placement decides what shows.
   const last = Math.ceil((scroll + layout.viewHeight) / pitch) + more;
   for (let i = Math.floor(scroll / pitch) - 1 - more; i <= last; i++) {
     const row = pillAt(i < 2 * period ? i : i - 2 * period, rowCount), y = row && pillY(layout, rowCount, scroll, ...row);
-    if (row && inWindow(layout, y, more)) shown.set(row.join(), { row, y });
+    if (row && inWindow(layout, y, more + 0.5)) shown.set(row.join(), { row, y });
   }
   return [...shown.values()].sort((a, b) => a.y - b.y).map(({ row }) => row);
 }

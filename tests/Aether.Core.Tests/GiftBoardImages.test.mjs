@@ -86,9 +86,11 @@ test("a B站 jpg or png avatar is asked for at 128 × 128, and any other picture
   assert.equal(smallAvatar('https://i0.hdslb.com/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
   assert.equal(smallAvatar('https://i2.hdslb.com/bfs/face/abc.jpeg'), 'https://i2.hdslb.com/bfs/face/abc.jpeg@128w_128h_1c.webp');
   assert.equal(smallAvatar('http://i1.hdslb.com/bfs/face/member/noface.png'), 'http://i1.hdslb.com/bfs/face/member/noface.png@128w_128h_1c.webp');
-  assert.equal(smallAvatar('https://i0.hdslb.com:443/bfs/face/abc.jpg'), 'https://i0.hdslb.com:443/bfs/face/abc.jpg@128w_128h_1c.webp');
+  // An address the browser reads the same way, written another way, gets its suffix where the browser puts the path.
+  assert.equal(smallAvatar('https://i0.hdslb.com:443/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
+  assert.equal(smallAvatar('HTTPS://i0.hdslb.com/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
   for (const url of ['https://i0.hdslb.com/bfs/face/abc.jpg@96w_96h.webp', 'https://i0.hdslb.com/bfs/face/abc.gif', 'https://i0.hdslb.com/bfs/face/abc.webp',
-    'https://i0.hdslb.com/face/abc.jpg', 'https://i0.hdslb.com/BFS/face/abc.jpg', 'https://example.com/bfs/face/abc.jpg', 'https://hdslb.com.example.com/bfs/face/abc.jpg',
+    'https://i0.hdslb.com/face/abc.jpg', 'https://i0.hdslb.com/BFS/face/abc.jpg', 'https://i0.hdslb.com/bfs/../abc.jpg', 'https://example.com/bfs/face/abc.jpg', 'https://hdslb.com.example.com/bfs/face/abc.jpg',
     'data:image/png;base64,iVBORw0KGgo=', ''])
     assert.equal(smallAvatar(url), url);
 });

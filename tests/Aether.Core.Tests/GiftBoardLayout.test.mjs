@@ -82,26 +82,27 @@ const scrollingLists = () => {
   return lists;
 };
 
-test('the window holds every pill a scrolling list shows, from the top down, and one more beyond each edge when asked', () => {
+test('the window holds every pill a scrolling list shows or all but shows, from the top down, and with a row to spare every pill moving down one into it or out of it', () => {
   for (const { layout, rowCount, scroll } of scrollingLists()) {
     const placed = placedRows(layout, rowCount, scroll), key = ([pill, copy]) => pill + '/' + copy, where = `${rowCount} pills, fit ${layout.fit}, scroll ${scroll}`;
-    const seen = windowRows(layout, rowCount, scroll, 0).map(key);
-    const shown = placed.filter(({ y }) => inWindow(layout, y));
-    assert.ok(shown.length > 0, where);
-    for (const { row } of shown) assert.ok(seen.includes(key(row)), `${key(row)} is missing: ${where}`);
+    const seen = windowRows(layout, rowCount, scroll, 0).map(key), { rowsY, viewHeight } = layout, pitch = LAYOUT.rowPitch;
+    assert.ok(placed.some(({ y }) => inWindow(layout, y)), where);
+    // The scene sums a pill's place another way, which can round a pill a hair outside the window here to just inside it there.
+    for (const { row, y } of placed)
+      if (y > rowsY - pitch - 1e-9 && y < rowsY + viewHeight + 1e-9) assert.ok(seen.includes(key(row)), `${key(row)} at ${y} is missing: ${where}`);
     const ys = seen.map(name => placed.find(({ row }) => key(row) === name).y).filter(y => inWindow(layout, y));
     assert.deepEqual(ys, [...ys].sort((a, b) => a - b), where);
-    const roomier = windowRows(layout, rowCount, scroll, 1).map(key), { rowsY, viewHeight } = layout, pitch = LAYOUT.rowPitch;
-    for (const { row, y } of placed)
-      if (y > rowsY - 2 * pitch && y < rowsY + viewHeight + pitch) assert.ok(roomier.includes(key(row)), `${key(row)} at ${y} is missing: ${where}`);
+    const roomier = windowRows(layout, rowCount, scroll, 1).map(key), yOf = (pill, copy) => placed.find(({ row }) => row[0] === pill && row[1] === copy).y;
+    for (const { row: [pill, copy], y } of placed)
+      if (inWindow(layout, y) || pill > 0 && inWindow(layout, yOf(pill - 1, copy))) assert.ok(roomier.includes(key([pill, copy])), `${key([pill, copy])} at ${y} is missing: ${where}`);
   }
 });
 
 test('the window holds about as many pills as fit the page however long the list', () => {
   const layout = fitLayout(480, 1000, true), lap = lapLength(5000);
   for (const scroll of [0, 1234.5, lap - layout.viewHeight + 10, lap - 1, lap + 99, 2.5 * lap]) {
-    assert.ok(windowRows(layout, 5000, scroll, 0).length <= layout.fit + 2, String(scroll));
-    assert.ok(windowRows(layout, 5000, scroll, 1).length <= layout.fit + 4, String(scroll));
+    assert.ok(windowRows(layout, 5000, scroll, 0).length <= layout.fit + 3, String(scroll));
+    assert.ok(windowRows(layout, 5000, scroll, 1).length <= layout.fit + 5, String(scroll));
   }
 });
 
@@ -122,6 +123,8 @@ test("the page's own scroll a hair from a pill: the list's top and the window's 
   // Fifteen rows on 480 × 1000 with her, 20800 ms on: the second copy's sixth pill is 1e-13 px inside the window's bottom.
   const tall = fitLayout(480, 1000, true);
   assert.ok(windowRows(tall, 12, SCROLL_PER_MS * 20800, 0).some(([pill, copy]) => pill === 5 && copy === 1));
+  // Through an event there the row moving down from that pill is to be placed, though its new place sums to the edge of a row to spare.
+  assert.ok(windowRows(tall, 12, SCROLL_PER_MS * 20800, 1).some(([pill, copy]) => pill === 6 && copy === 1));
 });
 
 test('a list that fits its page shows every pill once, from the top down', () => {
