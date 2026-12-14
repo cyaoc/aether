@@ -47,6 +47,51 @@ export function scrolledY(layout, lap, scroll, y) {
   return moved < layout.rowsY - lap + layout.viewHeight ? moved + lap * 2 : moved;
 }
 
+/** Where a pill's copy stands in a scrolling list of `rowCount` pills scrolled by `scroll`; the pill may be the empty row. */
+export function pillY(layout, rowCount, scroll, pill, copy) {
+  const lap = lapLength(rowCount);
+  return scrolledY(layout, lap, scroll, layout.rowsY + pill * LAYOUT.rowPitch + copy * lap);
+}
+
+/** Whether a scrolling list shows the row at y, counting in `more` rows beyond each edge: from a pitch above its top, where the row
+ * is fading in, to its bottom. */
+export const inWindow = (layout, y, more = 0) =>
+  y > layout.rowsY - (1 + more) * LAYOUT.rowPitch && y < layout.rowsY + layout.viewHeight + more * LAYOUT.rowPitch;
+
+/** The pills a list of `rowCount` pills scrolled by `scroll` shows, `more` to spare above and below, each `[pill, copy]`, from the
+ * top down; a list that fits its page shows every pill once. */
+export function windowRows(layout, rowCount, scroll, more) {
+  if (rowCount <= layout.fit) return Array.from({ length: rowCount }, (_, pill) => [pill, 0]);
+  const period = rowCount + 1, pitch = LAYOUT.rowPitch, shown = [];
+  // The two copies lie end to end, position i at about rowsY + i × pitch − scroll, and one `scrolledY` brings back from the top as
+  // position i + 2 (rowCount + 1); that finds the positions about the window. Each is decided by where pillY and inWindow put it,
+  // with half a row to spare: the scene sums a place, or a row's place one pill on, another way, which can round a row on an edge
+  // here to just inside it there. The scene's placement decides what shows. Every page fits three pills or more, so these positions
+  // span less than both copies and one brought back from the top lands below the spare: they come from the top down, each once.
+  const last = Math.ceil((scroll + layout.viewHeight) / pitch) + more;
+  for (let i = Math.floor(scroll / pitch) - 1 - more; i <= last; i++) {
+    const row = pillAt(i < 2 * period ? i : i - 2 * period, rowCount);
+    if (row && inWindow(layout, pillY(layout, rowCount, scroll, ...row), more + 0.5)) shown.push(row);
+  }
+  return shown;
+}
+
+/** The pill and copy at the top of a scrolling list: the first position `scrolledY` has not brought back from the top, so the one it
+ * puts above the position before. Through an event the row moving down one pill into it comes from the bottom of the list,
+ * crossing the whole window. */
+export function listTop(layout, rowCount, scroll) {
+  const period = rowCount + 1, y = j => pillY(layout, rowCount, scroll, j % period, Math.floor(j / period));
+  // scrolledY's bound for bringing a position back, as a position; one either side for where the two round apart.
+  const bound = Math.ceil((scroll - lapLength(rowCount) + layout.viewHeight) / LAYOUT.rowPitch);
+  for (let j = Math.max(1, bound - 1); j <= bound + 1; j++) if (y(j) < y(j - 1)) return pillAt(j, rowCount);
+}
+
+// The pill and copy at position j of the two copies laid end to end; nothing at an empty row or past both copies.
+function pillAt(j, rowCount) {
+  const period = rowCount + 1;
+  return j >= 0 && j < 2 * period && j % period < rowCount ? [j % period, Math.floor(j / period)] : undefined;
+}
+
 /** Each row's slot: its rank counted from 0. */
 export const slotsOf = rows => Object.fromEntries(rows.map((row, rank) => [row.id, rank]));
 

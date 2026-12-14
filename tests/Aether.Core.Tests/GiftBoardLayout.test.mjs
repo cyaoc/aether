@@ -1,7 +1,9 @@
 // Run with: node --test tests/Aether.Core.Tests/GiftBoardLayout.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAYOUT, RIM_RADIUS, fitLayout, lapLength, rimBox, rimLength, rimPoint, scrolledY, slotGeometry } from '../../src/Aether.Core/Pages/gift-board/layout.mjs';
+import { LAYOUT, RIM_RADIUS, fitLayout, inWindow, lapLength, listTop, pillY, rimBox, rimLength, rimPoint, scrolledY, slotGeometry, windowRows } from '../../src/Aether.Core/Pages/gift-board/layout.mjs';
+import { SCROLL_PER_MS } from '../../src/Aether.Core/Pages/gift-board/motion.mjs';
+import { seeded } from '../../src/Aether.Core/Pages/gift-board/paint.mjs';
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
 
@@ -52,6 +54,81 @@ test('a row copy that has scrolled out of the top for good comes back below its 
   assert.equal(scrolledY(layout, lap, 200, 636), 436);
   assert.equal(scrolledY(layout, lap, 500, 636), 1816);
   assert.equal(scrolledY(layout, lap, 500, 636 + lap), 976);
+});
+
+// Every pill and copy of a scrolling list of `rowCount` pills, `[pill, copy]`, at the y the scene puts it.
+const placedRows = (layout, rowCount, scroll) => [0, 1].flatMap(copy => Array.from({ length: rowCount }, (_, pill) =>
+  ({ row: [pill, copy], y: pillY(layout, rowCount, scroll, pill, copy) })));
+
+// Scrolling lists on pages of all sizes, a pill or two longer than their window up to far longer, at random scrolls up to three laps
+// (a board that has just got shorter scrolls on from where the longer one was), near the seams of their two copies, and where a
+// pill meets the window's top or bottom edge or the copy brought back from the top exactly, a hair either side, and at the scroll
+// the page's own steps of SCROLL_PER_MS × elapsed reach there, which rounds.
+const scrollingLists = () => {
+  const random = seeded('window'), lists = [], pitch = LAYOUT.rowPitch;
+  for (let i = 0; i < 300; i++) {
+    const layout = fitLayout(300 + 1700 * random(), 300 + 1700 * random(), random() < 0.5);
+    const rowCount = layout.fit + 1 + Math.floor((i % 3 === 0 ? 2 : 60) * random()), lap = lapLength(rowCount);
+    const seams = [lap - layout.viewHeight, lap - layout.viewHeight - pitch, lap - pitch, lap, 2 * lap - layout.viewHeight];
+    const pill = () => pitch * Math.floor(2 * lap * random() / pitch);
+    const edges = [pill(), pill() - layout.viewHeight, pill() + lap - layout.viewHeight].filter(edge => edge > 0);
+    for (const scroll of [3 * lap * random(), lap * random(), ...seams.flatMap(seam => [seam - 0.5, seam + 0.5]),
+      ...edges.flatMap(edge => [edge, edge * (1 + Number.EPSILON), edge * (1 - Number.EPSILON), SCROLL_PER_MS * Math.round(edge / SCROLL_PER_MS) % lap])])
+      lists.push({ layout, rowCount, scroll });
+  }
+  return lists;
+};
+
+test('the window holds every pill a scrolling list shows or all but shows, from the top down, and with a row to spare every pill moving down one into it or out of it', () => {
+  for (const { layout, rowCount, scroll } of scrollingLists()) {
+    const placed = placedRows(layout, rowCount, scroll), key = ([pill, copy]) => pill + '/' + copy, where = `${rowCount} pills, fit ${layout.fit}, scroll ${scroll}`;
+    const shown = windowRows(layout, rowCount, scroll, 0), seen = shown.map(key), { rowsY, viewHeight } = layout, pitch = LAYOUT.rowPitch;
+    assert.ok(placed.some(({ y }) => inWindow(layout, y)), where);
+    // The scene sums a pill's place another way, which can round a pill a hair outside the window here to just inside it there.
+    for (const { row, y } of placed)
+      if (y > rowsY - pitch - 1e-9 && y < rowsY + viewHeight + 1e-9) assert.ok(seen.includes(key(row)), `${key(row)} at ${y} is missing: ${where}`);
+    const roomy = windowRows(layout, rowCount, scroll, 1), roomier = roomy.map(key);
+    for (const rows of [shown, roomy]) {
+      const ys = rows.map(row => pillY(layout, rowCount, scroll, ...row));
+      assert.ok(ys.every((y, i) => i === 0 || y > ys[i - 1]), `not from the top down, each once: ${where}`);
+    }
+    for (const { row: [pill, copy], y } of placed)
+      if (inWindow(layout, y) || pill > 0 && inWindow(layout, pillY(layout, rowCount, scroll, pill - 1, copy))) assert.ok(roomier.includes(key([pill, copy])), `${key([pill, copy])} at ${y} is missing: ${where}`);
+  }
+});
+
+test('the window holds about as many pills as fit the page however long the list', () => {
+  const layout = fitLayout(480, 1000, true), lap = lapLength(5000);
+  for (const scroll of [0, 1234.5, lap - layout.viewHeight + 10, lap - 1, lap + 99, 2.5 * lap]) {
+    assert.ok(windowRows(layout, 5000, scroll, 0).length <= layout.fit + 3, String(scroll));
+    assert.ok(windowRows(layout, 5000, scroll, 1).length <= layout.fit + 5, String(scroll));
+  }
+});
+
+test('the only pill a row moving down one pill reaches from anywhere but a pitch above is the top of the list', () => {
+  for (const { layout, rowCount, scroll } of scrollingLists()) {
+    const top = listTop(layout, rowCount, scroll);
+    for (const { row: [pill, copy], y } of placedRows(layout, rowCount, scroll))
+      if (pill > 0 && Math.abs(y - pillY(layout, rowCount, scroll, pill - 1, copy) - LAYOUT.rowPitch) > 1e-6)
+        assert.deepEqual(top, [pill, copy], `${rowCount} pills, fit ${layout.fit}, scroll ${scroll}`);
+  }
+});
+
+test("the page's own scroll a hair from a pill: the list's top and the window's bottom row are where scrolledY puts them", () => {
+  // Eight rows on 480 × 660 without the mascot, 5600 ms on: the second pill is the top of the list, 196.00000000000003 px scrolled.
+  const short = fitLayout(480, 660, false);
+  assert.deepEqual(listTop(short, 5, SCROLL_PER_MS * 5600), [1, 0]);
+  // Fifteen rows on 480 × 1000 with her, 20800 ms on: the second copy's sixth pill is 1e-13 px inside the window's bottom.
+  const tall = fitLayout(480, 1000, true);
+  assert.ok(windowRows(tall, 12, SCROLL_PER_MS * 20800, 0).some(([pill, copy]) => pill === 5 && copy === 1));
+  // Through an event there the row moving down from that pill is to be placed, though its new place sums to the edge of a row to spare.
+  assert.ok(windowRows(tall, 12, SCROLL_PER_MS * 20800, 1).some(([pill, copy]) => pill === 6 && copy === 1));
+});
+
+test('a list that fits its page shows every pill once, from the top down', () => {
+  const layout = fitLayout(480, 1000, true);
+  assert.deepEqual(windowRows(layout, 4, 0, 1), [[0, 0], [1, 0], [2, 0], [3, 0]]);
+  assert.equal(windowRows(layout, layout.fit, 777, 0).length, layout.fit);
 });
 
 test("the light runs round a card's rim from where the top edge leaves its left corner, clockwise and back", () => {
