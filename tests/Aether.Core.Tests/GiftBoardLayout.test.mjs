@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LAYOUT, RIM_RADIUS, fitLayout, inWindow, lapLength, listTop, rimBox, rimLength, rimPoint, scrolledY, slotGeometry, windowRows } from '../../src/Aether.Core/Pages/gift-board/layout.mjs';
+import { SCROLL_PER_MS } from '../../src/Aether.Core/Pages/gift-board/motion.mjs';
 import { seeded } from '../../src/Aether.Core/Pages/gift-board/paint.mjs';
 
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} is not ${expected}`);
@@ -63,14 +64,20 @@ const placedRows = (layout, rowCount, scroll) => {
 };
 
 // Scrolling lists on pages of all sizes, a pill or two longer than their window up to far longer, at random scrolls up to three laps
-// (a board that has just got shorter scrolls on from where the longer one was), and at the seams of their two copies.
+// (a board that has just got shorter scrolls on from where the longer one was), near the seams of their two copies, and where a
+// pill meets the window's top or bottom edge or the copy brought back from the top exactly, a hair either side, and at the scroll
+// the page's own steps of SCROLL_PER_MS × elapsed reach there, which rounds.
 const scrollingLists = () => {
-  const random = seeded('window'), lists = [];
+  const random = seeded('window'), lists = [], pitch = LAYOUT.rowPitch;
   for (let i = 0; i < 300; i++) {
     const layout = fitLayout(300 + 1700 * random(), 300 + 1700 * random(), random() < 0.5);
     const rowCount = layout.fit + 1 + Math.floor((i % 3 === 0 ? 2 : 60) * random()), lap = lapLength(rowCount);
-    const seams = [lap - layout.viewHeight, lap - layout.viewHeight - LAYOUT.rowPitch, lap - LAYOUT.rowPitch, lap, 2 * lap - layout.viewHeight];
-    for (const scroll of [3 * lap * random(), lap * random(), ...seams.flatMap(seam => [seam - 0.5, seam + 0.5])]) lists.push({ layout, rowCount, scroll });
+    const seams = [lap - layout.viewHeight, lap - layout.viewHeight - pitch, lap - pitch, lap, 2 * lap - layout.viewHeight];
+    const pill = () => pitch * Math.floor(2 * lap * random() / pitch);
+    const edges = [pill(), pill() - layout.viewHeight, pill() + lap - layout.viewHeight].filter(edge => edge > 0);
+    for (const scroll of [3 * lap * random(), lap * random(), ...seams.flatMap(seam => [seam - 0.5, seam + 0.5]),
+      ...edges.flatMap(edge => [edge, edge * (1 + Number.EPSILON), edge * (1 - Number.EPSILON), SCROLL_PER_MS * Math.round(edge / SCROLL_PER_MS) % lap])])
+      lists.push({ layout, rowCount, scroll });
   }
   return lists;
 };
@@ -106,6 +113,15 @@ test('the only pill a row moving down one pill reaches from anywhere but a pitch
       if (pill > 0 && Math.abs(y - yOf(pill - 1, copy) - LAYOUT.rowPitch) > 1e-6)
         assert.deepEqual(top, [pill, copy], `${rowCount} pills, fit ${layout.fit}, scroll ${scroll}`);
   }
+});
+
+test("the page's own scroll a hair from a pill: the list's top and the window's bottom row are where scrolledY puts them", () => {
+  // Eight rows on 480 × 660 without the mascot, 5600 ms on: the second pill is the top of the list, 196.00000000000003 px scrolled.
+  const short = fitLayout(480, 660, false);
+  assert.deepEqual(listTop(short, 5, SCROLL_PER_MS * 5600), [1, 0]);
+  // Fifteen rows on 480 × 1000 with her, 20800 ms on: the second copy's sixth pill is 1e-13 px inside the window's bottom.
+  const tall = fitLayout(480, 1000, true);
+  assert.ok(windowRows(tall, 12, SCROLL_PER_MS * 20800, 0).some(([pill, copy]) => pill === 5 && copy === 1));
 });
 
 test('a list that fits its page shows every pill once, from the top down', () => {

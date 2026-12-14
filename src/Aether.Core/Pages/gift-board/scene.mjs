@@ -1,6 +1,6 @@
 // The Pixi scene of one board: the mascot, the ribbon, the top three cards, the pills and the sprite (design package GB1). It is
 // built for a layout and a list of rows; every frame it is placed again from the clock, the scroll and the running event.
-import { CARDS, LAYOUT, TOP_COUNT, inWindow, lapLength, listTop, scrolledY, shiftedGeometry, slotGeometry, slotsOf, spriteHome, windowRows } from './layout.mjs';
+import { CARDS, LAYOUT, TOP_COUNT, inWindow, lapLength, listTop, pillY, shiftedGeometry, slotGeometry, slotsOf, spriteHome, windowRows } from './layout.mjs';
 import { EVENTS, ambient, cardFlash, easeBack, easeInOut, entryMotion, flare, lerpGeometry, nameTurn, numeralPop, rowKind, twinkle, unfolded } from './motion.mjs';
 import { Entry } from './entry.mjs';
 import { PAD } from './paint.mjs';
@@ -170,8 +170,7 @@ export class Scene {
   }
 
   rowY(pill, copy, scroll) {
-    const y = this.layout.rowsY + pill * LAYOUT.rowPitch;
-    return this.scrolls ? scrolledY(this.layout, this.lap, scroll, y + copy * this.lap) : y;
+    return this.scrolls ? pillY(this.layout, this.rowCount, scroll, pill, copy) : this.layout.rowsY + pill * LAYOUT.rowPitch;
   }
 
   // Only the part of the scrolling list inside the page is placed; the rest waits out of sight.
