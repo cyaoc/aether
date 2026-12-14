@@ -62,17 +62,18 @@ export const inWindow = (layout, y, more = 0) =>
  * top down; a list that fits its page shows every pill once. */
 export function windowRows(layout, rowCount, scroll, more) {
   if (rowCount <= layout.fit) return Array.from({ length: rowCount }, (_, pill) => [pill, 0]);
-  const period = rowCount + 1, pitch = LAYOUT.rowPitch, shown = new Map();
+  const period = rowCount + 1, pitch = LAYOUT.rowPitch, shown = [];
   // The two copies lie end to end, position i at about rowsY + i × pitch − scroll, and one `scrolledY` brings back from the top as
   // position i + 2 (rowCount + 1); that finds the positions about the window. Each is decided by where pillY and inWindow put it,
   // with half a row to spare: the scene sums a place, or a row's place one pill on, another way, which can round a row on an edge
-  // here to just inside it there. The scene's placement decides what shows.
+  // here to just inside it there. The scene's placement decides what shows. Every page fits three pills or more, so these positions
+  // span less than both copies and one brought back from the top lands below the spare: they come from the top down, each once.
   const last = Math.ceil((scroll + layout.viewHeight) / pitch) + more;
   for (let i = Math.floor(scroll / pitch) - 1 - more; i <= last; i++) {
-    const row = pillAt(i < 2 * period ? i : i - 2 * period, rowCount), y = row && pillY(layout, rowCount, scroll, ...row);
-    if (row && inWindow(layout, y, more + 0.5)) shown.set(row.join(), { row, y });
+    const row = pillAt(i < 2 * period ? i : i - 2 * period, rowCount);
+    if (row && inWindow(layout, pillY(layout, rowCount, scroll, ...row), more + 0.5)) shown.push(row);
   }
-  return [...shown.values()].sort((a, b) => a.y - b.y).map(({ row }) => row);
+  return shown;
 }
 
 /** The pill and copy at the top of a scrolling list: the first position `scrolledY` has not brought back from the top, so the one it

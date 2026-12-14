@@ -33,7 +33,8 @@ export class Scene {
     this.root.mask = board;
     this.buildMascot();
     this.buildPanel();
-    this.buildEntries();
+    // A row's entry is made when it is to be placed and destroyed when it no longer is (placeEntries), keyed by its row and copy.
+    this.entries = new Map();
     this.sprite = new PIXI.Sprite(kit.textures.sprite);
     this.sprite.anchor.set(0.5);
     this.root.addChild(this.sprite);
@@ -138,11 +139,6 @@ export class Scene {
     sprite.position.set(0, rowsY - 4);
     this.panel.addChild(sprite);
     return sprite;
-  }
-
-  // A row's entry is made when it is to be placed and destroyed when it no longer is (placeEntries), keyed by its row and copy.
-  buildEntries() {
-    this.entries = new Map();
   }
 
   /** Places everything for the clock `t`, the list scrolled by `scroll`, the running `event` (none between events), how long

@@ -21,9 +21,9 @@ const RESIZABLE_PATH = /^\/bfs\/[^@]*\.(jpe?g|png)$/;
 export function smallAvatar(url) {
   let address;
   try {
-    address = new URL(url);
+    address = new URL(url, location.href);   // read against the page, as the browser reads it, a `//host/…` one included
   } catch {
-    return url;   // a viewer without a picture has an empty one
+    return url;   // no address at all, which the browser fails to load as it is
   }
   if (!address.hostname.endsWith('.hdslb.com') || !RESIZABLE_PATH.test(address.pathname)) return url;
   address.pathname += '@128w_128h_1c.webp';

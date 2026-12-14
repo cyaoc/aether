@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-// A browser's Image that loads when the test says, and the bit of PixiJS the page's pictures use.
+// A browser's Image that loads when the test says, the bit of PixiJS the page's pictures use, and the page's address.
+globalThis.location = { href: 'http://localhost:5000/gift-board/' };
 const loads = [];
 globalThis.Image = class { set src(url) { loads.push({ url, image: this }); } };
 const EMPTY = { empty: true };
@@ -89,8 +90,10 @@ test("a B站 jpg or png avatar is asked for at 128 × 128, and any other picture
   // An address the browser reads the same way, written another way, gets its suffix where the browser puts the path.
   assert.equal(smallAvatar('https://i0.hdslb.com:443/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
   assert.equal(smallAvatar('HTTPS://i0.hdslb.com/bfs/face/abc.jpg'), 'https://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
+  // One without its scheme takes the page's, as the browser loading it does.
+  assert.equal(smallAvatar('//i0.hdslb.com/bfs/face/abc.jpg'), 'http://i0.hdslb.com/bfs/face/abc.jpg@128w_128h_1c.webp');
   for (const url of ['https://i0.hdslb.com/bfs/face/abc.jpg@96w_96h.webp', 'https://i0.hdslb.com/bfs/face/abc.gif', 'https://i0.hdslb.com/bfs/face/abc.webp',
     'https://i0.hdslb.com/face/abc.jpg', 'https://i0.hdslb.com/BFS/face/abc.jpg', 'https://i0.hdslb.com/bfs/../abc.jpg', 'https://example.com/bfs/face/abc.jpg', 'https://hdslb.com.example.com/bfs/face/abc.jpg',
-    'data:image/png;base64,iVBORw0KGgo=', ''])
+    '/bfs/face/abc.jpg', 'https://i0.hdslb.com:x/bfs/face/abc.jpg', 'data:image/png;base64,iVBORw0KGgo=', ''])
     assert.equal(smallAvatar(url), url);
 });
