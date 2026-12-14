@@ -1,0 +1,345 @@
+// All motion is evaluated at movie time, including spray, so a seek reproduces the same wave.
+const tau = 2 * Math.PI;
+let seed = 6199;
+const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+const ease = (a,b,t) => { const u = Math.min(1,Math.max(0,(t-a)/(b-a))); return u*u*(3-2*u); };
+
+function cloud(stage, count, sample, motion) {
+  const xy = new Float32Array(count*2), extra = new Float32Array(count*4);
+  for (let i=0; i<count; i++) {
+    const [x,y,z,group,key] = sample(i);
+    xy.set([x,y], i*2);
+    extra.set([z,group,key,rand()], i*4);
+  }
+  const geometry = new PIXI.Geometry({topology:'point-list',attributes:{
+    aPosition:{buffer:xy,format:'float32x2'}, aData:{buffer:extra,format:'float32x4'}
+  }});
+  const shader = PIXI.Shader.from({gl:{vertex:`
+    precision highp float;
+    attribute vec2 aPosition;
+    attribute vec4 aData;
+    uniform float uTime, uLight;
+    uniform vec2 uPerch;
+    uniform vec3 uFlow, uBridge;
+    ${motion===starlight?'uniform sampler2D uNames;':''}
+    varying vec4 tint;
+    varying float star;
+    mat2 spin(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
+    float sat(float x){return clamp(x,0.,1.);}
+    float wave(float x){return .5+.5*sin(x);}
+    const vec3 blue=vec3(.16,.53,1.), ice=vec3(.31,.98,1.), mauve=vec3(.79,.46,1.), gold=vec3(1.,.78,.46);
+    void main(){
+      float t=uTime, s=aData.w, id=aData.y, f=aData.z, z=aData.x;
+      // Scene time gates the entrance/exit. The live clock keeps flowing between names.
+      float live=t+uFlow.x, beat=uFlow.y, dust=uFlow.z;
+      vec2 p=aPosition;
+      vec3 color=ice;
+      float size=3., a=1.;
+      star=0.;
+      ${motion}
+      a*=smoothstep(0.,.48,uTime)*(1.-smoothstep(${duration.toFixed(1)}-.77,${duration.toFixed(1)},uTime));
+      // Both scenes pass through the same rotating spiral, using only their own points.
+      if(uBridge.x>0.){
+        float phase=uBridge.y, blend=uBridge.x;
+        float side=fract(173.79*s), grain=fract(sin(s*6193.)*813.7);
+        float scatter=fract(sin(s*15129.)*3571.1);
+        float k=smoothstep(.65*scatter,.35+.65*scatter,blend);
+        float angle=3.14159*floor(s*2.)+7.4*sqrt(side)+1.12*phase;
+        float r=785.*side+(.5-grain)*(71.+143.*side);
+        vec2 disk=vec2(r*cos(angle),.42*r*sin(angle)+(.5-scatter)*(29.+201.*side));
+        vec2 path=vec2(960.,503.)+spin(-.27+.12*sin(phase))*disk;
+        p=mix(p,path,k);
+        color=mix(color,mix(mix(ice,mauve,side),gold,smoothstep(.38,.84,grain)),k);
+        float spark=step(.993,fract(s*11793.));
+        star=mix(star,spark,k);
+        size=mix(size,2.+3.65*grain+spark*46.,k);
+        a=mix(a,(.25+.45*grain+spark*.32)*(.44+.56*wave(s*801.+phase*4.))*uBridge.z,k);
+      }
+      gl_Position=vec4(p*vec2(1./960.,-1./540.)+vec2(-1.,1.),0.,1.);
+      gl_PointSize=size;
+      color=mix(color,vec3(.08,.12,.36)+color*vec3(.35,.21,.36),uLight);
+      tint=vec4(color,a);
+    }`,
+    fragment:`
+    precision highp float;
+    varying vec4 tint;
+    varying float star;
+    void main(){
+      vec2 v=abs(gl_PointCoord*2.-1.);
+      float d=dot(v,v);
+      float light=exp(-d*6.)*.56 + exp(-d*22.)*.66;
+      if(star>.0) light=mix(light,exp(-d*4.)*.12+exp(-d*100.)+exp(-min(v.x,v.y)*55.)*(1.-sqrt(min(1.,d)))*.65,star);
+      gl_FragColor=vec4(tint.rgb,1.)*min(1.,light*tint.a);
+    }`},resources:{
+      ...(motion===starlight ? {uNames:PIXI.Texture.from(paper).source} : {}),
+      clock:{uBridge:{value:new Float32Array(3),type:'vec3<f32>'},uFlow:{value:new Float32Array(3),type:'vec3<f32>'},uTime:{value:0,type:'f32'},uLight:{value:0,type:'f32'},uPerch:{value:perch,type:'vec2<f32>'}}}});
+  const mesh = new PIXI.Mesh({geometry,shader});
+  mesh.blendMode='add';
+  stage.addChild(mesh);
+  return (t,light,drift,turn,dissolve,weight,phase) => {
+    const bridge=shader.resources.clock.uniforms.uBridge;
+    bridge[0]=weight;bridge[1]=phase;bridge[2]=155000/scenes[tier].points;
+    const flow=shader.resources.clock.uniforms.uFlow;
+    flow[0]=drift;flow[1]=turn;flow[2]=dissolve;
+    shader.resources.clock.uniforms.uTime=t;
+    shader.resources.clock.uniforms.uPerch=perch;
+    shader.resources.clock.uniforms.uLight=light?1:0;
+    mesh.blendMode=light?'normal':'add';
+  };
+}
+
+// Sample a smooth Blender ring mesh. The second coordinate follows a full turn around each station.
+function surface(part,u,v) {
+  const [cols,data]=whale[part], row=u*(data.length/3/cols-1), col=(v-Math.floor(v))*cols;
+  const i=Math.min(Math.floor(row),data.length/3/cols-2), j=Math.floor(col);
+  const k=(i*cols+j)*3, next=(i*cols+(j+1)%cols)*3;
+  return [0,1,2].map(d => {
+    const at = r => data[k+d+r]*(1-col+j) + data[next+d+r]*(col-j);
+    return (at(0)*(1-row+i)+at(3*cols)*(row-i))*.0001;
+  });
+}
+
+function sampleWhale(i) {
+  let v=rand(), u=rand(), group=0;
+  if (i < 56000) {
+    // Pigment on the back, long parallel throat pleats and the narrow jaw line.
+    if (i<8700) {
+      const rib=i%20;
+      u=.39+.585*u;
+      v=.739+(rib-9.5)*.021*(1-.40*ease(.75,1,u)) + (rand()-.5)*.003;
+      group=1;
+    } else if (i<10500) {
+      u=.67+.32*u;
+      v=1-.041*Math.sin(Math.PI*(u-.67)/.32)+.014+rand()*.004;
+      group=2;
+    } else if (i<16500) {
+      v=.103+.047*Math.sin(u*13+i%4*.16)+rand()**3*.12;
+      group=3;
+    }
+    const p=surface('body',u,v);
+    return [...p,group,v];
+  }
+  const side=i%2===0?1:-1;
+  if (i<71000) {
+    if (i<61000) v=.25+.24*Math.cos(Math.PI*(i%11)/10)+rand()*.004;
+    const [x,y,z]=surface('flipper',u,v);
+    return [x,y,z*side,4,u];
+  }
+  if (i<81600) {
+    const [x,y,z]=surface('fluke',u,v);
+    return [x,y,z*side,5,u];
+  }
+  if (i<83000) return [...surface('fin',u,v),6,u];
+  return [...surface('body',.657,.988),7,u];
+}
+
+// Share the same 3D pose between the surface and older samples along the trailing ribbons.
+const pose = `
+  float clock=t+uFlow.x;
+  float bank=-.16+.54*sin((clock-2.15)*1.27)+.17*smoothstep(4.3,5.48,t);
+  float x=q.x, tail=1.-smoothstep(-.54,.09,x);
+  q.y+=tail*(.098*sin(clock*3.05+x*5.)+.046) - .032*cos((x+.03)*5.+clock*1.8);
+  q.z+=tail*.066*cos(clock*2.28+x*3.75);
+  q.zy=spin(bank)*q.zy;
+  q.xz=spin(.31*cos(clock*1.4+.9)-.055)*q.xz;
+  float lift=smoothstep(1.18,3.82,t), glide=smoothstep(3.35,6.94,t);
+  q.xy=spin(.13+.48*exp(-(t-2.48)*(t-2.48)*1.8225)-.15*glide)*q.xy;
+  float lens=1./(1.-q.z*.68);
+  float scale=(870.+417.*lift-408.*glide-127.*exp(-2.5*(t-4.98)*(t-4.98)))*lens;
+  vec2 centre=vec2(153.+643.*lift+237.*glide+49.*t,930.-571.*lift-65.*glide);
+  centre+=smoothstep(0.,1.,uFlow.x)*vec2(56.*sin(clock*1.15),21.*cos(clock*1.5));
+  p=centre+vec2(q.x,-q.y)*scale;
+`;
+
+const swim = `
+  vec3 q=vec3(p,z);
+  if(id==4.){
+    float side=sign(q.z);
+    float flap=-.38+.32*sin(live*2.4+.6+side*.65)+.44*smoothstep(3.48,4.88,t);
+    vec2 fin=spin(flap)*vec2(abs(q.z)-.080,q.y+.05);
+    q.y=fin.y-.05; q.z=side*(.08+fin.x); q.x+=.023*sin(live*2.4)*f;
+  }
+  ${pose}
+  float arrive=smoothstep(.76+.54*s-.46*x,2.01+.67*s-.6*x,t);
+  float leave=smoothstep(6.04+.9*x+s*.56,7.55+.5*x+.36*s,t);
+  float scatter=1.-arrive+leave;
+  p=mix(p,vec2(p.x+cos(s*720.)*420.,838.+sin(s*918.)*125.),1.-arrive);
+  p+=scatter*vec2(92.*sin(s*117.+t*1.7),45.*cos(s*78.+t*1.5));
+  p+=leave*vec2(610.*(s-.16),-420.*s+180.*sin(s*17.));
+  float rim=pow(abs(sin(f*6.283+bank)),5.);
+  color=mix(vec3(.13,.35,1.),vec3(.15,.92,1.),wave(8.*x+f*6.+t*.76));
+  color=mix(color,mauve,wave(x*12.+f*9.-t*.8)*.66);
+  float depth=smoothstep(-.08,.068,q.z);
+  a=(.14+.45*depth+.24*rim)*(.38+.62*wave(s*63.+live*3.));
+  size=(2.4+4.*s*s)*lens;
+  if(id==0.){
+    if(f>.51) {color=mix(color,vec3(.88,.85,1.),.65); a*=.64;}
+    else {color+=.32*rim; a*=1.45;}
+    if(x>.244 && f>.87 && f<.98) a*=.27;
+  }
+  if(id==1.) {a*=1.38;color=vec3(.71,.85,1.);size*=.79;}
+  if(id==2.) {a=.57;color=mix(ice,gold,.55);size=2.6;}
+  if(id==3.) {a*=1.29;color=mix(vec3(1.,.57,.79),ice,wave(t+x*9.));}
+  if(id>=4. && id<7.) {a*=1.44;color=mix(blue,mix(ice,mauve,wave(3.*f+t)),f);size*=.87;}
+  if(id==7.) {color=gold; size=57.;star=1.;a=2.6;}
+  if(id==0. && s<.12 && f<.44){
+    color=mix(gold,vec3(1.,.88,.77),s*8.);
+    a*=1.9;size+=2.;
+  }
+  if(s>.988 && id!=7.){star=1.;size=12.+28.*pow(wave(s*1700.+live*3.),6.);a*=1.1;color+=.4;}
+  a*=smoothstep(.74,1.85,t)*(1.-leave)*(1.-smoothstep(797.,929.,p.y))*(.45+.55*arrive);
+`;
+
+const water = `
+  float d=p.y, x=p.x;
+  float swell=sin(7.*x+9.*d-1.6*live)+.56*sin(12.*x-14.*d+live*2.2)+.20*cos(22.*x+25.*d+live*3.7);
+  float ring=length(vec2((x+.27)*1.7,d-.27))-.65*(t-1.75);
+  float wake=exp(-ring*ring*22.)*smoothstep(1.72,2.2,t);
+  float crest=exp(-24.*pow(abs(x+.49-beat*.9),2.))*(1.-smoothstep(.6,1.5,beat));
+  swell+=crest*sin(11.*d-beat*8.)*1.3;
+  p=vec2(960.+x*1110.+d*22.*sin(live+9.*d),806.+305.*d*d+swell*(13.+43.*d)+wake*25.*sin(ring*42.));
+  float path=exp(-abs(x-.05+.07*swell)*7.);
+  color=mix(blue,mauve,wave(5.*x+2.*d+t*.61));
+  color=mix(color,ice,sat(.28+.35*swell))+path*.24+crest*.34;
+  size=2.6+4.6*d+2.3*s;
+  a=(.1+.34*pow(s,3.)+.44*path+.33*wake)*(.33+.67*wave(z*31.+live*3.));
+  if(t<2.45){
+    float under=length(vec2((x+.95-.38*t)*1.7,(d-.31)*2.6));
+    a+=.97*exp(-under*under*3.4)*sin(1.28*t);
+    color+=ice*.71*exp(-under*under*3.);
+  }
+  if(id<.15){a*=1.6;color+=.23;size*=.81;}
+  if(s>.997){star=1.;size=48.*d+15.;a=wave(z*92.+t*4.);}
+  a*=1.-smoothstep(6.6,7.95,t);
+`;
+const fountain = `
+  float launch=1.56+f*.99, age=t-launch;
+  float height=210.+z*475.;
+  float x=440.+f*408.;
+  p=vec2(x+p.x*age*570.,841.-height*age+338.*age*age+p.y*21.);
+  a=smoothstep(0.,.16,age)*(1.-smoothstep(740.,905.,p.y))*(1.-smoothstep(.55,2.2,age));
+  size=2.3+5.9*s*s;
+  color=mix(blue,ice,z);
+  if(s>.97){star=1.;size=27.;color=vec3(.94,.83,1.);}
+`;
+const starlight = `
+  p+=vec2(22.*z*t+14.*sin(live+s*43.),-27.*t*z+9.*sin(f*41.+live));
+  color=mix(mix(blue,ice,s),gold,step(.74,f));
+  size=1.7+s*s*5.2;
+  a=(.23+.77*wave(live*(1.+2.*s)+f*101.))*(.38+.6*z);
+  if(id>.944){star=1.;size=14.+pow(s,4.)*56.;color+=.25;}
+  if(id>.993){star=0.;size=32.+90.*s;a*=.28;}
+  if(dust>0.){
+    vec2 uv=vec2(.05+.9*id,.31+.44*f);
+    float ink=texture2D(uNames,uv).a;
+    if(ink>.19){
+      float u=smoothstep(s*.27,1.,dust);
+      vec2 from=vec2(220.,515.)+uv*vec2(1480.,360.);
+      p=mix(from,vec2(960.+385.*cos(z*38.),258.+130.*sin(f*29.)),u);
+      p.x+=sin(u*3.142)*97.*sin(z*58.);
+      color=mix(gold,vec3(1.,.97,.82),s);
+      star=step(.89,z);size=5.+4.*s+star*26.;
+      a=smoothstep(0.,.14,dust)*(1.-smoothstep(.64,1.,dust));
+    }
+  }
+`;
+
+// Two streams of dust shed by the flukes, suspended in the older poses of the wake.
+const stream = `
+  float u=f, now=t;
+  t-=u*1.38;
+  vec3 q=vec3(-.46,.011,id*.086);
+  vec2 noise=p;
+  ${pose}
+  p+=vec2(-u*530.,(196.+id*74.)*u+80.*u*sin(9.*u+live*1.42));
+  p+=(14.+99.*u)*noise;
+  a=.74*(1.-u)*smoothstep(2.58,3.53,now)*(1.-smoothstep(6.,7.39,now))*(1.-smoothstep(730.,840.,p.y));
+  color=mix(id<0.?vec3(.83,.08,.86):vec3(.08,.23,1.),vec3(.16,.81,1.),z*z);
+  size=2.+4.9*s;
+  if(s>.975){star=1.;size=32.;color=gold;}
+`;
+
+const rain = `
+  float age=f*1.85;
+  t-=age;
+  vec3 q=vec3(p.x,p.y,z);
+  ${pose}
+  p+=vec2(-105.*age+31.*age*sin(s*71.),205.*age*age);
+  a=smoothstep(2.16,2.92,t)*(1.-smoothstep(3.78,4.42,t))*(1.-smoothstep(719.,850.,p.y));
+  a*=sin(f*3.14159)*(.25+.52*wave(30.*f+s));
+  color=mix(ice,gold,step(.71,s));size=2.8+3.1*s;
+  if(s>.945){star=1.;size=25.;}
+`;
+
+// A thin gold and blue spiral curves behind the breach and passes in front of the waves.
+const ribbon = `
+  float u=f*5.1-1.4;
+  float progress=smoothstep(.06,3.9,t);
+  float arc=u+.47*t;
+  vec2 drift=p;
+  p=vec2(880.+915.*cos(arc),621.+229.*sin(arc)-.21*(915.*cos(arc)));
+  p.y+=id*26.*cos(4.*u+t)+id*9.;
+  p+=drift*(7.+22.*wave(u*3.));
+  float head=progress-f;
+  a=smoothstep(0.,.04,head)*(1.-smoothstep(.11,.48,head))*(1.-smoothstep(3.65,4.95,t));
+  a*=.28+.61*wave(t*3.+s*174.);
+  size=1.5+3.*z;color=mix(ice,gold,step(0.,id));
+  if(s>.968){star=1.;size=12.+38.*z;}
+`;
+
+// Precompute a dark blue dust lane and long curtains of light, independent of the transparent overlay.
+function night() {
+  const canvas=document.createElement('canvas');
+  canvas.width=1920;canvas.height=1080;
+  const c=canvas.getContext('2d'), pixels=c.createImageData(1920,1080);
+  const noise=Float32Array.from({length:65536},rand);
+  const at=(x,y)=>noise[(x&255)+((y&255)<<8)];
+  function field(x,y) {
+    const i=Math.floor(x), j=Math.floor(y);
+    const u=ease(0,1,x-i),v=ease(0,1,y-j);
+    return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;
+  }
+  for(let y=0,k=0;y<1080;y++) for(let x=0;x<1920;x++) {
+    const u=x/1920, v=y/1080;
+    const warp=field(u*5,v*4);
+    let nebula=0;
+    for(let a=.54,n=5;a>.007;a*=.55,n*=2.13) nebula+=field(u*n+warp*1.8,v*n+warp)*a;
+    const d=v-.69+.53*u+.094*Math.cos(u*5.3)+.19*(warp-.5);
+    const dust=Math.exp(-Math.abs(d)*7)*(nebula**3)*3.5;
+    const dawn=Math.exp(-((v-.758)**2)*52)*(1.25-Math.abs(u-.5));
+    const mist=(.3+nebula)*Math.sin(v*Math.PI);
+    const hue=.5+.5*Math.cos(7*u+1.4*nebula);
+    const grain=rand()*2;
+    const r=3+mist*9+dust*(10+37*hue)+dawn*19+grain;
+    const g=6+mist*16+dust*(46-26*hue)+dawn*49+grain;
+    const b=23+mist*42+dust*83+dawn*69+grain;
+    pixels.data[k++]=tier===30 ? b*.75 : r;
+    pixels.data[k++]=tier===30 ? r*.81 : tier===40 ? b*.64 : g;
+    pixels.data[k++]=tier===30 ? b*.65+g*.31 : tier===40 ? b*.79 : b;
+    pixels.data[k++]=255;
+  }
+  c.putImageData(pixels,0,0);
+  c.globalCompositeOperation='lighter';
+  for(let i=0;i<11900;i++){
+    const u=rand(), x=u*1920, y=1080*(.69-.53*u-.094*Math.cos(u*5.3)+(rand()+rand()+rand()-1.5)*.34);
+    c.fillStyle='rgba(182,219,255,'+(.12+rand()*.5)+')';
+    const r=.35+rand()**6*1.34;
+    c.fillRect(x,y,r,r);
+  }
+  return canvas;
+}
+
+// Thin, staggered star trails, each with a single bright leading point.
+const meteors = `
+  float age=live-.18-id*.689;
+  if(uFlow.x>0.) age=mod(age+1.5,7.)-1.5;
+  float u=sat(age*.78);
+  float angle=.37+.12*sin(id*34.);
+  float dist=840.*u-375.*f;
+  vec2 head=vec2(1600.+810.*sin(id*15.31),-50.+166.*sin(id*1.55));
+  p=head+vec2(-1.,angle)*dist+(p-.5)*vec2(2.,1.+f*10.);
+  color=mix(gold,ice,wave(id*29.));
+  a=smoothstep(0.,.25,age)*(1.-smoothstep(.64,1.38,age))*(1.-f)*.69;
+  size=2.1+1.45*z;
+  if(f<.0025){star=1.;size=64.;a*=1.5;}
+`;

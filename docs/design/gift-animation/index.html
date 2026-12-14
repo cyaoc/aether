@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星河赠礼 · Aether</title>
+<style>
+@font-face{font-family:WenKai;src:url(../../../src/Aether.Core/Pages/video/lib/name-font.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#080d1b;color:#ecf3ff;font:14px system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(94vw,calc((100svh - 300px)*16/9),1500px);min-width:min(94vw,640px);padding:14px 0}
+header,footer,.transport,label,nav{display:flex;align-items:center;gap:14px}
+header,footer,#tiers{justify-content:space-between;flex-wrap:wrap}
+header{margin-bottom:12px} h1{font:25px WenKai,serif;letter-spacing:.15em;margin:0}
+small{color:#96b3d1;letter-spacing:.13em;font-size:12px}
+#screen{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;background:#03071a}
+#screen:fullscreen{display:grid;place-items:center;border-radius:0;background:#03071a}
+#screen.light{background:#e8e1db}
+#screen.clear{background:repeating-conic-gradient(#303543 0 25%,#393f50 0 50%) 0 0/24px 24px}
+canvas{display:block;width:100%;max-height:100vh;object-fit:contain;cursor:pointer}
+.transport{margin:14px 0 9px;font-variant-numeric:tabular-nums;gap:10px}
+button,select,input{color:inherit;font:inherit;accent-color:#a6e6ff;min-width:0}
+button,select,#name{border:1px solid #29374a;border-radius:8px;background:#111b2e;padding:7px 12px}
+button,select{cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#213c54;color:#c6f4ff}
+label{gap:8px;color:#aac0d9} #name{width:10em;color:#fff} #seek{flex:1;cursor:pointer}
+nav{gap:4px} nav button{border:0;background:none;color:#aac0d9}
+output{font:12px ui-monospace,monospace;color:#acc4dd}
+#status{position:absolute;inset:0;background:#080e20;display:grid;place-items:center;color:#b8dbff}
+#lab{margin-top:14px;padding-top:13px;border-top:1px solid #24304a}
+#tests,.readout,#tests nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tests{justify-content:space-between}
+#tests nav{gap:3px;padding:3px;background:#10192c;border-radius:10px}
+#tests button{font-size:13px;padding:7px 11px}
+#tests button[aria-pressed=true]{color:#bdf4ff;background:#20415a;border-color:#387692}
+#tests button[data-count]{background:#152339}
+#tests button[data-count]:hover{border-color:#58b9d8}
+#tests button[data-count][aria-pressed=true]{background:#17425a}
+#stop{background:transparent;color:#f1caaa}
+button:disabled{opacity:.42;cursor:default}
+.readout{font-size:12px;color:#91a7c7;margin:14px 0 9px;justify-content:space-between;font-variant-numeric:tabular-nums}
+.readout b{font:500 15px ui-monospace,monospace;color:#daf6ff;margin-left:6px}
+#wait.late{color:#ffc48a}
+#hint{margin:0;color:#8a9fbe;font-size:12px;line-height:1.6}
+@media(max-width:1100px){.readout{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#tests{justify-content:flex-start}#tests button{padding:6px 8px}}
+@media(max-width:520px){.readout{grid-template-columns:1fr 1fr}.transport{flex-wrap:wrap}#seek{flex-basis:25%}#tests button{font-size:12px}#name{width:8em}footer label{width:100%}footer #name{flex:1}}
+@media(max-width:660px){main{padding:12px 0}#tiers{font-size:12px;gap:1px}#tiers button{padding:6px}header,footer,.transport{gap:6px}button,select,#name{padding:7px}output{font-size:10px}small{letter-spacing:0}#seek{width:60px}h1{font-size:21px}}
+#mix{color:#ffdbac;border:1px solid #544035;background:#271f21}
+#mix[aria-pressed=true]{border-color:#eac18e;background:#433129;color:#fff3d6}
+#mixPanel{display:none}
+.mixing{width:min(96vw,calc((100svh - 266px)*16/9 + 328px),1800px)}
+.mixing #board{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}
+.mixing #mixPanel{display:flex;flex-direction:column;gap:9px;min-height:0;padding:15px;border:1px solid #27354c;border-radius:12px;background:#0d1526}
+#mixPanel h2{margin:0;font:500 14px system-ui;color:#e2edff}
+#stops{display:grid;gap:4px}
+#stops button,.receipt{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:4px}
+#stops button{padding:6px 8px;color:#93adca}
+#stops button[aria-pressed=true]{color:#ffe2b9;border-color:#94744d;background:#352b29}
+#stops b{font-weight:500;color:inherit}
+#receipts{height:0;flex:auto;min-height:84px;overflow:auto;scrollbar-width:thin}
+.receipt[hidden]{display:none}
+.receipt{padding:7px 1px;border-top:1px solid #1e2b42;color:#adc3df}
+.receipt strong{color:#f3d29f;font-weight:500}
+#mixPanel p{font-size:12px;line-height:1.6;margin:0;color:#91a9cc}
+.mixing #tests{display:none}
+@media(max-width:1000px),(max-height:680px){
+  .mixing #board{display:block}
+  .mixing #mixPanel{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  #mixPanel h2:nth-of-type(2){grid-column:2;grid-row:1}
+  #receipts{height:168px}#mixPanel p{grid-column:1/-1}
+}
+@media(max-width:660px){
+  .mixing #mixPanel{display:flex}#stops,#receipts{width:100%}
+  #tiers{display:grid;grid-template-columns:repeat(4,1fr);width:100%}#mix{grid-column:1/-1}#tiers button{white-space:nowrap;padding:6px 1px}
+}
+</style>
+<main>
+<header><h1>星河赠礼</h1>
+<nav id="tiers" aria-label="选择送礼动画">
+<button id="mix" aria-pressed="false">混合送礼</button>
+<button data-tier="30">30　花开为你</button><button data-tier="40">40　蝶恋星月</button>
+<button data-tier="50">50　星海鲸梦</button><button data-tier="60">60　星愿之树</button>
+</nav></header>
+<div id="board"><div>
+<div id="screen"><canvas width="1920" height="1080" aria-label="送礼动画，点击播放或暂停"></canvas><span id="status">正在点亮星海…</span></div>
+<div class="transport">
+<button id="play">暂停</button><button id="replay">重播</button>
+<input type="range" min="0" max="8" step="0.001" value="0" id="seek" aria-label="时间轴">
+<output>0.00 / 8.00</output>
+<select id="speed" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select>
+</div>
+<footer>
+<label><span id="who">送礼人</span> <input id="name" maxlength="48" value="月落星河" autocomplete="off"></label>
+<nav aria-label="预览背景"><button aria-pressed="true" data-bg="">星空</button><button data-bg="light">浅色</button><button data-bg="clear">透明</button></nav>
+<nav><button id="sound" aria-pressed="false">声音关</button><button id="full">全屏</button></nav>
+</footer>
+</div>
+<aside id="mixPanel">
+<h2>播放顺序 · 点击跳转</h2>
+<div id="stops"></div>
+<h2>收礼明细 · 本轮累计电池</h2>
+<div id="receipts"></div>
+<p>同一人停送 3 秒后定档。等候满 15 秒的优先，当前一批完整播完。</p>
+</aside>
+</div>
+<section id="lab" aria-label="多人送礼测试">
+<div id="tests">
+<nav aria-label="感谢方式">
+<button data-mode="single" aria-pressed="false">逐个播放</button>
+<button data-mode="joint" aria-pressed="false">联合感谢</button>
+<button data-mode="smart" aria-pressed="true">智能感谢</button>
+</nav>
+<button data-count="10" aria-pressed="false">10 人同时送礼</button>
+<button data-count="50" aria-pressed="false">50 人连续送礼</button>
+<button data-count="100" aria-pressed="false">100 人疯狂送礼</button>
+<select id="small" aria-label="小组送礼人数">
+<option value="">小组送礼</option>
+<option value="1">1 人</option><option value="2">2 人</option><option value="3">3 人</option>
+<option value="4">4 人</option><option value="5">5 人</option><option value="6">6 人</option>
+<option value="13">13 人</option></select>
+<button id="stop" disabled>退出测试</button>
+</div>
+<div class="readout">
+<span>FPS <b id="fps">—</b></span>
+<span>粒子 <b id="points">—</b></span>
+<span title="每帧更新场景并提交绘制命令的平均耗时，不含 GPU 异步执行">CPU 渲染 <b id="cost">—</b></span>
+<span>已致谢 <b id="done">—</b></span>
+<span>排队 <b id="waiting">0 人</b></span>
+<span title="从送礼到昵称完整显示，含正在等待的观众，按动画时间计算">最长等待 <b id="wait">0.0 秒</b></span>
+</div>
+<p id="hint"></p>
+</section>
+</main>
+<script src="../../../src/Aether.Core/Pages/video/lib/pixi.js"></script>
+<script src="whale.js"></script>
+<script src="score.js"></script>
+<script src="ocean.js"></script>
+<script src="garden.js"></script>
+<script src="tree.js"></script>
+<script src="crowds.js"></script>
+<script src="mixed.js"></script>
+<script src="demo.js"></script>
+</html>
