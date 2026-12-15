@@ -50,6 +50,7 @@ button:disabled{opacity:.42;cursor:default}
 .mixing{width:min(96vw,calc((100svh - 266px)*16/9 + 328px),1800px)}
 .mixing #board{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}
 .mixing #mixPanel{display:flex;flex-direction:column;gap:9px;min-height:0;padding:15px;border:1px solid #27354c;border-radius:12px;background:#0d1526}
+#mixPanel select{flex:1} #mixPanel nav{grid-column:1/-1}
 #mixPanel h2{margin:0;font:500 14px system-ui;color:#e2edff}
 #stops{display:grid;gap:4px}
 #stops button,.receipt{display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:4px}
@@ -65,7 +66,7 @@ button:disabled{opacity:.42;cursor:default}
 @media(max-width:1000px),(max-height:680px){
   .mixing #board{display:block}
   .mixing #mixPanel{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;align-items:start}
-  #mixPanel h2:nth-of-type(2){grid-column:2;grid-row:1}
+  #mixPanel h2:nth-of-type(2){grid-column:2;grid-row:2}
   #receipts{height:168px}#mixPanel p{grid-column:1/-1}
 }
 @media(max-width:660px){
@@ -86,6 +87,7 @@ button:disabled{opacity:.42;cursor:default}
 <button id="play">暂停</button><button id="replay">重播</button>
 <input type="range" min="0" max="8" step="0.001" value="0" id="seek" aria-label="时间轴">
 <output>0.00 / 8.00</output>
+<select id="frameRate" aria-label="渲染帧率"><option value="30">30 FPS</option><option value="60">60 FPS</option></select>
 <select id="speed" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option></select>
 </div>
 <footer>
@@ -95,6 +97,15 @@ button:disabled{opacity:.42;cursor:default}
 </footer>
 </div>
 <aside id="mixPanel">
+<nav aria-label="混送试听">
+<select id="scenario" aria-label="混送场景">
+<option value="original">原版混送 · 23 人</option>
+<option value="shuffle">随机顺序</option>
+<option value="peaks">连续三次 60 档</option>
+<option value="pause">中断后续送</option>
+</select>
+<button hidden id="shuffle">重排</button>
+</nav>
 <h2>播放顺序 · 点击跳转</h2>
 <div id="stops"></div>
 <h2>收礼明细 · 本轮累计电池</h2>
@@ -132,6 +143,7 @@ button:disabled{opacity:.42;cursor:default}
 </main>
 <script src="../../../src/Aether.Core/Pages/video/lib/pixi.js"></script>
 <script src="whale.js"></script>
+<script src="instruments.js"></script>
 <script src="score.js"></script>
 <script src="ocean.js"></script>
 <script src="garden.js"></script>

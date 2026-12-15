@@ -3,17 +3,17 @@ const canvas = $('canvas'), screenBox = $('#screen');
 const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
 const lengths={30:5,40:6,50:8,60:9};
-const reveals={30:1.91,40:2.54,50:3.97,60:4.85};
 let tier, duration, frames, test, group, elapsed=0;
-let time = 0, playing = false, then, bg, caption, sound, buffer, node;
+let time = 0, playing = false, then, bg, caption, sound, band, parts;
 const nickname = () => $('#name').value.trim() || '月落星河';
 
 const paper=document.createElement('canvas');
 paper.width=1480;paper.height=360;
-function lettering() {
-  const g=paper.getContext('2d');
-  g.resetTransform();g.clearRect(0,0,1480,360);
-  const names=group?.names ?? [nickname()];
+const draft=paper.cloneNode();
+let upcoming;
+function* lettering({tier,names,nib,perch}) {
+  const g=draft.getContext('2d',{willReadFrequently:true});
+  g.reset();
   const n=names.length, joint=n>1;
   const columns=n<=3?n:Math.ceil(n/2);
   const spacing=Math.min(550,1325/columns);
@@ -43,6 +43,7 @@ function lettering() {
     g.fillStyle=line;g.fillRect(197,64,171,1.6);
     jewel(247,65,13);jewel(225,65,6);g.restore();
   }
+  yield;
   g.save();
   const font=n===1?154:n===2?110:n===3?92:n<=6?64:n<=8?59:53;
   g.font=font+'px WenKai, KaiTi, serif';
@@ -56,7 +57,7 @@ function lettering() {
     tier===40 ? ['#8efafa','#feffff','#e1fff7','#a9d1ff'] : ['#ffe4ac','#fffef9','#fff9e8','#f2c480'];
   colors.forEach((v,i)=>ink.addColorStop([0,.25,.59,1][i],v));
   g.strokeStyle=pale?'#fff8ed':'#1b1a49';
-  names.forEach((name,i)=>{
+  for(const [i,name] of names.entries()){
     g.save();
     if(joint){
       const row=Math.floor(i/columns), width=row?n-columns:columns;
@@ -67,8 +68,10 @@ function lettering() {
     g.shadowBlur=17;g.shadowColor=pale?'#ffead0':'#ffca8066';
     g.strokeText(name,0,0);g.fillText(name,0,0);
     g.restore();
-  });
+    yield;
+  }
   g.restore();
+  nib[0]=960-w*scale/2;nib[2]=960+w*scale/2;
   if(tier===40){
     // Perch on the topmost stroke in the last glyph instead of its bounding box.
     const right=Math.round(740+w*scale/2);
@@ -79,6 +82,18 @@ function lettering() {
     perch[1]=515+81+Math.floor(top/ink.width);
   }
   if(tier===60){
+    // Find real ink at both edges, including short names, slant and fallback glyphs.
+    const row=g.getImageData(0,103,1480,174).data;
+    for(const dir of [1,-1]){
+      const slot=dir===1?0:2;
+      nib[slot+1]=705;
+      outer:for(let x=dir===1?0:1479;x>=0 && x<1480;x+=dir){
+        for(let y=0;y<174;y++)if(row[4*(1480*y+x)+3]>220){
+          nib[slot]=220+x;nib[slot+1]=618+y;break outer;
+        }
+      }
+    }
+    perch[0]=w*scale;
     g.fillStyle=pale?'#684422':'#ffe4bb';
     g.font='34px WenKai, KaiTi, serif';
     Array.from('愿世间所有的美好，都向你奔赴').forEach((ch,i)=>g.fillText(ch,(i-6.5)*46,310));
@@ -98,9 +113,26 @@ function lettering() {
   return w*scale;
 }
 
+// Only one page ahead. Drawing the next name must not move the current butterfly or pen.
+function draftTitle(page){
+  const title={page,tier:page?.tier??tier,names:page?.names??[nickname()],
+    nib:new Float32Array(4),perch:new Float32Array(2)};
+  title.steps=lettering(title);
+  return title;
+}
+
 function setName() {
-  caption.shader.resources.ink.uniforms.uSpan=Math.max(lettering(),615);
+  const title=upcoming && upcoming.page===group ? upcoming : draftTitle(group);
+  // A seek can skip a page or reach it before its last stroke has been drawn.
+  while(title.span===undefined)title.span=title.steps.next().value;
+  nib.set(title.nib);perch.set(title.perch);
+  const g=paper.getContext('2d');
+  g.globalCompositeOperation='copy';
+  g.drawImage(draft,0,0);
+  caption.shader.resources.ink.uniforms.uSpan=Math.max(title.span,tier===60?1:615);
   caption.texture.source.update();
+  const next=test?.groups[test.groups.indexOf(group)+1];
+  upcoming=next && draftTitle(next);
 }
 
 function makeTitle() {
@@ -117,7 +149,7 @@ function makeTitle() {
     precision highp float;
     varying vec2 vUV;
     uniform sampler2D uInk;
-    uniform float uTime, uSpan, uFade, uWater;
+    uniform float uTime, uSpan, uFade, uWater, uDepart;
     void main(){
       vec2 uv=vec2(vUV.x,vUV.y*650./360.);
       float mirror=uv.y-.93;
@@ -127,17 +159,25 @@ function makeTitle() {
         uv.x+=.019*ripples*(.25+mirror)+.013*sin(430.*mirror-uTime*4.1);
       }
       float fade=uFade;
-      float travel=smoothstep(4.12,5.20,uTime);
+      float travel=smoothstep(uWater>1.5?4.42:4.12,5.20,uTime);
       uv.y+=.12*fade-.06*(1.-travel);
       float x=(uv.x-.5)*1480.;
       float field=uv.y<.315?630.:uSpan;
+      if(uWater>1.5 && uv.y>.74)field=767.;
       float head=uv.y<.315?smoothstep(3.99,4.65,uTime):travel;
       float pen=(head-.5)*(field+270.)-x+25.*sin(10.*uv.y);
       vec4 ink=texture2D(uInk,uv);
+      if(uDepart>0.){
+        vec2 grain=floor(uv*vec2(493.,120.));
+        float start=.09*clamp(x/uSpan+.5,0.,1.)+.065*fract(sin(dot(grain,vec2(13.1,71.7)))*43758.);
+        float age=uDepart-start;
+        ink.rgb=mix(ink.rgb,vec3(1.,.78,.32)*ink.a,smoothstep(-.03,0.,age));
+        ink*=1.-smoothstep(0.,.032,age);
+      }
       ink*=smoothstep(3.97,4.13,uTime)*smoothstep(-68.,38.,pen)*(1.-smoothstep(0.,1.,fade));
       float shine=exp(-abs(x-(uTime-5.52)*1120.+150.*(uv.y-.6))*.012);
       ink.rgb+=ink.a*vec3(.9,.64,.42)*(shine+.86*exp(-abs(pen)*.016));
-      if(mirror>0.) ink*=uWater*.24*(1.-smoothstep(.0,.76,mirror))*(.6+.4*sin(245.*mirror+uTime*4.));
+      if(mirror>0.) ink*=min(1.,uWater)*.24*(1.-smoothstep(.0,.76,mirror))*(.6+.4*sin(245.*mirror+uTime*4.));
       // A moving glint catches the lower flourish as the final letter settles.
       vec2 flare=vec2(x,(uv.y-.81)*360.);
       flare.x-=165.*sin((uTime-5.42)*3.6);
@@ -146,7 +186,7 @@ function makeTitle() {
         +exp(-abs(flare.y)*.78-abs(flare.x)*.039);
       light*=smoothstep(4.9,5.38,uTime)*(1.-smoothstep(5.51,5.97,uTime))*step(mirror,0.);
       gl_FragColor=ink+vec4(1.,.85,.54,1.)*light;
-    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'}}}});
+    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'}}}});
   caption=app.stage.addChild(new PIXI.Mesh({geometry,shader}));
   caption.texture=PIXI.Texture.from(paper);
   caption.shader.resources.uInk=caption.texture.source;
@@ -160,14 +200,18 @@ function falloffTexture() {
   ctx.fillStyle=falloff;ctx.fillRect(0,0,256,256);
   return PIXI.Texture.from(c);
 }
-let halo, sharedSky, mixedTrack;
+let halo, sharedSky;
 function lightPass(layer) {
   const tex=halo??=falloffTexture();
-  const lights=[0x101935,0x0a1030,0x126aff,0x5936e2,0x27dcfc,0x1b0b3b].map(tint=>{
+  const colors=[0x101935,0x0a1030,0x126aff,0x5936e2,0x27dcfc,0x1b0b3b];
+  const bursts=tier===60?shells:tier===50?seaShells:[];
+  colors.push(...bursts.map(shell=>shell[3]));
+  if(tier===60)colors.push(0xffdc94);
+  const lights=colors.map(tint=>{
     const sprite=layer.addChild(new PIXI.Sprite(tex));sprite.anchor.set(.5);sprite.tint=tint;
     return sprite;
   });
-  return (t,light)=>{
+  return (t,light,drift)=>{
     const stage=ease(0,.68,t)*(1-ease(duration-.92,duration,t))*(light ? .36 : 1);
     const rise=ease(1.18,3.82,t), glide=ease(3.35,6.94,t);
     const x=153+643*rise+237*glide+49*t,y=930-571*rise-65*glide;
@@ -176,6 +220,11 @@ function lightPass(layer) {
       sprite.position.set(x,y);sprite.width=w;sprite.height=h;sprite.rotation=r;sprite.alpha=stage*a;
     }
     const overlay=screenBox.className==='clear'?1:0;
+    for(let i=0;i<bursts.length;i++){
+      const [start,cx,cy]=bursts[i], age=t+drift-start;
+      const d=(i===4?1230:690)*(.32+.68*ease(0,.6,age));
+      glow(i+6,cx,cy,d,d*.89,ease(-.08,.04,age)*(.48-.31*ease(.04,.33,age))*(1-ease(.34,1.48,age)));
+    }
     if(tier!==50){
       const pink=tier===30, moon=tier===40;
       lights[2].tint=pink?0xec3b71:moon?0x078cbb:0x1259df;
@@ -187,8 +236,12 @@ function lightPass(layer) {
       glow(2,moon?780:960,350,1550,890,.41*bloom);
       glow(3,moon?1240:980,390,930,690,.26*bloom);
       if(tier===60) {
-        const flash=.28+.38*Math.exp(-19*(t-4.95)**2);
-        glow(4,960,136,470,356,ease(4.48,4.92,t)*flash*(1-ease(7.99,8.39,t)));
+        const zoom=eye[3]/forward[3], starY=540-404*ease(4.13,4.85,t);
+        const flash=.26+.52*Math.exp(-32*(t-4.12)**2)+1.4*Math.exp(-283*(t-8.56)**2);
+        glow(4,960,starY,370*zoom,296*zoom,ease(3.4,3.99,t)*flash*(1-ease(8.57,8.68,t)));
+        const impact=t<1;
+        const glint=.95*Math.exp(-16*Math.abs(t-(impact?.54:4.15)))+2*Math.exp(-710*(t-8.57)**2);
+        glow(6+shells.length,960,impact?887:starY,impact?850:2210,impact?113:34,glint);
       }
       else glow(4,moon?744:960,moon?407:366,540,340,.32*bloom);
       glow(5,960,675,1800,580,.68*bloom);
@@ -198,7 +251,9 @@ function lightPass(layer) {
     glow(1,x,y,2120,1130,.91*overlay,-.22);
     glow(2,x-265,y+37,1450,480,.35,-.2);
     glow(3,x+199,y-3,1030,525,.41,-.25);
-    glow(4,490+rise*210,821,1100,275,.54*Math.exp(-2*(t-2.33)**2));
+    if(t<3.55) glow(4,490+rise*210,821,1100,275,.54*Math.exp(-2*(t-2.33)**2));
+    else if(t<6) glow(4,296,833,860,215,.79*Math.exp(-33*(t-4.13)**2));
+    else glow(4,1640-206*ease(6.58,7.29,t),833,990,182,.68*Math.exp(-58*(t-6.64)**2)+1.01*Math.exp(-52*(t-7.37)**2));
     glow(5,960,690,1570,464,ease(3.78,4.68,t)*(light ? 0 : .55));
   };
 }
@@ -211,15 +266,21 @@ function paint(at) {
   const state=mix ? mixedProgress(test,at) : test && progress(test,at);
   if(mix){
     if(tier!==state.group.tier) activate(state.group.tier);
-    updateMixed(test,at,at<state.group.start?null:state.group);
+    updateMixed(test,at,at<state.group.start || state.idle?null:state.group);
   }
   time=state ? state.local : at;
   const changed=group!==state?.group;
   if(changed){group=state?.group;setName();}
   const t=time;
+  aimShot(tier,t);
+  const pad=tier===60 ? .055*ease(.54,2.1,t)*(1-ease(4.13,4.85,t))+.045*(eye[3]/forward[3]-1) : .19*right[3];
+  bg.scale.set(1+pad);
+  bg.position.set(-pad*(960+640*forward[0]),-pad*(540+450*forward[1]));
   const dissolve=state ? ease(0,.55,.55-state.until) : 0;
   const phase=state?.phase??10;
-  const bridge=mix ? 1-ease(.08,phase<0?1.7:1.85,Math.abs(phase)) : 0;
+  // Finish the gesture before the next scene gathers into the spiral.
+  const transition=phase<0 ? .38 : .48;
+  const bridge=mix ? 1-ease(.08,transition,Math.abs(phase)) : 0;
   const intro=mix && at<group.start;
   const weight=intro ? ease(0,.9,at) : bridge;
   for(const frame of frames) frame(t,screenBox.className==='light',state?.drift??0,state?.turn??10,dissolve,weight,phase);
@@ -234,10 +295,12 @@ function paint(at) {
     const age=at-group.shown;
     ink.uTime=5.20+age*(group.first && age<0 ? 1.23/.4 : 1);
   }
-  ink.uFade=ease(duration-1.36,duration-.32,t+(tier===60 ? .38 : 0));
-  ink.uFade=Math.max(ink.uFade,Math.min(1,dissolve*1.7));
-  ink.uWater=tier===50||tier===60?1:0;
+  ink.uDepart=Math.max(0,t-departAt[tier]);
+  ink.uFade=Math.min(1,dissolve*1.7);
+  ink.uWater=tier===60?2:tier===50?1:0;
   app.render();
+  if(playing && upcoming && upcoming.span===undefined && at>group.start+.6)
+    upcoming.span=upcoming.steps.next().value;
   const now=performance.now();
   if(playing){
     if(!sampleAt) sampleAt=now;
@@ -256,30 +319,31 @@ function paint(at) {
     $('#wait').textContent=state.longest.toFixed(1)+' 秒';
     $('#wait').classList.toggle('late',state.longest>30);
   }
-  if(changed && playing && !test.smart && !mix) resync();
 }
 
 function resync() {
-  node?.stop();node=null;
-  const offset=test?.smart || test?.mixed ? elapsed : time;
-  const track=test?.mixed ? test.track : buffer;
-  if(playing && sound && $('#sound').ariaPressed==='true' && offset<track.duration) {
-    node=sound.createBufferSource();
-    node.buffer=track;node.playbackRate.value=Number($('#speed').value);
-    node.connect(sound.destination);node.start(0,offset);
-  }
+  band?.stop();band=null;
+  const total=test?.total??duration;
+  if(playing && sound && $('#sound').ariaPressed==='true' && elapsed<total)
+    band=concert(sound,parts,total,elapsed,Number($('#speed').value));
 }
 function run(on) {
   if(on && elapsed>=(test?.total??duration)) paint(0);
-  playing=on;then=performance.now();sampleAt=samples=cpu=0;
+  playing=on;then=performance.now();nextFrame=sampleAt=samples=cpu=0;
   $('#fps').textContent=$('#cost').textContent='—';
   $('#play').textContent=on?'暂停':'播放';
   resync();
 }
+let fps=30, nextFrame=0;
 function tick(now) {
-  if(playing) {
-    const next=elapsed+Math.max(0,now-then)*.001*Number($('#speed').value);
+  const lag=now-nextFrame;
+  if(playing && lag>=-.5) {
+    const step=1000/fps;
+    // Lock to near-aligned refreshes. Otherwise keep the fractional step on 90/144 Hz screens.
+    nextFrame=(lag<1 || lag>=step?now:nextFrame)+step;
+    const next=band ? band.time() : elapsed+Math.max(0,now-then)*.001*Number($('#speed').value);
     then=now;
+    band?.advance(next);
     if(test){
       paint(Math.min(next,test.total));
       if(next>=test.total) run(false);
@@ -296,9 +360,9 @@ function preload(value) {
   const bg=layer.addChild(new PIXI.Sprite(PIXI.Texture.from(night())));
   const frames=[lightPass(layer)];
   let points=0;
-  const add=(count,sample,motion)=>{
+  const add=(count,sample,motion,from,until)=>{
     points+=count;
-    frames.push(cloud(layer,count,sample,motion));
+    frames.push(cloud(layer,count,sample,motion,from,until));
   };
   add(2250,()=>[rand()*2270-320,rand()*1200,rand(),rand(),rand()],starlight);
   if(tier===30) flowers(add);
@@ -312,17 +376,15 @@ function preload(value) {
     add(10300,i=>[(rand()-.5)**3*6,(rand()-.5)**3*7,rand(),i%2?1:-1,rand()],stream);
     add(83001,sampleWhale,swim);
     add(5500,i=>[rand(),rand(),rand(),i%9,rand()],meteors);
+    starTide(add);
   }
-  const pcm=soundtrack();
-  const buffer=new AudioBuffer({length:pcm.length,sampleRate:44100,numberOfChannels:1});
-  buffer.copyToChannel(pcm,0);
-  scenes[tier]={layer,bg,frames,buffer,points};
+  scenes[tier]={layer,bg,frames,points};
 }
 
 function activate(value) {
   tier=value;duration=lengths[tier];
   for(const scene of Object.values(scenes)) scene.layer.visible=scene===scenes[tier];
-  ({bg,frames,buffer}=scenes[tier]);
+  ({bg,frames}=scenes[tier]);
   bg.visible=!screenBox.className;
   group=undefined;
 }
@@ -332,14 +394,18 @@ function choose(value,count=test?.mixed ? 0 : test?.count) {
   activate(value);
   const mode=$('[data-mode][aria-pressed=true]').dataset.mode;
   const mix=count==='mix';
-  test=mix ? mixedShow(lengths,reveals) : count ? simulation(count,mode,duration,reveals[tier]) : null;
+  test=mix ? mixedShow(lengths,reveals,$('#scenario').value) : count ? simulation(count,mode,duration,reveals[tier]) : null;
   $('main').classList.toggle('mixing',mix);
   $('#mix').ariaPressed=String(mix);
   if(mix){
-    test.track=mixedTrack;
+    parts=test.groups;
+    $('#shuffle').hidden=$('#scenario').value!=='shuffle';
     setupMixed(test);
+  }else if(test && !test.smart){
+    parts=test.groups.map(({start,shown})=>({tier,start,shown,end:start+duration}));
+  }else{
+    parts=[{tier,start:0,shown:reveals[tier]+1.23,end:test?.total??duration,extra:test?.extra??0}];
   }
-  if(test?.extra) buffer=sustain(buffer,test);
   $('#small').value=count && (count<10 || count===13) ? count : '';
   $('#seek').max=test?.total??duration;
   $('#name').hidden=!!test;$('#stop').disabled=!test;
@@ -367,7 +433,8 @@ async function init() {
     await new Promise(requestAnimationFrame);
     preload(value);
   }
-  mixedTrack=mixedScore(mixedShow(lengths,reveals),scenes);
+  $('#status').textContent='正在准备乐器…';
+  await loadInstruments();
   sharedSky=app.stage.addChildAt(new PIXI.Sprite(scenes[50].bg.texture),0);
   makeTitle();
   // Draw under the loading cover so shader compilation and uploads happen before the first gift.
@@ -383,12 +450,21 @@ async function init() {
   $('#small').onchange=e=>choose(tier,+e.target.value);
   $('#stop').onclick=()=>choose(tier,0);
   document.querySelectorAll('[data-tier]').forEach(b=>b.onclick=()=>choose(+b.dataset.tier));
-  $('#mix').onclick=()=>choose(30,'mix');
+  $('#mix').onclick=$('#scenario').onchange=$('#shuffle').onclick=()=>choose(30,'mix');
   if(location.hash==='#mix') choose(30,'mix');
-  else choose(Number(location.hash.slice(1)) in lengths ? Number(location.hash.slice(1)) : 30);
+  else choose(Number(location.hash.slice(1)) in lengths ? Number(location.hash.slice(1)) : 60);
   $('#status').remove();
   $('#play').onclick=canvas.onclick=()=>run(!playing);
-  $('#replay').onclick=()=>{paint(0);run(true);};
+  $('#replay').onclick=()=>{run(false);paint(0);run(true);};
+  const rate=$('#frameRate');
+  // A local file can still play when the browser blocks storage.
+  try { if(localStorage.getItem('giftDemoFPS')==='60')fps=60; } catch {}
+  rate.value=String(fps);
+  rate.onchange=()=>{
+    fps=Number(rate.value);
+    nextFrame=sampleAt=samples=cpu=0;
+    try { localStorage.setItem('giftDemoFPS',rate.value); } catch {}
+  };
   $('#speed').onchange=()=>{then=performance.now();resync();};
   $('#seek').oninput=e=>{run(false);paint(+e.target.value);};
   $('#name').oninput=()=>{setName();paint(elapsed);};
@@ -405,12 +481,12 @@ async function init() {
   document.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{
     screenBox.className=b.dataset.bg;bg.visible=!screenBox.className;
     document.querySelectorAll('[data-bg]').forEach(x=>x.ariaPressed=String(x===b));
-    setName();paint(elapsed);
+    upcoming=undefined;setName();paint(elapsed);
   });
   document.addEventListener('keydown',e=>{
     if(e.target.matches('input,button,select'))return;
     if(e.code==='Space'){e.preventDefault();run(!playing);}
-    if(['ArrowLeft','ArrowRight'].includes(e.code)){run(false);paint(Math.max(0,Math.min(test?.total??duration,elapsed+(e.code==='ArrowLeft'?-1:1)/30)));}
+    if(['ArrowLeft','ArrowRight'].includes(e.code)){run(false);paint(Math.max(0,Math.min(test?.total??duration,elapsed+(e.code==='ArrowLeft'?-1:1)/fps)));}
   });
   requestAnimationFrame(tick);
 }
