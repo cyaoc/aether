@@ -40,8 +40,28 @@ function settle(gifts){
   return rounds.filter(r=>r.tier).sort((a,b)=>a.ready-b.ready);
 }
 
-function mixedShow(lengths,reveals){
-  const gifts=mixedGifts(), rounds=settle(gifts), pending=rounds.slice(), groups=[];
+const extraTime={30:1.3,40:1,50:.5,60:0};
+
+function audition(lengths,mode){
+  if(mode==='original')return mixedGifts();
+  const order=mode==='peaks'?[60,60,60,30]:mode==='pause'?[40,50,30,60]:[30,40,50,60,30];
+  if(mode==='shuffle')for(let i=order.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [order[i],order[j]]=[order[j],order[i]];
+  }
+  const cost={30:100,40:500,50:2000,60:10000};
+  let at=0;
+  return order.map((tier,i)=>{
+    if(mode==='pause')at+=[0,1.2,5,0][i];
+    const gift={at,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
+      gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
+    at+=lengths[tier]+extraTime[tier];
+    return gift;
+  });
+}
+
+function mixedShow(lengths,reveals,mode='original'){
+  const gifts=audition(lengths,mode), rounds=settle(gifts), pending=rounds.slice(), groups=[];
   const cap={30:10,40:6,50:3,60:1};
   let start=0;
   while(pending.length){
@@ -52,7 +72,7 @@ function mixedShow(lengths,reveals){
     const tier=aged?oldest.tier:highest;
     const batch=ready.filter(r=>r.tier===tier).slice(0,cap[tier]);
     const hold=reveals[tier]+1.23;
-    const extra={30:1.3,40:1,50:.5,60:0}[tier];
+    const extra=extraTime[tier];
     const shown=start+hold, end=start+lengths[tier]+extra;
     for(const r of batch){
       r.shown=shown;
@@ -71,7 +91,7 @@ function mixedProgress(test,at){
   const group=groups[i];
   const age=at-group.start;
   const drift=Math.min(group.extra,Math.max(0,age-group.hold));
-  const local=Math.max(0,age-drift);
+  const local=Math.min(group.end-group.start,Math.max(0,age))-drift;
   let thanked=0,waiting=0,longest=0;
   for(const r of rounds){
     if(r.first>at) continue;
@@ -79,27 +99,11 @@ function mixedProgress(test,at){
     else if(at>=r.ready) waiting++;
     longest=Math.max(longest,Math.min(at,r.shown)-r.first);
   }
-  const phase=i+1<groups.length && group.end-at<1.7 ? at-group.end : age;
-  return {group,local,drift,phase,thanked,waiting,longest,until:Infinity};
-}
-
-// A single soundtrack keeps a seek across scenes aligned with their visible transitions.
-function mixedScore(show,scenes){
-  const rate=44100;
-  const track=new AudioBuffer({length:Math.round(show.total*rate),sampleRate:rate,numberOfChannels:1});
-  const out=track.getChannelData(0);
-  for(const scene of show.groups){
-    const base=scenes[scene.tier].buffer;
-    const clip=scene.extra?sustain(base,scene):base;
-    out.set(clip.getChannelData(0),Math.round(scene.start*rate));
-    const offset=Math.round((scene.start-1.4)*rate);
-    for(let i=0;i<rate*2.4;i++){
-      const t=i/rate;
-      const glint=Math.sin(Math.PI*t/2.4)**2;
-      out[offset+i]+=.027*glint*(Math.sin(2*Math.PI*440*t)+Math.sin(2*Math.PI*660*t+.55*Math.sin(t*6)));
-    }
-  }
-  return track;
+  const linked=i+1<groups.length && groups[i+1].start-group.end<.001;
+  const resumed=i>0 && group.start-groups[i-1].end>.001;
+  const phase=linked && group.end-at<1.7 ? at-group.end : resumed?10:age;
+  const idle=at>=group.end && i+1<groups.length;
+  return {group,local,drift,phase,idle,thanked,waiting,longest,until:Infinity};
 }
 
 function setupMixed(show){

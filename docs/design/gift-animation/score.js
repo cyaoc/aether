@@ -1,62 +1,238 @@
-// Original cues. Each row holds its own chord and the notes that mark the visual beats.
-const music={
-  30: {chord:[57,64,69,73,76], notes:[[.09,81],[.36,85],[.69,88],[1.08,92],[1.42,81],[1.64,88],[1.89,92],[2.21,93],[2.72,88],[3.16,85],[3.54,81],[4.13,88]]},
-  40: {chord:[50,57,62,69,74,78], notes:[[.15,78],[.36,83],[.84,88],[1.14,86],[1.55,76],[1.72,81],[2.01,86],[2.36,90],[2.91,78],[3.17,81],[3.44,86],[4.03,93],[4.75,88],[5.11,86]]},
-  50: {chord:[38,45,50,57,61,64,66], notes:[[.15,74,.11],[.63,81,.073],[1.25,85,.057],[2.04,66,.14],[2.22,73,.07],
-    [2.41,78,.081],[2.65,81,.063],[3.22,88,.038],[4.31,74,.13],[4.53,78,.10],[4.76,81,.072],
-    [5.13,85,.052],[5.63,88,.043],[6.43,81,.061],[6.92,86,.032]]},
-  60: {chord:[36,43,48,55,60,64,69,74], notes:[[.21,84],[.58,79],[1.05,60,.15],[1.45,67],[1.78,72],[2.11,76],[2.39,79],[2.61,83],[2.88,86],[3.34,60],[3.48,67],[3.64,72],[3.76,76],[3.89,79],[4.02,84],[4.13,88],[4.32,91],[4.87,76],[5.19,79],[5.49,86],[5.85,88],[6.36,84],[7.11,79],[7.91,84],[8.29,91]]}
-};
+// 96 BPM. Keep the pulse across arbitrary cuts. Each row voices one bar from the bass up.
+const beat=.625;
+const tonic=[38,57,66,69];
+const chords=[
+  [38,57,64,66],[35,54,62,69],[43,59,66,69],[42,57,62,64],
+  [40,55,62,66],[38,57,64,69],[43,59,62,66],[45,57,64,71],
+  [42,57,64,69],[35,54,62,66],[43,55,62,71],tonic,
+  [40,59,62,67],[42,57,64,69],[43,59,66,74],[45,57,62,64]
+];
 
-function soundtrack(rate=44100) {
-  const pcm = new Float32Array(rate*duration);
-  const {sin, exp, PI} = Math;
-  const frequency = note => 440 * 2 ** ((note - 69) / 12);
-  function voice(start, length, wave) {
-    const offset = Math.round(start * rate);
-    for (let i = 0; i < length * rate && i + offset < pcm.length; i++) {
-      const t = i / rate;
-      pcm[offset + i] += wave(t) * Math.min(1, t * 80, (length - t) * 4);
+function musician(total=Infinity){
+  let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0;
+  return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
+    const fresh=start-end>3, closing=until===total;
+    if(fresh){
+      origin=start+.12;
+      lastTheme=-Infinity;
+      warmth=0;
     }
-  }
-  for (const [at,note,gain=note>86?.052:.094] of music[tier].notes) {
-    const w = 2 * PI * frequency(note);
-    voice(at, 2.7, t => gain * exp(-2.1*t) * (sin(w*t) + .32*sin(1.003*w*t) + .27*exp(-5*t)*sin(3.01*w*t)));
-  }
-  for (const note of music[tier].chord) {
-    const hz=frequency(note);
-    voice(0,duration,t=>.029*(sin(2*PI*hz*t)+sin(2*PI*(hz+.33)*t))*sin(PI*t/duration)**2);
-    if(tier===60) voice(2.87,4.97,t=>.018*sin(4*PI*hz*t+.52*sin(28*t))*sin(PI*t/4.97)**2);
-  }
-  if(tier===50) voice(1.24, 3.9, t => .078 * sin(PI*t/3.9)**2 * sin(2*PI*(198*t+26*sin(1.26*t))+.42*sin(t*10)));
-  let seed = 13, wash = 0;
-  voice(0, duration, t => {
-    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
-    wash = .944*wash + .056*(seed/2147483648-1);
-    return wash*(.053+.26*exp(-3*(t-duration*.33)**2)+.14*exp(-2*(t-duration*.82)**2));
-  });
-  for (let i = 0; i < pcm.length; i++) {
-    if (i > rate*.38) pcm[i] += pcm[i - Math.round(rate*.38)] * .27;
-    pcm[i] *= Math.min(1,(pcm.length-i)/rate*1.8);
-  }
-  return pcm;
+    const notes=[];
+    const peak=tier===60 && start-lastPeak>=20;
+    if(peak)lastPeak=start;
+    function add(at,part,key,gain,length=3.3,pan=0){
+      // Leave the harp ringing through the pause and clear a space for the departing star.
+      if(peak && at<start+3)length=Math.min(length,start+3.97-at);
+      if(closing && tier===60 && part!=='bell')length=Math.min(length,until-at);
+      notes.push({at,part,key,gain,length,pan});
+    }
+    const cue=(t,...args)=>add(start+t,...args);
+    const theme=shown-lastTheme>=10;
+    if(theme)lastTheme=shown;
+    const phrase=origin+Math.round((shown-origin)*2/beat)*beat/2;
+    const sing=(step,...args)=>add(phrase+step*beat,...args);
+
+    if(tier===30){
+      // One piano phrase opens out, then folds back into the heart.
+      cue(.31,'halo',74,.066,2.1,.12);
+      sing(-4,'key',theme?69:76,.27);
+      sing(-3.5,'harp',theme?71:74,.132,1.94,.2);
+      sing(-2.5,'key',74,.28);
+      sing(-2,'harp',theme?76:71,.164,2.4,.24);
+      cue(2.34,'harp',81,theme?.088:.05,1.63,-.19);
+      if(theme)sing(-1,'key',78,.184,2.12,.1);
+      sing(-.5,'harp',theme?76:69,.125,1.84,-.24);
+      sing(0,'key',theme?74:69,theme?.34:.23);
+      sing(.035,'key',66,.133,3.16,-.16);
+      sing(1.5,'harp',theme?69:66,.184,2.25,.26);
+      if(closing)cue(4.19+extra,'key',62,.16,1.5,-.12);
+    }else if(tier===40){
+      // Two wings answer from opposite sides, climbing towards the moon.
+      cue(1.28,'silk',62,.008,1.5,-.39);
+      sing(-5,'harp',66,.17,2.5,.32);
+      sing(-4.67,'harp',69,.212,2.1,.18);
+      sing(-4,'harp',74,.235,2.6,-.14);
+      sing(-3,'harp',71,.22,2.2,-.44);
+      sing(-2.67,'harp',74,.175,2.2,-.22);
+      sing(-2,'harp',76,.206,2.4,.12);
+      cue(2.68,'silk',66,.013,1.17,-.64);
+      cue(2.98,'silk',64,.011,1.27,.18);
+      sing(-1,'harp',theme?81:76,.178,2.13,.42);
+      sing(-.5,'harp',theme?78:74,.146,1.94,.22);
+      sing(0,'harp',theme?76:71,.29,2.76,-.17);
+      sing(.5,'harp',74,.206,2.2,-.38);
+      sing(1.5,'harp',69,.178,2.18,.31);
+      if(closing)cue(5.12+extra,'harp',66,.15,1.7,.46);
+    }else if(tier===50){
+      // The cello crests with the whale. Let the high notes fall back into the sea.
+      cue(.08,'tide',60,.058,3.35,-.15);
+      cue(.14,'cello',50,.17,2.83,-.18);
+      cue(1.58,'cello',57,.22,2.98,.12);
+      cue(1.62,'halo',81,.074,2.35,.28);
+      sing(-4,'string',74,.103,3.32,.16);
+      sing(-3,'cello',59,.174,2.74,-.12);
+      sing(-2,'key',theme?76:71,.206);
+      cue(3.42,'silk',54,.031,1.52,-.55);
+      cue(4.59,'bell',81,theme?.073:.043,2.47,-.48);
+      cue(4.90,'harp',86,.087,2.12,-.14);
+      sing(0,'key',69,.268,3.4,.12);
+      sing(.035,'cello',50,.141,linked?4.45:2.63,-.14);
+      sing(1.5,'key',66,.19,2.7,-.16);
+      sing(2,'harp',64,.149,2.15,.23);
+      cue(5.7+extra,'tide',63,.047,2.27,.17);
+      if(closing)cue(6.92+extra,'key',62,.173,2.1);
+    }else{
+      cue(.54,'harp',62,.17,2.3,-.19);
+      cue(1.67,'silk',55,.009,2.45,.18);
+      if(peak){
+        cue(1.25,'string',69,.12,2.88,-.13);
+        cue(1.69,'harp',66,.14,2.55,-.32);
+        cue(2.28,'harp',69,.18,2.25,.24);
+        cue(3.15,'harp',74,.195,1.72,-.14);
+        cue(4.15,'bell',81,.094,2.5,.16);
+        cue(4.15,'key',62,.235,3.1,-.1);
+        cue(4.18,'cello',50,.15,3.25,.16);
+        cue(4.15,'string',74,.128,3.31,-.23);
+        cue(6.61,'burst',60,.094,1.7);
+      }else{
+        cue(2.29,'harp',69,.147,2.31,.27);
+        cue(4.15,'harp',74,.16,2.32,-.25);
+      }
+      if(theme)sing(-1.5,'key',76,.23);
+      sing(-1,'harp',78,peak?.187:.12,2.4,.24);
+      sing(0,'key',peak?81:74,peak?.33:.218,3.4);
+      sing(.04,'harp',69,.197,3.16,-.16);
+      if(peak)sing(1.5,'key',78,.194,2.8,-.13);
+      sing(2,'harp',76,.156,2.4,.23);
+      // Let the star bridge to the next entrance even if its first note falls off the downbeat.
+      cue(8.56+extra,'bell',74,peak?.125:.063,1.78,.21);
+    }
+
+    // A single left hand carries the beat through cuts. Only the final scene cadences.
+    const accents=notes.filter(n=>['harp','key','bell'].includes(n.part));
+    const target=peak?1:tier===60?.65:tier===50?.57:tier===40?.27:.15;
+    warmth*=Math.exp(-Math.max(0,start-end)/3);
+    for(let i=Math.ceil((start-origin)/beat);origin+i*beat<until;i++){
+      const at=origin+i*beat, b=Math.floor(i/4), step=i%4;
+      const remaining=until-at;
+      const bridge=(!closing && remaining<=2.5) || (!fresh && at-start<1.25);
+      const handoff=(linked && remaining<=2.5) || (start-end<.001 && at-start<1.25);
+      let chord=chords[b%chords.length];
+      if(b===0 && tier===30)chord=chords[2]; // Gmaj9 opens into D.
+      if(b===0 && tier===40)chord=chords[1]; // Moonlight starts in B minor.
+      if(closing && remaining+step*beat<=2.5)chord=tonic;
+      const [bass,mid,high,top]=chord;
+      const intensity=at>shown+1.5?.18:target;
+      warmth+=(intensity-warmth)*(intensity>warmth?.54:.16);
+      if((closing && remaining<1) || (peak && at-start>2.94 && at-start<4.52))continue;
+      // Keep the bass pulse, but let a nearby solo attack take the plucked beat.
+      const attack=step===1?at+.018:at;
+      const crowded=handoff && accents.some(n=>{
+        const gap=Math.abs(n.at-attack);
+        return gap>.025 && gap<.13;
+      });
+      if(step===0){
+        if(i===0 && tier===30)add(at,'key',62,.205,2.95,-.11);
+        if(i===0 && tier===40)add(at,'harp',74,.152,2.8,.4);
+        if(i>0 && !crowded)add(at,'key',bass+12,bridge?.147:.179,3.24,-.12);
+        add(at,'cello',bass,.031+.112*warmth,3.85,.18);
+        add(at+.03,'string',high,.039+.098*warmth,4.18,-.21);
+        const clash=handoff && accents.some(n=>Math.abs(n.key-top)===1 && n.at>=at && n.at<at+2*beat);
+        if(warmth>.4 && !clash)add(at+.06,'string',top,.069*warmth,3.74,.26);
+      }
+      if(bridge){
+        if(step===1)add(attack,'key',mid,crowded?.042:.137,2.8,-.19);
+        if(step===2)add(at,'harp',b%2?top:high,crowded?.05:.162,2.7,.23);
+        if(step===3)add(at,'key',b%2?high:mid,crowded?.042:.138,2.65,-.08);
+        continue;
+      }
+      if(step===1 && b%3!==1 && mid!==bass+12)add(at+.018,'key',mid,.118,2.8,-.19);
+      if(at<phrase+2.65*beat || until-at<1.15)continue;
+      if(step===2 && b%2===1)add(at,'harp',top,.165,3.18,.25);
+      if(step===3 && b%4===2)add(at,'key',high+12,.138);
+      if(step===1 && b%4===0){
+        add(at,'key',74,.184);
+        add(at+.48*beat,'harp',76,.116,2.6,.22);
+      }
+    }
+    end=until;
+    return notes;
+  };
 }
 
-// Crossfade a phrase from the middle of the score, keeping its attack and ending intact.
-function sustain(buffer,{hold,extra}) {
-  const rate=buffer.sampleRate, pcm=buffer.getChannelData(0);
-  const length=Math.round(rate*extra), start=Math.round(rate*hold);
-  const track=new AudioBuffer({sampleRate:rate,length:pcm.length+length,numberOfChannels:1});
-  const out=track.getChannelData(0);
-  out.set(pcm.subarray(0,start));
-  const phrase=Math.round(rate*2.5), fade=Math.round(rate*.38);
-  for(let i=0;i<length+fade;i++){
-    const phase=i%phrase;
-    const mix=Math.min(1,phase/fade);
-    const loop=pcm[start+Math.min(phase,fade)]*(1-mix)+pcm[start-phrase+phase]*mix;
-    const end=Math.max(0,i-length);
-    out[start+i]=loop+(pcm[start+end]-loop)*end/fade;
+// The offline atlas contains five seconds per key, including each instrument's room tail.
+const instruments={};
+async function loadInstruments(){
+  const bytes=Uint8Array.from(atob(instrumentAudio),c=>c.charCodeAt(0));
+  const bank=await new OfflineAudioContext(2,1,44100).decodeAudioData(bytes.buffer);
+  let offset=0;
+  for(const [part,keys] of Object.entries(instrumentKeys)){
+    instruments[part]=keys.map(key=>{
+      const sample={bank,key,offset};
+      offset+=5;
+      return sample;
+    });
   }
-  out.set(pcm.subarray(start+fade),start+length+fade);
-  return track;
+}
+
+// Start sources on the audio clock. Seeking into a note resumes its decay, never its attack.
+function perform(ctx,output,notes,zero,speed,offset,voices){
+  for(const {at,part,key,gain,length,pan} of notes){
+    const age=Math.max(0,offset-at);
+    if(age>=length)continue;
+    const sample=instruments[part].reduce((a,b)=>Math.abs(a.key-key)<Math.abs(b.key-key)?a:b);
+    const pitch=2**((key-sample.key)/12), span=Math.min(length,4.94/pitch);
+    if(age>=span)continue;
+    const when=zero+Math.max(offset,at)/speed, end=zero+(at+span)/speed;
+    const release=Math.min(span*.57,1.32);
+    const source=ctx.createBufferSource(), volume=ctx.createGain();
+    source.buffer=sample.bank;
+    source.playbackRate.value=pitch*speed;
+    volume.gain.setValueAtTime(gain*Math.min(1,(span-age)/release),when);
+    if(end-release/speed>when)volume.gain.setValueAtTime(gain,end-release/speed);
+    volume.gain.linearRampToValueAtTime(0,end);
+    source.connect(volume);
+    if(pan){
+      const position=ctx.createStereoPanner();
+      position.pan.value=pan;
+      volume.connect(position).connect(output);
+    }else volume.connect(output);
+    source.start(when,sample.offset+age*pitch);
+    source.stop(end);
+    voices.add(source);
+    source.onended=()=>voices.delete(source);
+  }
+}
+
+// A seek rebuilds musical state, but only schedules notes still ringing at the cursor.
+function concert(ctx,groups,total,offset=0,speed=1){
+  const output=ctx.createGain(), voices=new Set(), enter=musician(total);
+  const now=ctx.currentTime, zero=now-offset/speed, finish=zero+total/speed;
+  output.connect(ctx.destination);
+  output.gain.setValueAtTime(0,now);
+  const fadeAt=Math.max(now,finish-.74/speed), level=Math.min(1,(finish-now)*speed/.74);
+  const attackEnd=Math.min(now+.014,(now+finish)/2);
+  output.gain.linearRampToValueAtTime(level,attackEnd);
+  if(fadeAt>attackEnd)output.gain.setValueAtTime(1,fadeAt);
+  output.gain.linearRampToValueAtTime(0,finish);
+  let next=0;
+  // Queue attacks just ahead of the next frame, still on the original audio clock.
+  function advance(at){
+    while(next<groups.length && groups[next].start<=at+.15*speed){
+      const group=groups[next++];
+      const notes=enter({...group,linked:groups[next]?.start-group.end<.001});
+      perform(ctx,output,notes,zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
+    }
+  }
+  advance(offset);
+  return {
+    advance,
+    time:()=> (ctx.currentTime-zero)*speed,
+    stop(){
+      const t=ctx.currentTime;
+      output.gain.cancelAndHoldAtTime(t);
+      output.gain.linearRampToValueAtTime(0,t+.015);
+      for(const source of voices)source.stop(t+.016);
+    }
+  };
 }
