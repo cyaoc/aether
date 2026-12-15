@@ -367,6 +367,39 @@ public sealed partial class GiftBoardBrowserTests
     }
 
     [Fact]
+    public async Task A_pill_moving_one_place_along_a_scrolling_list_while_an_event_plays_stays_behind_its_fade_and_off_the_third_card()
+    {
+        // Twelve rows: without the mascot all nine pills fit and the list stands at its start; with her six fit, and from that redraw
+        // it scrolls 840 design px in 24 s. The fixture's avatar is no real picture and B站's pictures are blocked once the page is
+        // open, so every avatar is its solid stand-in.
+        await using var page = await StartAsync(options => options with { Mascot = false, Volume = 0 });
+        await page.GiveToAsync(12);
+        await page.OpenAsync(480, 1000);
+        await page.Browser.CommandAsync("Network.setBlockedURLs", new { urls = BilibiliPictureHosts });
+        await page.PauseClockAsync();
+        var start = (int)(await page.Browser.EvaluateAsync($"{Clock}.currentTime")).GetDouble();
+        var states = page.Browser.EventSourceMessages.Count;
+        await page.H.SetOptionsAsync(options => options with { Mascot = true });
+        await page.WaitForStatesAsync(states + 1);
+        await page.Browser.EvaluateAsync(TwoFrames);
+        // 160 px on, the sixth row's pill is 40 px above the list's top, almost wholly behind the fade.
+        await page.SetClockAsync(start + 4571);
+        // The tenth viewer climbs into second place: the sixth row moves one pill down, 9 px of its way 400 ms in.
+        await page.GiveAsync(10010, 850);
+        await page.WaitForEventAsync("pass");
+        await page.SetEventTimeAsync(400);
+        // Between the third card's bottom (22 px above the list's top) and where the fade starts (4 px above it), the climber, its
+        // trail along the right edge and its sparks being elsewhere: the same as at the same moment of the cards' light 90 s on.
+        var listTop = (int)(Mascot + RowsY);
+        var gap = Enumerable.Range(0, 8).SelectMany(row => Enumerable.Range(0, 109).Select(column => (24 + 4 * column, listTop - 20 + 2 * row))).ToArray();
+        var during = await page.PixelsAsync(gap);
+        await page.SetEventTimeAsync(400 + 90000);
+        var later = await page.PixelsAsync(gap);
+        var differing = Enumerable.Range(0, gap.Length).Where(point => during[point].Zip(later[point]).Any(pair => Math.Abs(pair.First - pair.Second) > 8)).ToArray();
+        Assert.True(differing.Length <= 2, $"{differing.Length} points differ, such as {string.Join(", ", differing.Take(5).Select(point => gap[point]))}");
+    }
+
+    [Fact]
     public async Task Effects_are_drawn_inside_the_board_and_never_beyond_it()
     {
         await using var page = await StartAsync(options => options with { Volume = 0 });

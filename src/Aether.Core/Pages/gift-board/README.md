@@ -47,7 +47,11 @@ Original: https://github.com/google/fonts/blob/main/ofl/playfairdisplay/Playfair
 - The scene is masked to the board's own rectangle. The board's canvases are clipped, but its first-card star, scaled up for a new first
   place, reached past the right edge into the page's margin where the page is wider than the board.
 - The list stands still while an event plays, as the design package asks. An event in a scrolling list keeps the rows where the scroll
-  left them; the rows that change place leave the list's fade mask for the event, the others stay behind it.
+  left them; the climber and the row a card gives up leave the list's fade mask for the event, the rest stay behind it, those moving
+  one pill down included, so a row at the window's top edge is not drawn over the third card.
+- Only the rows in sight are built: the top three, the pills in the window (one more above and below while an event plays) and the rows
+  an event moves in from outside it. The board builds every row, which slows a page with hundreds of rows.
+- Avatars are asked of B站's image host at 128 × 128 (gif and webp ones as they are); the board shows the pictures it is given.
 - With no rows the page still shows the ribbon and the mascot.
 - A row that appears in first place, on an empty board too, is a new first place, which the board has no scene for. The row is built on
   the new row's timeline (the rows below make room, the sprite fires its capsule) and the cheer, the gold rim and the sound follow

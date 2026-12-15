@@ -1,7 +1,7 @@
 // One viewer's row on the board: the avatar (with the frame of the viewer's 大航海身份), the name, the gift icon and the count. The
 // scene gives it a geometry (a card or a pill) and a motion every frame.
 import { LAYOUT } from './layout.mjs';
-import { GUARD_BADGE, GUARD_FRAME } from './images.mjs';
+import { GUARD_BADGE, GUARD_FRAME, smallAvatar } from './images.mjs';
 import { NAME_WIDTH, RIM } from './textures.mjs';
 import { PAD } from './paint.mjs';
 
@@ -16,10 +16,10 @@ const leftAligned = texture => {
   return sprite;
 };
 
-/** The B站 pictures a row shows: its avatar, the frame of its viewer's 大航海身份 round it, and its gift icon or the badge of the
- * 大航海 bought. */
+/** The B站 pictures a row shows: its avatar (small), the frame of its viewer's 大航海身份 round it, and its gift icon or the badge of
+ * the 大航海 bought. */
 export const picturesOf = row => ({
-  face: row.faceUrl,
+  face: smallAvatar(row.faceUrl),
   frame: GUARD_FRAME[row.viewerGuardLevel],
   icon: row.guardLevel ? GUARD_BADGE[row.guardLevel] : row.iconUrl
 });
