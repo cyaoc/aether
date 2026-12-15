@@ -1,0 +1,147 @@
+diff --git a/src/Aether.Gui/GiftAnimationSettingsPage.axaml b/src/Aether.Gui/GiftAnimationSettingsPage.axaml
+index 052cc5b..f164135 100644
+--- a/src/Aether.Gui/GiftAnimationSettingsPage.axaml
++++ b/src/Aether.Gui/GiftAnimationSettingsPage.axaml
+@@ -9,10 +9,29 @@
+    <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.Video}" />
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
+     <TextBlock Classes="section" Text="投入门槛" />
+-    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入够到哪档，当场播一次；停手 3 秒算送完，不需要粉丝团" />
++    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入的电池够到哪档就播哪档；停手 3 秒算送完" />
+    </Grid>
+-   <WrapPanel x:Name="ThresholdRows" />
++   <Grid x:Name="ThresholdRows" ColumnDefinitions="Auto,Auto,150,Auto,Auto,*" ColumnSpacing="12" RowSpacing="12" />
+    <TextBlock x:Name="ThresholdError" Classes="hint" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" IsVisible="False" />
++   <StackPanel x:Name="NicknameRow" Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
++    <TextBlock Text="试播昵称" VerticalAlignment="Center" />
++    <TextBox Text="柚子不酸" Width="170" AutomationProperties.Name="试播昵称" />
++    <TextBlock Classes="hint" Text="在直播画面上播一次，不发弹幕" VerticalAlignment="Center" />
++   </StackPanel>
++   <StackPanel x:Name="FpsB" Spacing="0">
++   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
++    <TextBlock Classes="section" Text="帧率" />
++    <TextBlock Grid.Column="1" Classes="hint" Text="只管送礼动画；两档的时长、亮名和声音都一样，只差流畅度" />
++   </Grid>
++   <StackPanel Orientation="Horizontal" Spacing="32" Margin="0,4,0,0">
++    <RadioButton x:Name="B30" Classes="choice" GroupName="FpsB" IsChecked="True" AutomationProperties.Name="30 FPS">
++      <StackPanel Spacing="3"><TextBlock Classes="section" Text="30 FPS" /><TextBlock Classes="hint" Text="给推流和游戏多留余量" /></StackPanel>
++    </RadioButton>
++    <RadioButton x:Name="B60" Classes="choice" GroupName="FpsB" IsChecked="False" AutomationProperties.Name="60 FPS">
++      <StackPanel Spacing="3"><TextBlock Classes="section" Text="60 FPS" /><TextBlock Classes="hint" Text="更顺滑，电脑有余量时选" /></StackPanel>
++    </RadioButton>
++   </StackPanel>
++   </StackPanel>
+    <local:AnimationTestBar x:Name="TestBar" Source="{x:Static core:PlaybackSource.Gift}" Margin="0,12,0,0" />
+   </StackPanel>
+  </local:SettingsPage.BodyContent>
+diff --git a/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs b/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
+index 540e481..d00241e 100644
+--- a/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
++++ b/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
+@@ -8,6 +8,7 @@ public partial class GiftAnimationSettingsPage : SettingsPage
+ {
+     private readonly OrderedInputs thresholds;
+     private string? thresholdError;
++    public List<Button> Plays { get; } = [];
+     public GiftAnimationSettingsPage() : this(DataDirectory.Locate()) { }
+     public GiftAnimationSettingsPage(string dataDirectory) : base(dataDirectory)
+     {
+@@ -17,21 +18,20 @@ public partial class GiftAnimationSettingsPage : SettingsPage
+         Bind(EnabledInput, EnabledReadOnly, null, settings => settings.GiftAnimationEnabled);
+         var inputs = new List<NumericUpDown>();
+         thresholds = new(inputs, ThresholdError, Settings.NumberOrder.Rising, new("门槛要填正整数", "每一档的门槛要比上一档高", "门槛要一档比一档高，改好后才能保存"));
++        string[] scenes = ["花开为你", "蝶恋星月", "星海鲸梦", "星愿之树"];
+         foreach (var (tier, index) in EntryTier.All.Select((tier, index) => (tier, index)))
+         {
+-            var column = new StackPanel { Width = 150, Spacing = 8, Margin = new Thickness(0, 0, 8, 8) };
+-            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+-            column.Children.Add(new TextBlock { Text = $"{tier} 档" });
+-            var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################" };
++            ThresholdRows.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
++            Control Cell(Control c, int column) { Grid.SetRow(c, index); Grid.SetColumn(c, column); c.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; ThresholdRows.Children.Add(c); return c; }
++            Cell(new TextBlock { Text = $"{tier} 档" }, 0);
++            var scene = new TextBlock { Text = scenes[index] }; scene.Classes.Add("muted"); Cell(scene, 1);
++            var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################", Width = double.NaN, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+             Avalonia.Automation.AutomationProperties.SetName(input, $"{tier} 档投入门槛");
+-            inputs.Add(input);
+-            row.Children.Add(input);
+-            row.Children.Add(new TextBlock { Text = "电池", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
++            inputs.Add(input); Cell(input, 2);
++            Cell(new TextBlock { Text = "电池" }, 3);
++            var play = new Button { Content = "▷ 试播", Tag = tier }; Avalonia.Automation.AutomationProperties.SetName(play, $"试播 {tier} 档"); Plays.Add(play); Cell(play, 4);
+             var readOnly = new TextBlock { Text = "这项不能逐行编辑，请在设置文件里改" };
+-            readOnly.Classes.Add("hint");
+-            column.Children.Add(row);
+-            column.Children.Add(readOnly);
+-            ThresholdRows.Children.Add(column);
++            readOnly.Classes.Add("hint"); Cell(readOnly, 5);
+             Bind(input, readOnly, null, settings => settings.GiftAnimationThresholds[index]);
+         }
+         LoadSettings();
+diff --git a/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs b/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs
+new file mode 100644
+index 0000000..d25da1d
+--- /dev/null
++++ b/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs
+@@ -0,0 +1,61 @@
++using Aether.Core;
++using Aether.Gui.Tests.Support;
++using Avalonia.Controls;
++using Avalonia.Styling;
++using Avalonia.VisualTree;
++
++namespace Aether.Gui.Tests;
++
++// Prototype screenshots for #436's page layout; not for merging.
++public sealed partial class VisualReviewTests
++{
++    [Theory]
++    [InlineData("R1", false, 1200, 720, false)]
++    [InlineData("R1", true, 1040, 600, true)]
++    public Task Screenshots_gift_fps(string variant, bool dark, int width, int height, bool stress)
++    {
++        Assert.SkipWhen(HeadlessApp.ScreenshotDirectory is null, "Set AETHER_SCREENSHOT_DIR to render screenshots.");
++        return HeadlessApp.Session.Dispatch(async () =>
++        {
++            using var h = new GuiHarness();
++            await h.SaveCredentialAsync();
++            var saved = new Dictionary<string, string> { ["gift_animation.enabled"] = "true" };
++            if (stress) saved["gift_animation.tier_60_spend"] = "199980";
++            Settings.Save(h.DataDirectory, saved);
++            var vm = h.CreateViewModel();
++            var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = width, Height = height,
++                RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
++            window.Show();
++            try
++            {
++                await GuiHarness.AccountReadAsync(vm);
++                vm.Apply(new Connected(1768506153, 24680));
++                window.Navigation.SelectedIndex = 3;
++                (string name, long uid, int tier, int spend, PlaybackState state, string? reason)[] rows = [
++                    ("听风", 1001, 30, 100, PlaybackState.Completed, null), ("小满", 1002, 30, 100, PlaybackState.Completed, null),
++                    ("栗子", 1003, 30, 100, PlaybackState.Completed, null), ("云海", 1004, 50, 2000, PlaybackState.Completed, null),
++                    ("星眠", 1005, 30, 120, PlaybackState.Skipped, "排队超过 30 秒"),
++                    ("月落星河", 1006, 60, 10000, PlaybackState.Completed, null), ("南风", 1007, 40, 500, PlaybackState.Completed, null)];
++                foreach (var r in rows)
++                    vm.WebService.Apply(new SourcePlayback($"gift{r.uid}", r.uid, $"{r.tier} 档", false, r.state, r.reason, r.name, "送礼动画", $"这一轮投入 {r.spend} 电池"));
++                var page = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single();
++                var perRow = variant == "R1";
++                foreach (var play in page.Plays) play.IsVisible = perRow;
++                page.FindControl<StackPanel>("NicknameRow")!.IsVisible = perRow;
++                page.FindControl<AnimationTestBar>("TestBar")!.IsVisible = !perRow;
++                if (stress && perRow)
++                {
++                    page.Plays[3].Content = "停止";
++                    foreach (var play in page.Plays.Take(3)) play.IsEnabled = false;
++                }
++                GuiHarness.Flush();
++                await Task.Delay(300);
++                vm.WebService.Apply(new WebServiceStatus(true, 17890, 1, 0, 0));
++                GuiHarness.Flush();
++                Save(window, $"gift-fps-{variant}-{width}-{(dark ? "dark" : "light")}");
++            }
++            finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
++            return true;
++        }, TestContext.Current.CancellationToken);
++    }
++}
