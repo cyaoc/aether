@@ -210,6 +210,7 @@
 | `mixed.js` | 混送回放：23 人、33 笔数据和「轮换接换档」的 25 人，一轮送礼的结算、亮名时选批、同档换批，以及右侧面板 |
 | `check.mjs` | 检查四档运镜、跟拍构图、亮名时机、树冠形状、场景粒子、音频和轮换调度 |
 | `frames.mjs`、`frames.txt` | 逐帧哈希对照：假时钟驱动演示页，在固定时刻取 `readPixels` 的哈希，和 `frames.txt` 里存的基线比 |
+| `frames-probe.js` | 逐帧对照用的假时钟和取哈希，`frames.mjs` 装进演示页，送礼动画页的浏览器测试装进真实页面，拿四档单播和同一份 `frames.txt` 比 |
 | `whale.py` | 用 Blender 生成 `whale.js` 的鲸鱼模型数据，已生成好，播放不需要 Blender |
 | `gui-prototype.diff` | 送礼动画设置页的截图原型，见上一节 |
 | `gui-thumbs/` | 设置页每档行首的场景缩略图，见上一节 |
