@@ -7,10 +7,11 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const pages = new URL('../../src/Aether.Core/Pages/gift-animation/', import.meta.url);
-const source = ['whale', 'ocean', 'garden', 'tree', 'score', 'timeline'].map(name => readFileSync(new URL(name + '.js', pages), 'utf8')).join('\n');
+const source = ['whale', 'ocean', 'garden', 'tree', 'score', 'timeline'].map(name => readFileSync(new URL(name + '.js', pages), 'utf8')).join('\n')
+  + readFileSync(new URL('../../docs/design/gift-animation/mixed.js', import.meta.url), 'utf8');
 
-// The page's scripts with an audio context that records the output fade, perform recording each note it is handed, and the
-// frames of a run played at 30 FPS.
+// The page's scripts and the design package's replays, with an audio context that records the output fade, perform recording
+// each note it is handed that still rings, and the frames of a run played at 30 FPS.
 function score() {
   const fade = [], played = [];
   const node = () => ({
@@ -19,25 +20,21 @@ function score() {
       setValueAtTime: (value, at) => fade.push({ value, at }),
       linearRampToValueAtTime: (value, at) => fade.push({ value, at }),
       cancelScheduledValues: at => fade.splice(0, fade.length, ...fade.filter(event => event.at < at)),
+      cancelAndHoldAtTime: () => {},
     },
   });
   const ctx = { currentTime: 0, createGain: node, destination: node() };
   const page = vm.createContext({});
   vm.runInContext(source, page);
-  page.perform = (_, output, notes) => played.push(...notes);
+  page.perform = (_, output, notes, zero, speed, offset) => played.push(...notes.filter(n => offset - n.at < n.length));
   let head = 0;
   return {
-    fade, played, page,
-    // A run's scene with its first batch, open until it is told nothing follows, as the page holds it.
+    fade, played, page, ctx,
+    // A run with its first batch of this tier, as the page arranges it.
     open(tier, names) {
-      const scene = page.openScene(tier, 0);
-      this.add(scene, names);
-      return scene;
-    },
-    add(scene, names) {
-      page.addPage(scene, names);
-      page.closeScene(scene, false);
-      scene.open = true;
+      const run = page.arrange();
+      run.begin(tier, names);
+      return run;
     },
     play(band, until) {
       for (; head < until; head += 1 / 30) {
@@ -45,7 +42,7 @@ function score() {
         band.advance(head);
       }
     },
-    concert: scene => page.concert(ctx, [scene]),
+    concert: run => page.concert(ctx, run.timeline.scenes),
   };
 }
 
@@ -54,10 +51,10 @@ const names = count => Array.from({ length: count }, (_, i) => '观众' + i);
 
 test('a run of one batch plays the notes it always did, and closes only once told nothing follows', () => {
   for (const tier of [30, 40, 50, 60]) {
-    const s = score(), scene = s.open(tier, names(1)), band = s.concert(scene);
+    const s = score(), run = s.open(tier, names(1)), scene = run.timeline.scenes[0], band = s.concert(run);
     s.play(band, scene.shown);
     assert.ok(s.played.every(n => n.at < scene.shown + .15), 'played past its lit name before knowing it is the last ' + tier);
-    scene.open = false;
+    run.last();
     s.play(band, scene.end);
     assert.deepEqual(sorted(s.played), sorted(s.page.musician()(scene)), 'notes of ' + tier);
     assert.deepEqual(s.fade.at(-1), { value: 0, at: { 30: 5, 40: 6, 50: 8, 60: 9 }[tier] });
@@ -65,11 +62,11 @@ test('a run of one batch plays the notes it always did, and closes only once tol
 });
 
 test('a later batch of the same scene keeps the accompaniment going to the new end, where the run closes once', () => {
-  const s = score(), scene = s.open(30, names(10)), band = s.concert(scene);
+  const s = score(), run = s.open(30, names(10)), scene = run.timeline.scenes[0], band = s.concert(run);
   s.play(band, scene.shown);
-  s.add(scene, names(3));
+  run.batch(30, names(3));
   s.play(band, scene.pages[1].shown);
-  scene.open = false;
+  run.last();
   s.play(band, scene.end);
   assert.equal(scene.end, 9.5);
   assert.deepEqual(s.fade.at(-1), { value: 0, at: 9.5 });
@@ -81,3 +78,63 @@ test('a later batch of the same scene keeps the accompaniment going to the new e
   assert.ok(Math.abs(cadence[0].at - (4.19 + 4.5)) < 1e-9, 'the close follows the last batch');
   assert.equal(new Set(sorted(s.played)).size, s.played.length, 'a note played twice');
 });
+
+// The batches the design package's Core hands the player for a replay, arranged ahead as the demo plays it, and the calls that
+// handed them over, in order.
+function handed(page, mode) {
+  const run = page.arrange(), calls = [];
+  page.mode = mode;
+  page.player = Object.fromEntries(['begin', 'follow', 'batch', 'last'].map(name =>
+    [name, (...args) => (calls.push([name, ...args]), run[name](...args))]));
+  vm.runInContext('mixedShow(lengths,reveals,mode,player)', page);
+  return { scenes: run.timeline.scenes, calls };
+}
+
+// The same calls as the gift animation page gets them at 30 FPS: each later batch, or last, once the frame reaching the batch
+// before is lit; a run's music stops on the frame its timeline ends, and the next run's starts on its first frame.
+function asThePagePlays(s, calls) {
+  const run = s.page.arrange(), at = k => k / 30;
+  let band, page, k = -1;
+  const playTo = moment => {
+    while (at(k) < moment) {
+      s.ctx.currentTime = at(++k);
+      band?.advance(at(k));
+      if (band && !run.timeline.scenes.at(-1).open && at(k) >= run.timeline.total) band = band.stop();
+    }
+  };
+  for (const [name, ...args] of calls) {
+    playTo(name === 'begin' ? args[2] : name === 'follow' ? run.timeline.total + args[2] : page.shown);
+    page = run[name](...args) ?? page;
+    if (name !== 'begin' && name !== 'follow') continue;
+    s.ctx.currentTime = page.start;
+    band = s.page.concert(s.ctx, run.timeline.scenes, page.start);
+  }
+  playTo(run.timeline.total);
+}
+
+const lengths = vm.runInContext('lengths', score().page);
+const key = n => [n.at.toFixed(6), n.part, n.key, n.gain, n.length.toFixed(6), n.pan].join();
+
+// What the page cannot know before a batch is lit, so plays as if nothing follows: a lone name of 花开为你 or 蝶恋星月 begins its
+// close's accompaniment 2.5 s before the scene would end, before the name is lit; and a 星愿之树 linked to the next scene cuts the
+// notes begun before its name is lit at its own end. 星海鲸梦's cello at its name waits for the answer.
+function unknowable(scene, n) {
+  const lone = scene.pages.length === 1 && scene.pages[0].names.length === 1;
+  return scene.linked && n.at < scene.shown && (scene.tier === 60 || lone && scene.tier < 50 && n.at >= scene.start + lengths[scene.tier] - 2.5);
+}
+
+// The design package's replays (#451): the same batches handed over batch by batch play the notes the whole run arranged ahead
+// does, but for what the page cannot know yet, and a run following another 2.7 s after it ends keeps its beat.
+for (const mode of ['original', 'relay', 'peaks', 'in order'])
+  test('batches handed over as they are lit play the notes of the run arranged ahead: ' + mode, () => {
+    const s = score(), { scenes, calls } = handed(score().page, mode);
+    asThePagePlays(s, calls);
+    const whole = scenes.flatMap(s.page.musician()), played = new Set(s.played.map(key)), heard = new Set(whole.map(key));
+    const sceneOf = n => scenes.findLast(scene => scene.start <= n.at);
+    for (const n of [...whole.filter(n => !played.has(key(n))), ...s.played.filter(n => !heard.has(key(n)))])
+      assert.ok(unknowable(sceneOf(n), n), mode + ' differs at ' + key(n));
+    if (mode !== 'relay') return;
+    // The whale opens a run of its own on the bars of the run before, not on bars of its own.
+    assert.ok(s.played.some(n => n.part === 'cello' && n.key <= 45 && Math.abs(n.at - 35.62) < 1e-9));
+    assert.ok(!s.played.some(n => n.part === 'cello' && Math.abs(n.at - 34.12) < 1e-9));
+  });

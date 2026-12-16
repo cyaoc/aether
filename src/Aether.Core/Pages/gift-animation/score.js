@@ -1,5 +1,7 @@
 // 96 BPM. Keep the pulse across arbitrary cuts. Each row voices one bar from the bass up.
 const beat=.625;
+// Seconds of silence after which the next scene starts a phrase of its own instead of keeping the beat.
+const rest=3;
 const tonic=[38,57,66,69];
 const chords=[
   [38,57,64,66],[35,54,62,69],[43,59,66,69],[42,57,62,64],
@@ -15,7 +17,7 @@ function musician(total=Infinity){
     if(before?.start===start)[origin,end,lastPeak,lastTheme,warmth]=before.state;
     else before={start,state:[origin,end,lastPeak,lastTheme,warmth]};
     // Only a scene with nothing picked behind it cadences.
-    const fresh=start-end>3, closing=!linked;
+    const fresh=start-end>rest, closing=!linked;
     if(fresh){
       origin=start+.12;
       lastTheme=-Infinity;
@@ -80,7 +82,9 @@ function musician(total=Infinity){
       sing(-1,'bell',81,theme?.073:.043,2.47,-.48);
       sing(-.5,'harp',86,.087,2.12,-.14);
       sing(0,'key',69,.268,3.4,.12);
+      // Rings on into a scene that follows: the page holds it until it hears whether one does.
       sing(.035,'cello',50,.141,linked?4.45:2.63,-.14);
+      notes.at(-1).answer=true;
       sing(1.5,'key',66,.19,2.7,-.16);
       sing(2,'harp',64,.149,2.15,.23);
       cue(5.7+extra,'tide',63,.047,2.27,.17);
@@ -259,12 +263,17 @@ function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
     const ahead=at+.15*speed;
     for(let i=Math.max(index,0);i<groups.length && groups[i].start<=ahead;i++){
       const group=groups[i];
-      if(i!==index || group.end!==shape){
+      // A scene changes shape as it grows, or as it links to the next one, which a 星愿之树 does without growing.
+      const form=group.end+(group.linked?' linked':'');
+      if(i!==index || form!==shape){
         if(i!==index)heard=-Infinity;
-        index=i;shape=group.end;
+        index=i;shape=form;
         notes=enter({...group,linked:group.linked??groups[i+1]?.start-group.end<.001});
       }
-      const until=group.open?Math.max(ahead,group.pages.at(-1).shown):Infinity;
+      // What follows the batch lit last is known once the page is answered: until then an open scene plays as if it closes, up to
+      // the lit moment, and the note shaped by the answer to its first batch waits.
+      const asked=group.open && group.pages.length===1 ? notes.find(n=>n.answer)?.at??Infinity : Infinity;
+      const until=group.open?Math.min(asked,group.pages.at(-1).shown):Infinity;
       perform(ctx,output,notes.filter(n=>n.at>=heard && n.at<until),zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
       heard=until;
     }

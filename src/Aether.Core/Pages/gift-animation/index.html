@@ -22,8 +22,9 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
 // In a function of its own: the player's and the scenes' scripts share the global scope.
 (() => {
   const canvas = document.querySelector('canvas');
-  // The run Core is playing here, by its id; a page that never saw it begin leaves it alone.
-  let run, ready;
+  // The run Core is playing here, by its id; a page that never saw it begin leaves it alone. ended is when the last run here
+  // played to its end.
+  let run, ready, ended = -Infinity;
   function report(body) {
     fetch('/gift-animation/report', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -33,7 +34,9 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     const playing = run?.playing;
     run = undefined;
     canvas.style.visibility = 'hidden';
-    if (playing) giftPlayer.stop();
+    if (!playing) return;
+    ended = -Infinity;
+    giftPlayer.stop();
   }
   function fail(error) {
     const failed = run;
@@ -54,6 +57,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       else if (run.playing) {
         report({ event: 'ended', run: run.id });
         run = undefined;
+        ended = performance.now();
         canvas.style.visibility = 'hidden';
       }
     },
@@ -78,8 +82,10 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       giftPlayer.setFps(message.fps);
       giftPlayer.setSound(message.volume > 0);
       giftPlayer.setVolume(message.volume / 100);
-      current.page = giftPlayer.begin(message.tier, message.names);
-      giftPlayer.paint(0);
+      // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.
+      const idle = (performance.now() - ended) / 1000;
+      current.page = idle <= rest ? giftPlayer.follow(message.tier, message.names, idle) : giftPlayer.begin(message.tier, message.names);
+      giftPlayer.paint(current.page.start);
       canvas.style.visibility = 'visible';
       giftPlayer.play();
     } catch (error) {
