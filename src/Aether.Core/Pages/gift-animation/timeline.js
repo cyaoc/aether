@@ -23,12 +23,13 @@ function addPage(scene,names){
   return page;
 }
 
-// Ends the scene after its last batch, linked into the next scene's stardust or left to finish on its own.
-function closeScene(scene,linked){
+// Ends the scene after its last batch, linked into the next scene's stardust or left to finish on its own, its names staying
+// `tail` seconds longer than in the solo.
+function closeScene(scene,linked,tail){
   const last=scene.pages.at(-1), people=last.first+last.names.length;
   scene.linked=linked;
   // A lone name leaves as in the solo. Several names stay as long as the last smart page.
-  const tail=linked?extraTime[scene.tier]:people===1?0:last.names.length<=6?2:1.25;
+  tail??=linked?extraTime[scene.tier]:people===1?0:last.names.length<=6?2:1.25;
   scene.extra=last.shown-scene.shown+tail;
   scene.end=scene.start+lengths[scene.tier]+scene.extra;
 }
@@ -37,10 +38,11 @@ function closeScene(scene,linked){
 // demo tells them in Core's place: the player draws what this arranges, and check.mjs reads it in Node. begin opens the run
 // with its scene `at` seconds in; follow opens a later run `gap` seconds after the timeline's end; batch adds a later batch,
 // turning the page in the scene of its 送礼档 or opening a scene of its own from the stardust, as a 星愿之树 always does; turn
-// adds one to the scene playing whatever its 送礼档, for the demo's same-tier stress test; last says nothing follows. A scene
-// stays open while its last batch may not be the last, and each batch's page says when its names are lit.
+// adds one to the scene playing whatever its 送礼档, for the demo's same-tier stress test; last says nothing follows, its names
+// staying as Core's do or `tail` seconds longer than in the solo, as the stress test's whole scenes do none. A scene stays open
+// while its last batch may not be the last, and each batch's page says when its names are lit.
 function arrange(){
-  const timeline={mixed:true,scenes:[],groups:[],rounds:[],total:0};
+  const timeline={scenes:[],groups:[],rounds:[],total:0};
   function open(tier,start){
     const scene=openScene(tier,start);
     timeline.scenes.push(scene);
@@ -66,7 +68,12 @@ function arrange(){
       scene.open=false;
       return light(open(tier,scene.end),names);
     },
-    last(){timeline.scenes.at(-1).open=false;},
+    last(tail){
+      const scene=timeline.scenes.at(-1);
+      closeScene(scene,false,tail);
+      scene.open=false;
+      timeline.total=scene.end;
+    },
   };
 }
 

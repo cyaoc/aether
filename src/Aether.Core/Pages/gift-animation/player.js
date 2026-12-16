@@ -5,9 +5,9 @@ const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
 let tier, duration, frames, test, group, elapsed=0;
 let time = 0, playing = false, then, bg, caption, sound, master, band, parts;
-// Set through giftPlayer: what the player reports to, the solo name, how the timeline is read and arranged, and what lies behind
-// the scene.
-let host, soloName, progressOf, arranged, backdrop='clear', audible=false, speed=1;
+// Set through giftPlayer: what the player reports to, the solo name, how the timeline is arranged, and what lies behind the
+// scene.
+let host, soloName, arranged, backdrop='clear', audible=false, speed=1;
 
 let portrait=false;
 const view=new Float32Array(4), pageBox=new Float32Array(2), inkShaders=[];
@@ -378,9 +378,8 @@ function lightPass(layer) {
 function paint(at) {
   const begin=performance.now();
   elapsed=at;
-  const mix=test?.mixed;
-  const state=test && progressOf(test,at);
-  if(mix && tier!==state.group.tier) activate(state.group.tier);
+  const state=test && mixedProgress(test,at);
+  if(state && tier!==state.group.tier) activate(state.group.tier);
   time=state ? state.local : at;
   const changed=group!==state?.group;
   if(changed){group=state?.group;setName();}
@@ -401,11 +400,11 @@ function paint(at) {
   const phase=state?.phase??10;
   // Finish the gesture before the next scene gathers into the spiral.
   const transition=phase<0 ? .38 : .48;
-  const bridge=mix ? 1-ease(.08,transition,Math.abs(phase)) : 0;
+  const bridge=test ? 1-ease(.08,transition,Math.abs(phase)) : 0;
   const weight=bridge;
   for(const frame of frames) frame(t,backdrop==='light',state?.drift??0,state?.turn??10,dissolve,weight,phase);
   bg.alpha=ease(0,.67,t)*(1-ease(duration-.87,duration,t))*(1-weight);
-  sharedSky.visible=!!mix && bg.visible && weight>0;
+  sharedSky.visible=!!test && bg.visible && weight>0;
   if(sharedSky.visible) sharedSky.alpha=ease(0,.7,at)*.76;
   const start=reveals[tier];
   // Keep the handwritten reveal and glint at the same speed for every hold length.
@@ -591,14 +590,12 @@ const giftPlayer={
   rename(name){soloName=name;},
   // Redraws the current frame after a change of background or solo name.
   refresh(){bg.visible=!backdrop;upcoming=undefined;setName();paint(elapsed);},
-  // The scene for this tier, with the solo name, or with a timeline the design package arranged and progress(timeline,at) reads.
-  show(value,timeline,progress) {
+  // The scene for this tier, with the solo name, or with a timeline arranged batch by batch.
+  show(value,timeline) {
     run(false);
     activate(value);
-    test=timeline;progressOf=progress;
-    if(test?.mixed)parts=test.scenes;
-    else if(test)parts=test.groups.map(({start,shown})=>({tier,start,shown,end:start+duration}));
-    else parts=[{tier,start:0,shown:reveals[tier]+1.23,end:duration}];
+    test=timeline;
+    parts=test?test.scenes:[{tier,start:0,shown:reveals[tier]+1.23,end:duration}];
     if(!test) setName();
   },
   // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see
@@ -606,13 +603,13 @@ const giftPlayer={
   // turn adds one to the scene playing, and last says nothing follows. Each batch's page says when its names are lit.
   begin(value,names,at) {
     arranged=arrange();
-    giftPlayer.show(value,arranged.timeline,mixedProgress);
+    giftPlayer.show(value,arranged.timeline);
     return arranged.begin(value,names,at);
   },
   follow:(value,names,gap)=>arranged.follow(value,names,gap),
   batch:(value,names)=>drafted(arranged.batch(value,names)),
   turn:names=>drafted(arranged.turn(names)),
-  last:()=>arranged.last(),
+  last:tail=>arranged.last(tail),
   paint,
   play:()=>run(true),
   stop:()=>run(false),

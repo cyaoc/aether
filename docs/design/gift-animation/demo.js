@@ -35,11 +35,11 @@ function showRun(on) {
 function choose(value,count=test?.gifts ? 0 : test?.count) {
   const mode=$('[data-mode][aria-pressed=true]').dataset.mode;
   const mix=count==='mix';
-  // The mixed replay and 智能感谢 hand the player their batches as Core does; the other modes arrange their plays ahead.
-  if(mix || count && mode==='smart'){
-    const run=mix ? mixedShow(lengths,reveals,$('#scenario').value,giftPlayer) : smartShow(count,value,giftPlayer);
+  // The mixed replay and the same-tier stress test hand the player their batches as Core does.
+  if(mix || count){
+    const run=mix ? mixedShow(lengths,reveals,$('#scenario').value,giftPlayer) : crowdShow(count,value,mode,giftPlayer);
     Object.assign(test,run);
-  }else giftPlayer.show(value,count ? simulation(count,mode,lengths[value],reveals[value]) : null,progress);
+  }else giftPlayer.show(value,null);
   $('main').classList.toggle('mixing',mix);
   $('#mix').ariaPressed=String(mix);
   if(mix){

@@ -116,37 +116,37 @@ assert.equal(tips.size,16);
 for(const tip of tips)assert(rays.has(tip),'detached burst');
 
 const demo=['crowds','mixed'].map(name=>readFileSync(new URL(name+'.js',import.meta.url),'utf8')).join('\n');
-const {simulation,progress,smartShow,settle,mixedShow,mixedProgress,extraTime,arrange}=runInNewContext(source+demo+
-  '\n({simulation,progress,smartShow,settle,mixedShow,mixedProgress,extraTime,arrange})');
+const {crowdShow,settle,mixedShow,mixedProgress,extraTime,arrange}=runInNewContext(source+demo+
+  '\n({crowdShow,settle,mixedShow,mixedProgress,extraTime,arrange})');
 // A run of the demo's, its batches handed to the arrangement the player draws, here without drawing it.
 const arranged=(show,...args)=>{
   const run=arrange();
   return Object.assign(run.timeline,show(...args,run));
 };
-for(const [seconds,reveal] of [[5,1.91],[6,2.54],[8,3.97],[9,4.85]]) {
+for(const [tier,seconds] of [[30,5],[40,6],[50,8],[60,9]]) {
   for(const count of [10,50,100]) for(const joint of [false,true]){
-    const test=simulation(count,joint?'joint':'single',seconds,reveal);
+    const test=arranged(crowdShow,count,tier,joint?'joint':'single');
     assert.equal(test.total,seconds*count/(joint?10:1));
     assert.equal(new Set(test.groups.flatMap(g=>g.names)).size,count);
     let done=0,wait=0;
     for(const group of test.groups){
       assert((done+group.names.length-1)*test.interval<=group.shown-1.23);
-      const before=progress(test,group.shown-.01);
+      const before=mixedProgress(test,group.shown-.01);
       assert.equal(before.thanked,done);
       done+=group.names.length;
-      const after=progress(test,group.shown);
+      const after=mixedProgress(test,group.shown);
       assert.equal(after.thanked,done);
       assert(after.longest>=wait && after.waiting>=0);
       wait=after.longest;
     }
-    assert.equal(progress(test,test.total).waiting,0);
-    assert.equal(progress(test,0).thanked,0);
+    assert.equal(mixedProgress(test,test.total).waiting,0);
+    assert.equal(mixedProgress(test,0).thanked,0);
   }
 }
 
 for(const [tier,seconds,reveal] of [[30,5,1.91],[40,6,2.54],[50,8,3.97],[60,9,4.85]]) {
   for(const count of [1,2,3,4,5,6,10,13,50,100]){
-    const test=arranged(smartShow,count,tier), [scene]=test.scenes;
+    const test=arranged(crowdShow,count,tier,'smart'), [scene]=test.scenes;
     assert.equal(new Set(test.groups.flatMap(g=>g.names)).size,count);
     assert.equal(test.groups.length,Math.ceil(count/10));
     assert(Math.abs(mixedProgress(test,test.total).local-seconds)<1e-6);

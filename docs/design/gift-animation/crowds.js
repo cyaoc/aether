@@ -13,43 +13,27 @@ function senders(count) {
   return {interval,names,take};
 }
 
-// 逐个播放 and 联合感谢: each page plays the whole scene, one after another.
-function simulation(count, mode, seconds, reveal) {
-  const {interval,names,take}=senders(count), groups=[];
-  // The opening title writes for 1.23 s.
-  const hold=reveal+1.23;
-  for(let i=0;i<count;){
-    const page=groups.length, start=page*seconds;
-    const batch=mode==='single' ? [names[i]] : take(i,start+reveal);
-    groups.push({first:i,names:batch,start,shown:hold+page*seconds});
-    i+=batch.length;
-  }
-  return {groups,count,interval,seconds,total:groups.length*seconds};
-}
-
-function progress(test,at) {
-  const {groups,seconds,count,interval}=test;
-  const index=groups.findLastIndex(g=>g.start<=at);
-  const group=groups[index], shown=at>=group.shown;
-  const arrived=interval ? Math.min(count,1+Math.floor(at/interval+1e-8)) : count;
-  const thanked=group.first+(shown ? group.names.length : 0);
-  const last=groups[shown ? index : index-1];
-  const longest=Math.max(last ? last.shown-last.first*interval : 0,arrived>thanked ? at-thanked*interval : 0);
-  return {group,local:at-index*seconds,thanked,waiting:arrived-thanked,until:Infinity,longest};
-}
-
-// 智能感谢, told to the player batch by batch as Core tells a run: one scene turns a page of up to 10 names every 2.5 s, each
-// with the names arrived by the time the page before starts to leave. Unlike Core's batches, 星愿之树's pages turn too.
-function smartShow(count,tier,player) {
+// 逐个播放, 联合感谢 and 智能感谢 (mode single, joint, smart), told to the player batch by batch as Core tells a run. 智能感谢 turns a
+// page of up to 10 names every 2.5 s in one scene, each with the names arrived by the time the page before starts to leave; unlike
+// Core's batches, 星愿之树's pages turn too. The other two play the whole scene again for each page, one after another, of one name
+// or of the names arrived by its title's reveal, and without the reading time Core leaves several names.
+function crowdShow(count,tier,mode,player) {
   const {interval,names,take}=senders(count);
   const rounds=names.map((name,i)=>({name,first:i*interval,ready:i*interval}));
+  let done=0;
   const thank=page=>{
-    for(const round of rounds.slice(page.first,page.first+page.names.length)) round.shown=page.shown;
+    for(const round of rounds.slice(done,done+=page.names.length)) round.shown=page.shown;
     return page;
   };
-  let page=thank(player.begin(tier,take(0,reveals[tier])));
-  while(page.first+page.names.length<count)
-    page=thank(player.turn(take(page.first+page.names.length,page.shown+turnEvery-turnFor)));
-  player.last();
-  return {smart:true,rounds,count,interval};
+  const next=cutoff=>mode==='single'?[names[done]]:take(done,cutoff);
+  let page=thank(player.begin(tier,next(reveals[tier])));
+  while(done<count){
+    if(mode==='smart')page=thank(player.turn(next(page.shown+turnEvery-turnFor)));
+    else{
+      player.last(0);
+      page=thank(player.follow(tier,next(page.scene.end+reveals[tier]),0));
+    }
+  }
+  player.last(mode==='smart'?undefined:0);
+  return {smart:mode==='smart',rounds,count,interval};
 }
