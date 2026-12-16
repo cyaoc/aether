@@ -11,7 +11,8 @@ const source = ['whale', 'ocean', 'garden', 'tree', 'score', 'timeline'].map(nam
   + readFileSync(new URL('../../docs/design/gift-animation/mixed.js', import.meta.url), 'utf8');
 
 // The page's scripts and the design package's replays, with an audio context that records the output fade, perform recording
-// each note it is handed that still rings, and the frames of a run played at 30 FPS.
+// each note it is handed that still rings, one handed again with another length in place of the note it rings on as, and the
+// frames of a run played at 30 FPS.
 function score() {
   const fade = [], played = [];
   const node = () => ({
@@ -26,7 +27,14 @@ function score() {
   const ctx = { currentTime: 0, createGain: node, destination: node() };
   const page = vm.createContext({});
   vm.runInContext(source, page);
-  page.perform = (_, output, notes, zero, speed, offset) => played.push(...notes.filter(n => offset - n.at < n.length));
+  const noteId = vm.runInContext('noteId', page);
+  page.perform = (_, output, notes, zero, speed, offset) => {
+    for (const n of notes.filter(n => offset - n.at < n.length)) {
+      const again = played.findIndex(p => noteId(p) === noteId(n) && p.length !== n.length);
+      if (again < 0) played.push(n);
+      else played[again] = n;
+    }
+  };
   let head = 0;
   return {
     fade, played, page, ctx,
@@ -116,11 +124,11 @@ const lengths = vm.runInContext('lengths', score().page);
 const key = n => [n.at.toFixed(6), n.part, n.key, n.gain, n.length.toFixed(6), n.pan].join();
 
 // What the page cannot know before a batch is lit, so plays as if nothing follows: a lone name of 花开为你 or 蝶恋星月 begins its
-// close's accompaniment 2.5 s before the scene would end, before the name is lit; and a 星愿之树 linked to the next scene cuts the
-// notes begun before its name is lit at its own end. 星海鲸梦's cello at its name waits for the answer.
+// close's accompaniment 2.5 s before the scene would end, before the name is lit. 星海鲸梦's cello at its name waits for the answer,
+// and the notes a 星愿之树 begins before its name is lit ring on past its end once the answer links it to the next scene.
 function unknowable(scene, n) {
   const lone = scene.pages.length === 1 && scene.pages[0].names.length === 1;
-  return scene.linked && n.at < scene.shown && (scene.tier === 60 || lone && scene.tier < 50 && n.at >= scene.start + lengths[scene.tier] - 2.5);
+  return scene.linked && n.at < scene.shown && lone && scene.tier < 50 && n.at >= scene.start + lengths[scene.tier] - 2.5;
 }
 
 // The design package's replays (#451): the same batches handed over batch by batch play the notes the whole run arranged ahead

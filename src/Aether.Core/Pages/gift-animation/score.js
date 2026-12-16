@@ -206,39 +206,60 @@ async function loadInstruments(){
   instruments.embers=[{bank:tail,key:60,offset:0}];
 }
 
-// Start sources on the audio clock. Seeking into a note resumes its decay, never its attack.
+// What tells a note from the others of its scene, whatever its length.
+const noteId=n=>[n.at,n.part,n.key,n.gain,n.pan].join();
+
+// The notes of `after` begun before `heard` that ring for another length than the same notes of `before`.
+function regrown(before,after,heard){
+  const was=new Map(before.map(n=>[noteId(n),n.length]));
+  return after.filter(n=>n.at<heard && was.has(noteId(n)) && was.get(noteId(n))!==n.length);
+}
+
+// Start sources on the audio clock. Seeking into a note resumes its decay, never its attack. A note handed over again while it
+// sounds keeps its source and rings to the end of its new length instead (the last stop() is the one that counts).
 function perform(ctx,output,notes,zero,speed,offset,voices){
-  for(const {at,part,key,gain,length,pan} of notes){
+  for(const note of notes){
+    const {at,part,key,gain,length}=note;
     const age=Math.max(0,offset-at);
     if(age>=length)continue;
     const sample=instruments[part].reduce((a,b)=>Math.abs(a.key-key)<Math.abs(b.key-key)?a:b);
     const pitch=2**((key-sample.key)/12), span=Math.min(length,4.94/pitch);
     if(age>=span)continue;
     const when=zero+Math.max(offset,at)/speed, end=zero+(at+span)/speed;
-    const release=Math.min(span*.57,1.32);
-    const source=ctx.createBufferSource(), volume=ctx.createGain();
-    source.buffer=sample.bank;
-    source.playbackRate.value=pitch*speed;
+    const release=Math.min(span*.57,1.32), id=noteId(note);
+    if(!voices.has(id)){
+      const sounding=voice(ctx,output,note.pan);
+      sounding.source.buffer=sample.bank;
+      sounding.source.playbackRate.value=pitch*speed;
+      sounding.source.start(when,sample.offset+age*pitch);
+      sounding.source.onended=()=>voices.delete(id);
+      voices.set(id,sounding);
+    }
+    const {source,volume}=voices.get(id);
+    volume.gain.cancelScheduledValues(when);
     volume.gain.setValueAtTime(gain*Math.min(1,(span-age)/release),when);
     if(end-release/speed>when)volume.gain.setValueAtTime(gain,end-release/speed);
     volume.gain.linearRampToValueAtTime(0,end);
-    source.connect(volume);
-    if(pan){
-      const position=ctx.createStereoPanner();
-      position.pan.value=pan;
-      volume.connect(position).connect(output);
-    }else volume.connect(output);
-    source.start(when,sample.offset+age*pitch);
     source.stop(end);
-    voices.add(source);
-    source.onended=()=>voices.delete(source);
   }
+}
+
+// A source through its own gain, and panned unless it plays in the middle, into the output.
+function voice(ctx,output,pan){
+  const source=ctx.createBufferSource(), volume=ctx.createGain();
+  source.connect(volume);
+  if(pan){
+    const position=ctx.createStereoPanner();
+    position.pan.value=pan;
+    volume.connect(position).connect(output);
+  }else volume.connect(output);
+  return {source,volume};
 }
 
 // A seek rebuilds musical state, but only schedules notes still ringing at the cursor. A scene still open, its last batch
 // not known to be the last, is played up to where that batch is lit and again from there as it grows (#450).
 function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
-  const output=ctx.createGain(), voices=new Set(), enter=musician();
+  const output=ctx.createGain(), voices=new Map(), enter=musician();
   const now=ctx.currentTime, zero=now-offset/speed;
   let finish=zero+groups.at(-1).end/speed, fadeAt;
   output.connect(destination);
@@ -262,19 +283,22 @@ function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
     }
     const ahead=at+.15*speed;
     for(let i=Math.max(index,0);i<groups.length && groups[i].start<=ahead;i++){
-      const group=groups[i];
+      const group=groups[i], cursor=Math.max(offset,(ctx.currentTime-zero)*speed);
       // A scene changes shape as it grows, or as it links to the next one, which a 星愿之树 does without growing.
       const form=group.end+(group.linked?' linked':'');
       if(i!==index || form!==shape){
+        const before=i===index?notes:[];
         if(i!==index)heard=-Infinity;
         index=i;shape=form;
         notes=enter({...group,linked:group.linked??groups[i+1]?.start-group.end<.001});
+        // The notes begun before the answer, which a 星愿之树 linked to the next scene lets ring past its end, ring to their new length.
+        perform(ctx,output,regrown(before,notes,heard),zero,speed,cursor,voices);
       }
       // What follows the batch lit last is known once the page is answered: until then an open scene plays as if it closes, up to
       // the lit moment, and the note shaped by the answer to its first batch waits.
       const asked=group.open && group.pages.length===1 ? notes.find(n=>n.answer)?.at??Infinity : Infinity;
       const until=group.open?Math.min(asked,group.pages.at(-1).shown):Infinity;
-      perform(ctx,output,notes.filter(n=>n.at>=heard && n.at<until),zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
+      perform(ctx,output,notes.filter(n=>n.at>=heard && n.at<until),zero,speed,cursor,voices);
       heard=until;
     }
   }
@@ -286,7 +310,7 @@ function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
       const t=ctx.currentTime;
       output.gain.cancelAndHoldAtTime(t);
       output.gain.linearRampToValueAtTime(0,t+.015);
-      for(const source of voices)source.stop(t+.016);
+      for(const {source} of voices.values())source.stop(t+.016);
     }
   };
 }
