@@ -447,6 +447,8 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("gift_animation:\n  enabled: true\n", "gift_animation:\n  volume: 35\n  enabled: true\n")]
     // (no group: one is made for it at the end, before the Template's missing groups are appended)
     [InlineData("", "gift_animation:\n  volume: 35\n\n")]
+    // (a key written as an alias stands in the group's place, its anchor in another group's)
+    [InlineData("extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  enabled: true\n", "extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  volume: 35\n  enabled: true\n")]
     public void Upgrade_writes_the_gift_animation_volume_first_in_an_empty_group_a_block_one_or_a_new_one(string group, string upgraded)
     {
         Write("format_version: 4\nentry_animation:\n  volume: 35\n" + group);
@@ -455,6 +457,32 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Assert.Equal((null, 4, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
         Assert.StartsWith("format_version: 5\nentry_animation:\n  volume: 35\n" + upgraded, File.ReadAllText(SettingsPath));
+    }
+
+    // (format 4 read no gift_animation.volume: one a file has all the same was no one's choice)
+    [Theory]
+    [InlineData(0, "97", "0")]
+    [InlineData(35, "97  # 我的", "35  # 我的")]
+    public void Upgrade_writes_the_entry_animation_volume_over_a_gift_animation_volume_the_file_already_has(int entry, string gift, string upgraded)
+    {
+        Write($"format_version: 4\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  volume: {gift}\n");
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, entry), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith($"format_version: 5\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  volume: {upgraded}\n", File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
+    public void Upgrade_leaves_a_gift_animation_volume_that_is_the_entry_animations_already()
+    {
+        const string yaml = "format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: 35\n";
+        Write(yaml);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, null, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith(yaml, File.ReadAllText(SettingsPath));
     }
 
     // (the Template's group appended for it has the same 80)
@@ -510,6 +538,10 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("format_version: 2\nother: &shared\n  prankster_keyword: 帮它\ndesktop_pet: *shared\n", 2)]
     [InlineData("format_version: 2\nother: &lines ['发{关键字}']\ndesktop_pet:\n  lines.1.pranksterRecruit: *lines\n", 2)]
     [InlineData("{ desktop_pet: { lucky_percent: 10 } }\n", 1)]
+    // (an explicit key, its colon a line below it: a line written between them would join the key)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n", 4)]
+    // (a volume the file already has, in a group an anchor shares)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\nother: &shared { volume: 97 }\ngift_animation: *shared\n", 4)]
     public void Upgrade_refuses_what_it_cannot_safely_edit_line_by_line_and_leaves_the_file(string yaml, long line)
     {
         Write(yaml);
@@ -1244,7 +1276,8 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("log:\n  level: 2", "log.level", 2)]
     [InlineData("log:\n  level:", "log.level", 2)]
     [InlineData("log: false", "log", 1)]
-    [InlineData("gift_animation:\n  volume: 101", "gift_animation.volume", 2)]
+    // (of the current format: the upgrade to it writes the entry animation's volume over one a file from before has)
+    [InlineData("format_version: 5\ngift_animation:\n  volume: 101", "gift_animation.volume", 3)]
     [InlineData("gift_animation:\n  volume: 80\n  fps: 45", "gift_animation.fps", 3)]
     [InlineData("gift_animation:\n  volume: 80\n  fps: 30 FPS", "gift_animation.fps", 3)]
     [InlineData("gift_animation:\n  volume: 80\n  thanks_single: \"\"", "gift_animation.thanks_single", 3)]

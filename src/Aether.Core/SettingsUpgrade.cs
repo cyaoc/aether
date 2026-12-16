@@ -152,7 +152,14 @@ internal static class SettingsUpgrade
         var lead = at > 0 && !Settings.LineBreaks.Contains(source[at - 1]) ? newline : "";
         return source.Insert(at, lead + text);
 
-        int AfterGroupKey() => LineEnd(source, (int)root.Children.Keys.First(key => key is YamlScalarNode { Value: var name } && name == groupName).End.Index);
+        // Below the line the root writes the group's key on, an alias where it is one. The colon of an explicit key (? name)
+        // stands a line below it, where a line written between them would join the key: that one is refused.
+        int AfterGroupKey()
+        {
+            var key = root.Children.Keys.First(key => key is YamlScalarNode { Value: var name } && name == groupName);
+            int written = WrittenAt(tokens, root, key, path), below = LineEnd(source, written);
+            return tokens.Any(token => token is Tokens.Value && token.Start.Index >= written && token.Start.Index < below) ? below : throw CannotEdit(path, key);
+        }
     }
 
     /// <summary>Format 3 has no 帮它的关键字: a viewer takes the 捣蛋鬼's side with a 小花花 or a danmaku of 2. Its line goes, with
@@ -229,19 +236,27 @@ internal static class SettingsUpgrade
     /// <summary>Format 5 gives the 送礼动画 a volume of its own, which the 进场动画 and 欢迎动画 no longer share: gift_animation.volume
     /// takes entry_animation.volume as format 4 read it, and the Template's comment right above the latter stops saying it covers
     /// the 送礼动画. A file without a gift_animation group is given one only for a volume other than format 4's default of 80: Load
-    /// appends the Template's, with 80, to a file without it.</summary>
+    /// appends the Template's, with 80, to a file without it. Format 4 read no gift_animation.volume, so one a file has all the
+    /// same was no one's choice: it takes the entry animation's too, its scalar alone replaced, as UpgradeV3 replaces one.</summary>
     private static string UpgradeV4(string source, string path)
     {
         source = WithoutGiftInVolumeComment(source, path);
         var root = RootOf(source);
-        // Read as format 4's Definition.Percent read it, frozen here as V0Guards is; a value it refused, it read as 80 too.
-        var volume = Settings.ChildOf(Settings.ChildOf(root, "entry_animation"), "volume") is YamlScalarNode { Value: { } text }
-            && int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var percent)
-            && percent is >= 0 and <= 100 ? percent : V4Volume;
+        // (a value format 4 refused, it read as 80 too)
+        var volume = V4Percent(Settings.ChildOf(Settings.ChildOf(root, "entry_animation"), "volume")) ?? V4Volume;
+        var written = volume.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var gift = Settings.ChildOf(root, "gift_animation");
-        if (Settings.ChildOf(gift, "volume") is not null || gift is null && volume == V4Volume) return source;
-        return WithFirstLine(source, path, "gift_animation", "volume: " + volume.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (gift is not YamlMappingNode group || Settings.ChildOf(group, "volume") is not { } current)
+            return gift is null && volume == V4Volume ? source : WithFirstLine(source, path, "gift_animation", "volume: " + written);
+        if (V4Percent(current) == volume) return source;
+        if (!group.Anchor.IsEmpty) throw CannotEdit(path, group);
+        return Edited(source, [ScalarEdit(Settings.Scan(source), current, written, path)]);
     }
+
+    /// <summary>A volume as format 4's Definition.Percent read it, frozen here as V0Guards is; null for one it refused.</summary>
+    private static int? V4Percent(YamlNode? volume) => volume is YamlScalarNode { Value: { } text }
+        && int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+        && percent is >= 0 and <= 100 ? percent : null;
 
     /// <summary>The Template's comment right above entry_animation.volume, written as format 4 wrote it, says it covers the 进场动画 and
     /// 欢迎动画 only; a comment the user changed stays.</summary>
