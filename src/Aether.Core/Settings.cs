@@ -21,7 +21,7 @@ public sealed partial class Settings
 {
     private const string Template = """
         # 设置文件格式版本，由程序维护
-        format_version: 4
+        format_version: 5
 
         # 日志设置，修改后重启程序生效
         log:
@@ -72,7 +72,7 @@ public sealed partial class Settings
           enabled: false
           # 粉丝团等级门槛：30、40、50 或 60，0 表示不按等级
           fan_club_level: 30
-          # 音量，0 到 100，0 表示静音；进场动画、欢迎动画和送礼动画共用
+          # 音量，0 到 100，0 表示静音；进场动画和欢迎动画共用
           volume: 80
 
         # 动画名单：一行一位，值是 30、40、50、60，0 表示不播，或视频文件名；只在 GUI 里生效
@@ -88,6 +88,10 @@ public sealed partial class Settings
           tier_40_spend: 500
           tier_50_spend: 2000
           tier_60_spend: 10000
+          # 音量，0 到 100，0 表示静音；只管送礼动画
+          volume: 80
+          # 帧率，30 或 60；两种帧率的画面、时长和声音都一样，只差流畅度
+          fps: 30
 
         # 桌宠，只在 GUI 里生效，保存后立即生效；桌宠页 /desktop-pet 加成浏览器素材，放在直播画面一角
         # 改过的台词跟在分组最后，一类一行：lines.角色编号.台词类的英文 id: ["第一句", "第二句"]，没写的类用角色自带的台词
@@ -163,11 +167,15 @@ public sealed partial class Settings
     private static readonly Definition<int> AnimationVolume = Register(Definition.Percent("entry_animation.volume", 80));
     private static readonly Definition<bool> GiftOn = Register(Definition.Boolean("gift_animation.enabled", false));
     private static readonly Definition<int>[] GiftThresholds = GiftTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
+    private static readonly Definition<int> GiftVolume = Register(Definition.Percent("gift_animation.volume", 80));
+    private static readonly Definition<int> GiftFps = Register(Definition.Choice("gift_animation.fps", 30, new[] { 30, 60 }));
     public Setting<bool> EntryAnimationEnabled => Get(AnimationOn);
     public Setting<int> EntryAnimationFanClubLevel => Get(AnimationLevel);
     public Setting<int> EntryAnimationVolume => Get(AnimationVolume);
     public Setting<bool> GiftAnimationEnabled => Get(GiftOn);
     public IReadOnlyList<Setting<int>> GiftAnimationThresholds => GiftThresholds.Select(Get).ToArray();
+    public Setting<int> GiftAnimationVolume => Get(GiftVolume);
+    public Setting<int> GiftAnimationFps => Get(GiftFps);
     private static readonly Definition<bool> DesktopPetOn = Register(Definition.Boolean("desktop_pet.enabled", false));
     private static readonly Definition<IReadOnlyList<string>> PetShowsOff = Register(Definition.TextList("desktop_pet.shows_off", [],
         ids => ids.FirstOrDefault(id => !ShowTable.Current.Shows.Any(show => show.Id == id && show.CanTurnOff)) is { } wrong

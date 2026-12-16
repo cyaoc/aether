@@ -53,7 +53,7 @@ public sealed class EntryAnimationSettingsTests
         var before = File.ReadAllText(Settings.FilePath(h.DataDirectory));
         Assert.Throws<SettingsException>(() => Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.tier_40_spend"] = "100" }, settings));
         Assert.Equal(before, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
-        File.WriteAllText(Settings.FilePath(h.DataDirectory), "gift_animation:\n  tier_40_spend: 100\n");
+        File.WriteAllText(Settings.FilePath(h.DataDirectory), "gift_animation:\n  tier_40_spend: 100\n  volume: 80\n");
         var error = Assert.IsType<SettingsException>(Settings.Load(h.DataDirectory).Error);
         Assert.Equal(2, error.LineNumber);
     }

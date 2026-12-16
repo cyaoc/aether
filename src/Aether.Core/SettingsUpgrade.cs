@@ -7,7 +7,7 @@ namespace Aether.Core;
 
 internal static class SettingsUpgrade
 {
-    internal const int CurrentVersion = 4;
+    internal const int CurrentVersion = 5;
 
     // The 0.2.x spellings, frozen here rather than read from Settings.WelcomeGuards, which may change.
     private static readonly string[] V0Guards = ["关闭", "舰长", "提督", "总督"];
@@ -28,6 +28,12 @@ internal static class SettingsUpgrade
     private const int V3LuckyPercent = 10;
     private const string V4LuckyPercent = "30";
 
+    // The v0.6.9 Template's comment on entry_animation.volume and its default, the last of format 4, and what format 5 writes over
+    // the comment. Frozen as V0Guards is.
+    private const string V4VolumeComment = "# 音量，0 到 100，0 表示静音；进场动画、欢迎动画和送礼动画共用";
+    private const string V5VolumeComment = "# 音量，0 到 100，0 表示静音；进场动画和欢迎动画共用";
+    private const int V4Volume = 80;
+
     internal static string Apply(string source, int version, string path)
     {
         var original = source;
@@ -39,6 +45,7 @@ internal static class SettingsUpgrade
                 1 => UpgradeV1(source, path),
                 2 => UpgradeV2(source, path),
                 3 => UpgradeV3(source, path),
+                4 => UpgradeV4(source, path),
                 _ => throw new InvalidOperationException("缺少设置文件升级步骤。"),
             };
             version++;
@@ -113,21 +120,29 @@ internal static class SettingsUpgrade
 
     /// <summary>The 帮它的关键字 came after format 1, 「捣蛋」 where a file leaves it out, and may be no 盲盒查询 keyword. A file that
     /// leaves it out beside a 盲盒查询 keyword of 「捣蛋」 is given the first of <see cref="V1HelperKeywords"/> no 盲盒查询 keyword
-    /// is (none is the 报名抽奖's default, 「抽奖」), first in its desktop_pet group, an empty one too, or in a new one.</summary>
+    /// is (none is the 报名抽奖's default, 「抽奖」).</summary>
     private static string UpgradeV1(string source, string path)
     {
         var root = RootOf(source);
         var queries = V1BlindBoxQueries.Select(name => (Settings.ChildOf(Settings.ChildOf(root, "blind_box"), name) as YamlScalarNode)?.Value?.Trim()).ToArray();
-        var group = Settings.ChildOf(root, "desktop_pet");
-        if (!queries.Contains("捣蛋") || Settings.ChildOf(group, "prankster_keyword") is not null) return source;
+        if (!queries.Contains("捣蛋") || Settings.ChildOf(Settings.ChildOf(root, "desktop_pet"), "prankster_keyword") is not null) return source;
+        return WithFirstLine(source, path, "desktop_pet", "prankster_keyword: " + V1HelperKeywords.First(keyword => !queries.Contains(keyword)));
+    }
+
+    /// <summary>Writes <paramref name="line"/> first in the group <paramref name="groupName"/>, an empty one too, or in a new one at
+    /// the end.</summary>
+    private static string WithFirstLine(string source, string path, string groupName, string line)
+    {
+        var root = RootOf(source);
         if (root.Style != MappingStyle.Block || !root.Anchor.IsEmpty) throw CannotEdit(path, root);
+        var group = Settings.ChildOf(root, groupName);
         var tokens = Settings.Scan(source);
         var newline = Settings.NewlineOf(source);
         var indent = IndentOf(tokens.OfType<Tokens.BlockMappingStart>().First());
-        var line = "prankster_keyword: " + V1HelperKeywords.First(keyword => !queries.Contains(keyword)) + newline;
+        line += newline;
         var (at, text) = group switch
         {
-            null => ((int)(tokens.OfType<Tokens.DocumentEnd>().FirstOrDefault()?.Start.Index ?? source.Length), indent + "desktop_pet:" + newline + indent + "  " + line),
+            null => ((int)(tokens.OfType<Tokens.DocumentEnd>().FirstOrDefault()?.Start.Index ?? source.Length), indent + groupName + ":" + newline + indent + "  " + line),
             // (every setting of it commented out, which Settings reads as an empty group)
             YamlScalarNode { Style: ScalarStyle.Plain, Value: "" } when group.Anchor.IsEmpty => (AfterGroupKey(), indent + "  " + line),
             YamlMappingNode { Style: MappingStyle.Block } mapping when mapping.Anchor.IsEmpty =>
@@ -137,7 +152,7 @@ internal static class SettingsUpgrade
         var lead = at > 0 && !Settings.LineBreaks.Contains(source[at - 1]) ? newline : "";
         return source.Insert(at, lead + text);
 
-        int AfterGroupKey() => LineEnd(source, (int)root.Children.Keys.First(key => key is YamlScalarNode { Value: "desktop_pet" }).End.Index);
+        int AfterGroupKey() => LineEnd(source, (int)root.Children.Keys.First(key => key is YamlScalarNode { Value: var name } && name == groupName).End.Index);
     }
 
     /// <summary>Format 3 has no 帮它的关键字: a viewer takes the 捣蛋鬼's side with a 小花花 or a danmaku of 2. Its line goes, with
@@ -209,6 +224,34 @@ internal static class SettingsUpgrade
         if (atV3Default) edits.Add(ScalarEdit(tokens, value, V4LuckyPercent, path));
         if (comment is not null) edits.Add(((int)comment.Start.Index, (int)(comment.End.Index - comment.Start.Index), V4LuckyComment));
         return Edited(source, edits);
+    }
+
+    /// <summary>Format 5 gives the 送礼动画 a volume of its own, which the 进场动画 and 欢迎动画 no longer share: gift_animation.volume
+    /// takes entry_animation.volume as format 4 read it, and the Template's comment right above the latter stops saying it covers
+    /// the 送礼动画. A file without a gift_animation group is given one only for a volume other than format 4's default of 80: Load
+    /// appends the Template's, with 80, to a file without it.</summary>
+    private static string UpgradeV4(string source, string path)
+    {
+        source = WithoutGiftInVolumeComment(source, path);
+        var root = RootOf(source);
+        // Read as format 4's Definition.Percent read it, frozen here as V0Guards is; a value it refused, it read as 80 too.
+        var volume = Settings.ChildOf(Settings.ChildOf(root, "entry_animation"), "volume") is YamlScalarNode { Value: { } text }
+            && int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+            && percent is >= 0 and <= 100 ? percent : V4Volume;
+        var gift = Settings.ChildOf(root, "gift_animation");
+        if (Settings.ChildOf(gift, "volume") is not null || gift is null && volume == V4Volume) return source;
+        return WithFirstLine(source, path, "gift_animation", "volume: " + volume.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The Template's comment right above entry_animation.volume, written as format 4 wrote it, says it covers the 进场动画 and
+    /// 欢迎动画 only; a comment the user changed stays.</summary>
+    private static string WithoutGiftInVolumeComment(string source, string path)
+    {
+        if (Settings.ChildOf(RootOf(source), "entry_animation") is not YamlMappingNode group
+            || group.Children.Keys.FirstOrDefault(key => key is YamlScalarNode { Value: "volume" }) is not { } key) return source;
+        var tokens = Settings.Scan(source);
+        var comment = CommentAbove(tokens, source, LineStart(source, WrittenAt(tokens, group, key, path)), V4VolumeComment);
+        return comment is null ? source : Edited(source, [((int)comment.Start.Index, (int)(comment.End.Index - comment.Start.Index), V5VolumeComment)]);
     }
 
     /// <summary>Where <paramref name="group"/> writes <paramref name="key"/>. An aliased key's node has the place of its anchor,
