@@ -115,7 +115,7 @@ function asThePagePlays(s, calls) {
     page = run[name](...args) ?? page;
     if (name !== 'begin' && name !== 'follow') continue;
     s.ctx.currentTime = page.start;
-    band = s.page.concert(s.ctx, run.timeline.scenes, page.start);
+    band = s.page.concert(s.ctx, run.timeline.scenes, { offset: page.start });
   }
   playTo(run.timeline.total);
 }

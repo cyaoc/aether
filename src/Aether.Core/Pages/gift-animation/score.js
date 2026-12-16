@@ -258,7 +258,7 @@ function voice(ctx,output,pan){
 
 // A seek rebuilds musical state, but only schedules notes still ringing at the cursor. A scene still open, its last batch
 // not known to be the last, is played up to where that batch is lit and again from there as it grows (#450).
-function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
+function concert(ctx,groups,{offset=0,speed=1,destination=ctx.destination}={}){
   const output=ctx.createGain(), voices=new Map(), enter=musician();
   const now=ctx.currentTime, zero=now-offset/speed;
   let finish=zero+groups.at(-1).end/speed, fadeAt;

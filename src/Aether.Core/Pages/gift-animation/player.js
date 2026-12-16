@@ -446,7 +446,7 @@ function resync() {
   if(playing && audible && elapsed<total){
     // The scene keeps its own clock. The music joins it where it is once the audio clock runs, which a streaming software
     // blocking the sound never lets it: the audio's start resyncs (setSound).
-    if(sound.state==='running')band=concert(sound,parts,elapsed+Math.max(0,performance.now()-then)*.001*speed,speed,master);
+    if(sound.state==='running')band=concert(sound,parts,{offset:elapsed+Math.max(0,performance.now()-then)*.001*speed,speed,destination:master});
     else sound.resume().catch(()=>{});
   }else{
     // Let the 15 ms fade finish before suspending the audio clock.
