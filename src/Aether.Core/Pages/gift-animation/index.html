@@ -44,7 +44,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     step() {},
     // Also called for the frames the player draws as it loads, when a run that came early waits for it.
     frame(at) {
-      if (!run?.playing || run.lit || at < giftPlayer.litAt()) return;
+      if (!run?.playing || run.lit || at < run.page.shown) return;
       run.lit = true;
       report({ event: 'lit', run: run.id, batch: run.batch });
     },
@@ -77,8 +77,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       if (run !== current) return;
       giftPlayer.setSound(message.volume > 0);
       giftPlayer.setVolume(message.volume / 100);
-      giftPlayer.rename(message.names[0]);
-      giftPlayer.show(message.tier, null);
+      current.page = giftPlayer.begin(message.tier, message.names);
       giftPlayer.paint(0);
       canvas.style.visibility = 'visible';
       giftPlayer.play();
@@ -91,12 +90,18 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   events.addEventListener('stop', event => {
     if (run?.id === JSON.parse(event.data).run) clear();
   });
-  // Only a run's first batch starts it here.
+  // Nothing follows the batch lit last: the run closes after it.
+  events.addEventListener('last', event => {
+    if (run?.playing && run.id === JSON.parse(event.data).run) giftPlayer.last();
+  });
+  // A run's first batch starts it here; each later one of the run playing here is lit in turn.
   events.onmessage = event => {
     const message = JSON.parse(event.data);
-    if (message.batch !== 1) return;
-    clear();
-    start(message);
+    if (message.batch === 1) {
+      clear();
+      start(message);
+    } else if (run?.playing && run.id === message.run)
+      Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.names) });
   };
   // The player draws in animation frames, where start cannot catch what goes wrong.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });

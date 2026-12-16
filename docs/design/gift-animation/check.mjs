@@ -363,7 +363,7 @@ if(process.argv.includes('--browser')){
     const groups=${JSON.stringify(sequence)};
     const rateHz=24000, cut=groups.at(-1).start;
     const ctx=new OfflineAudioContext(2,rateHz*2,rateHz);
-    concert(ctx,groups,groups.at(-1).end,cut-1).advance(cut+1);
+    concert(ctx,groups,cut-1).advance(cut+1);
     const audio=await ctx.startRendering();
     for(let i=rateHz/2;i<rateHz*1.5;i+=rateHz/10){
       let power=0;

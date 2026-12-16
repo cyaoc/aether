@@ -414,7 +414,7 @@ function resync() {
   const total=test?.total??duration;
   if(playing && audible && elapsed<total){
     sound.resume();
-    band=concert(sound,parts,total,elapsed,speed,master);
+    band=concert(sound,parts,elapsed,speed,master);
   }else{
     // Let the 15 ms fade finish before suspending the audio clock.
     suspendAudio=setTimeout(()=>sound.suspend(),50);
@@ -487,6 +487,16 @@ function activate(value) {
   group=undefined;
 }
 
+// A batch more for the run, which ends after it until another one comes; its scene stays open for the score until last().
+function addBatch(names) {
+  const scene=test.scenes.at(-1), page=addPage(scene,names);
+  closeScene(scene,false);
+  scene.open=true;
+  test.groups.push(page);
+  test.total=scene.end;
+  return page;
+}
+
 function setView(tall) {
   portrait=tall;
   app.renderer.resize(tall?1080:1920,tall?1920:1080);
@@ -555,8 +565,20 @@ const giftPlayer={
     else parts=[{tier,start:0,shown:reveals[tier]+1.23,end:test?.total??duration,extra:test?.extra??0}];
     if(!test) setName();
   },
-  // When the solo name is fully written, which the gift animation page reports.
-  litAt:()=>parts[0].shown,
+  // A run arranged batch by batch, as Core picks them for the gift animation page: begin opens the scene with the first batch,
+  // batch turns the page to each later one, and last says nothing follows. Each batch's page says when its names are lit.
+  begin(value,names) {
+    giftPlayer.show(value,{mixed:true,scenes:[openScene(value,0)],groups:[],rounds:[]},mixedProgress);
+    return addBatch(names);
+  },
+  batch(names) {
+    const page=addBatch(names);
+    // Drafted while the batch before it is lit. The first turn also redraws that batch: its fixed lines move to a layer of their own.
+    if(page.scene.pages.length===2)setName();
+    else upcoming=draftTitle(page);
+    return page;
+  },
+  last(){test.scenes.at(-1).open=false;},
   paint,
   play:()=>run(true),
   stop:()=>run(false),
