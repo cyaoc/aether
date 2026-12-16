@@ -5,8 +5,9 @@ const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
 let tier, duration, frames, test, group, elapsed=0;
 let time = 0, playing = false, then, bg, caption, sound, master, band, parts;
-// Set through giftPlayer: what the player reports to, the solo name, how the timeline is read and what lies behind the scene.
-let host, soloName, progressOf, backdrop='clear', audible=false, speed=1;
+// Set through giftPlayer: what the player reports to, the solo name, how the timeline is read and arranged, and what lies behind
+// the scene.
+let host, soloName, progressOf, arranged, backdrop='clear', audible=false, speed=1;
 
 let portrait=false;
 const view=new Float32Array(4), pageBox=new Float32Array(2), inkShaders=[];
@@ -19,7 +20,7 @@ const draft=paper.cloneNode();
 const trimPaper=tallPaper.cloneNode();
 let upcoming, trim, trimKey;
 // The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
-const pagesOf=page=>page?.scene?.pages ?? (test?.smart ? test.groups : null);
+const pagesOf=page=>page?.scene?.pages;
 const rotating=page=>pagesOf(page)?.length>1;
 // Later batches are unknown while a page is lit, so the fixed lines follow the pages shown so far.
 function banner(page){
@@ -487,13 +488,11 @@ function activate(value) {
   group=undefined;
 }
 
-// A batch more for the run, which ends after it until another one comes; its scene stays open for the score until last().
-function addBatch(names) {
-  const scene=test.scenes.at(-1), page=addPage(scene,names);
-  closeScene(scene,false);
-  scene.open=true;
-  test.groups.push(page);
-  test.total=scene.end;
+// A batch added while the one before is lit: drafted ahead, but a scene's first turn also redraws the batch on screen, whose
+// fixed lines move to a layer of their own.
+function drafted(page) {
+  if(page.scene.pages.length===2)setName();
+  else upcoming=draftTitle(page);
   return page;
 }
 
@@ -561,24 +560,22 @@ const giftPlayer={
     activate(value);
     test=timeline;progressOf=progress;
     if(test?.mixed)parts=test.scenes;
-    else if(test && !test.smart)parts=test.groups.map(({start,shown})=>({tier,start,shown,end:start+duration}));
-    else parts=[{tier,start:0,shown:reveals[tier]+1.23,end:test?.total??duration,extra:test?.extra??0}];
+    else if(test)parts=test.groups.map(({start,shown})=>({tier,start,shown,end:start+duration}));
+    else parts=[{tier,start:0,shown:reveals[tier]+1.23,end:duration}];
     if(!test) setName();
   },
-  // A run arranged batch by batch, as Core picks them for the gift animation page: begin opens the scene with the first batch,
-  // batch turns the page to each later one, and last says nothing follows. Each batch's page says when its names are lit.
-  begin(value,names) {
-    giftPlayer.show(value,{mixed:true,scenes:[openScene(value,0)],groups:[],rounds:[]},mixedProgress);
-    return addBatch(names);
+  // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see
+  // arrange in timeline.js): begin starts a timeline of its own, follow puts the next run on it, batch adds each later batch,
+  // turn adds one to the scene playing, and last says nothing follows. Each batch's page says when its names are lit.
+  begin(value,names,at) {
+    arranged=arrange();
+    giftPlayer.show(value,arranged.timeline,mixedProgress);
+    return arranged.begin(value,names,at);
   },
-  batch(names) {
-    const page=addBatch(names);
-    // Drafted while the batch before it is lit. The first turn also redraws that batch: its fixed lines move to a layer of their own.
-    if(page.scene.pages.length===2)setName();
-    else upcoming=draftTitle(page);
-    return page;
-  },
-  last(){test.scenes.at(-1).open=false;},
+  follow:(value,names,gap)=>arranged.follow(value,names,gap),
+  batch:(value,names)=>drafted(arranged.batch(value,names)),
+  turn:names=>drafted(arranged.turn(names)),
+  last:()=>arranged.last(),
   paint,
   play:()=>run(true),
   stop:()=>run(false),

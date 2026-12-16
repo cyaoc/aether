@@ -25,6 +25,15 @@
     for(const v of new Uint32Array(readFrame(canvas).buffer))h=Math.imul(h^v,0x01000193);
     return (h>>>0).toString(16).padStart(8,'0');
   };
+  // Every batch lit and turned in, every stardust bridge from both sides, and the exit of every run, as far as the batches
+  // handed over so far tell: an open scene's end is not known yet.
+  window.mixedMoments=()=>test.scenes.flatMap((scene,i)=>[
+    ...scene.pages.flatMap((page,k)=>[
+      ...(k?[[i+'.'+k+'-turn',page.start+.2]]:[]),
+      [i+'.'+k+'-lit',page.shown+.1]]),
+    ...(scene.open?[]:scene.linked?[[i+'-bridge-out',scene.end-.15],[i+'-bridge-in',scene.end+.15]]
+      :[[i+'-exit',scene.start+scene.extra+departAt[scene.tier]+.3]])
+  ]);
   // A single viewer's scene forming, lit, at its fireworks and leaving.
   window.soloMoments=tier=>[['forming',reveals[tier]/2],['lit',reveals[tier]+1.3],
     ['fireworks',{30:2.84,40:3.76,50:5.33,60:6.62}[tier]],['exit',departAt[tier]+.3]];

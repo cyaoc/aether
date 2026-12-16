@@ -115,7 +115,14 @@ runInNewContext(source+'\nfireworks(add)',{add(count,sample,motion,from){
 assert.equal(tips.size,16);
 for(const tip of tips)assert(rays.has(tip),'detached burst');
 
-const {simulation,progress}=runInNewContext(readFileSync(new URL('crowds.js',import.meta.url),'utf8')+'\n({simulation,progress})');
+const demo=['crowds','mixed'].map(name=>readFileSync(new URL(name+'.js',import.meta.url),'utf8')).join('\n');
+const {simulation,progress,smartShow,settle,mixedShow,mixedProgress,extraTime,arrange}=runInNewContext(source+demo+
+  '\n({simulation,progress,smartShow,settle,mixedShow,mixedProgress,extraTime,arrange})');
+// A run of the demo's, its batches handed to the arrangement the player draws, here without drawing it.
+const arranged=(show,...args)=>{
+  const run=arrange();
+  return Object.assign(run.timeline,show(...args,run));
+};
 for(const [seconds,reveal] of [[5,1.91],[6,2.54],[8,3.97],[9,4.85]]) {
   for(const count of [10,50,100]) for(const joint of [false,true]){
     const test=simulation(count,joint?'joint':'single',seconds,reveal);
@@ -139,12 +146,12 @@ for(const [seconds,reveal] of [[5,1.91],[6,2.54],[8,3.97],[9,4.85]]) {
 
 for(const [tier,seconds,reveal] of [[30,5,1.91],[40,6,2.54],[50,8,3.97],[60,9,4.85]]) {
   for(const count of [1,2,3,4,5,6,10,13,50,100]){
-    const test=simulation(count,'smart',seconds,reveal);
+    const test=arranged(smartShow,count,tier), [scene]=test.scenes;
     assert.equal(new Set(test.groups.flatMap(g=>g.names)).size,count);
     assert.equal(test.groups.length,Math.ceil(count/10));
-    assert(Math.abs(progress(test,test.total).local-seconds)<1e-6);
-    const exit=progress(test,departAt[tier]+test.extra);
-    assert(departAt[tier]>=test.hold+.9 && departAt[tier]<seconds-.5);
+    assert(Math.abs(mixedProgress(test,test.total).local-seconds)<1e-6);
+    const exit=mixedProgress(test,departAt[tier]+scene.extra);
+    assert(departAt[tier]>=scene.hold+.9 && departAt[tier]<seconds-.5);
     assert.equal(exit.group,test.groups.at(-1));
     assert(Math.abs(exit.local-departAt[tier])<1e-6,'name departure follows the final page');
     if(count===1)assert.equal(test.total,seconds);
@@ -154,23 +161,21 @@ for(const [tier,seconds,reveal] of [[30,5,1.91],[40,6,2.54],[50,8,3.97],[60,9,4.
       if(i){
         assert(Math.abs(g.shown-test.groups[i-1].shown-2.5)<1e-6);
         for(const at of [g.start-.01,g.start,g.shown]) {
-          assert(Math.abs(progress(test,at).local-test.hold)<1e-6);
+          assert(Math.abs(mixedProgress(test,at).local-scene.hold)<1e-6);
         }
       }
-      const state=progress(test,g.shown);
+      const state=mixedProgress(test,g.shown);
       assert.equal(state.thanked,g.first+g.names.length);
-      assert.equal(progress(test,g.shown-.01).thanked,g.first);
+      assert.equal(mixedProgress(test,g.shown-.01).thanked,g.first);
       assert(state.longest>=longest && state.longest<=25);
       longest=state.longest;
     }
-    assert.equal(progress(test,test.total).waiting,0);
-    assert.equal(progress(test,0).local,0);
+    assert.equal(mixedProgress(test,test.total).waiting,0);
+    assert.equal(mixedProgress(test,0).local,0);
   }
 }
 
-const {settle,mixedShow,mixedProgress,extraTime}=runInNewContext(source+readFileSync(new URL('mixed.js',import.meta.url),'utf8')+
-  '\n({settle,mixedShow,mixedProgress,extraTime})');
-const mix=mixedShow({30:5,40:6,50:8,60:9},reveals);
+const mix=arranged(mixedShow,{30:5,40:6,50:8,60:9},reveals,'original');
 const byName=name=>mix.rounds.find(r=>r.name===name);
 assert.equal(byName('栗子').spend,100);
 assert.equal(byName('栗子').ready,5);
@@ -216,7 +221,7 @@ function checkShow(show){
 }
 checkShow(mix);
 // Thirteen flowers turn one page, the tree cuts in, eight butterflies turn one, and a lone whale is joined by two.
-const relay=mixedShow({30:5,40:6,50:8,60:9},reveals,'relay');
+const relay=arranged(mixedShow,{30:5,40:6,50:8,60:9},reveals,'relay');
 checkShow(relay);
 assert.deepEqual(Array.from(relay.scenes,s=>[s.tier,...s.pages.map(p=>p.names.length)]),[[30,10,3],[60,1],[40,6,2],[50,1,2]]);
 assert.deepEqual(Array.from(relay.scenes,s=>s.linked),[true,true,false,false]);
@@ -314,13 +319,13 @@ const flowers=mix.scenes.map(musician()).filter((_,i)=>mix.scenes[i].tier===30);
 const melody=notes=>Array.from(notes.filter(n=>n.part==='key' && n.gain>=.2 && n.key>=69),n=>n.key);
 assert.deepEqual(melody(flowers[0]),[69,74,74]);
 assert.deepEqual(melody(flowers[1]),[76,74,69]);
-const peaks=mixedShow(lengths,reveals,'peaks');
+const peaks=arranged(mixedShow,lengths,reveals,'peaks');
 assert.deepEqual(Array.from(peaks.scenes,s=>s.tier),[60,60,60,30]);
 checkShow(peaks);
 assert(peaks.scenes.slice(0,3).every(s=>s.linked));
 const repeated=peaks.scenes.flatMap(musician());
 assert.deepEqual(finale(repeated),[['burst',3+6.57],['embers',3+6.79]]);
-const pause=mixedShow(lengths,reveals,'pause');
+const pause=arranged(mixedShow,lengths,reveals,'pause');
 checkShow(pause);
 assert.deepEqual(Array.from(pause.scenes,s=>s.linked),[false,false,true,false]);
 for(const [i,gap] of [[1,1.2],[2,5]]){
@@ -335,13 +340,13 @@ const resume=pause.scenes.map(musician());
 assert(resume[0].some(n=>n.part==='harp' && n.key===66 && near(n.at,3+5.12)));
 assert(near(resume[1].find(n=>n.part==='cello' && n.key<=45).at,10.62));
 assert.equal(resume[2].find(n=>n.part==='cello' && n.key<=45).at,pause.scenes[2].start+.12);
-const shuffled=mixedShow(lengths,reveals,'shuffle');
+const shuffled=arranged(mixedShow,lengths,reveals,'shuffle');
 assert.deepEqual(Array.from(shuffled.groups,g=>g.tier).sort(),[30,30,40,50,60]);
 checkShow(shuffled);
 // Two flowers in a row share one scene. Every other neighbour is joined by stardust.
 assert(shuffled.scenes.slice(0,-1).every(s=>s.linked) && shuffled.scenes.every(s=>s.pages.length===1 || s.tier===30));
 for(let i=0;i<200;i++){
-  const any=mixedShow(lengths,reveals,'shuffle');
+  const any=arranged(mixedShow,lengths,reveals,'shuffle');
   assert(any.scenes.slice(0,-1).every(s=>s.linked) && any.groups.length===5);
 }
 assert.equal(mixedProgress(shuffled,shuffled.total).thanked,5);

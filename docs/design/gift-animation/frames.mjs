@@ -21,16 +21,8 @@ const probe=`(async()=>{
   };
   const smart=()=>{
     const [first,second]=test.groups;
-    return [['lit',first.shown+.1],['turn',second.start+.2],['lit-2',second.shown+.1],['exit',departAt[30]+test.extra+.3]];
+    return [['lit',first.shown+.1],['turn',second.start+.2],['lit-2',second.shown+.1],['exit',departAt[30]+test.scenes[0].extra+.3]];
   };
-  // Every batch lit and turned in, every stardust bridge from both sides, and the exit of every run.
-  const mixed=()=>test.scenes.flatMap((scene,i)=>[
-    ...scene.pages.flatMap((page,k)=>[
-      ...(k?[[i+'.'+k+'-turn',page.start+.2]]:[]),
-      [i+'.'+k+'-lit',page.shown+.1]]),
-    ...(scene.linked?[[i+'-bridge-out',scene.end-.15],[i+'-bridge-in',scene.end+.15]]
-      :[[i+'-exit',scene.start+scene.extra+departAt[scene.tier]+.3]])
-  ]);
   const lines=[];
   // Choosing a show starts it at 0; one tick then lands on each moment, in order.
   const record=(key,moments)=>{
@@ -54,7 +46,7 @@ const probe=`(async()=>{
     record(key+' smart-13',smart());
     for(const scenario of ['original','relay']){
       pick('#scenario',scenario);
-      record(key+' '+scenario,mixed());
+      record(key+' '+scenario,mixedMoments());
     }
   }
   return lines;

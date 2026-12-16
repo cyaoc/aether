@@ -81,8 +81,10 @@ function audition(lengths,reveals,mode){
   });
 }
 
-function mixedShow(lengths,reveals,mode='original'){
-  const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice(), scenes=[], groups=[];
+// Plays Core for the player: hands it each batch the moment the one before is lit, and once a run has closed, opens the next
+// with the rounds settled after it, on the same timeline. The player is giftPlayer, or in check.mjs the arrangement alone.
+function mixedShow(lengths,reveals,mode,player){
+  const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice();
   const cap={30:10,40:6,50:3,60:1};
   // The next batch is chosen the moment the current one is lit, from the rounds settled by then.
   function pick(at){
@@ -95,23 +97,22 @@ function mixedShow(lengths,reveals,mode='original'){
     for(const r of batch)pending.splice(pending.indexOf(r),1);
     return {tier,batch,picked:at,reason:aged?'久候优先':ready.some(r=>r.tier<tier)?'高档优先':'按序致谢'};
   }
-  let free=0, next;
-  while(next || pending.length){
-    const start=next?free:Math.max(free,pending[0].ready);
-    next??=pick(start);
-    const scene=openScene(next.tier,start);
-    // The tree always plays whole. The other scenes stay and turn the page.
-    do{
-      const page=addPage(scene,next.batch.map(r=>r.name),next.picked,next.reason);
+  const names=next=>next.batch.map(r=>r.name);
+  let page;
+  while(pending.length){
+    const free=page?.scene.end??0, start=Math.max(free,pending[0].ready);
+    let next=pick(start);
+    page=page ? player.follow(next.tier,names(next),start-free) : player.begin(next.tier,names(next),start);
+    for(;;){
+      Object.assign(page,{picked:next.picked,reason:page.first?'同档换批':next.reason});
       for(const r of next.batch)r.shown=page.shown;
-      groups.push(page);
       next=pick(page.shown);
-    }while(next && next.tier===scene.tier && scene.tier!==60);
-    closeScene(scene,!!next);
-    free=scene.end;
-    scenes.push(scene);
+      if(!next)break;
+      page=player.batch(next.tier,names(next));
+    }
+    player.last();
   }
-  return {mixed:true,gifts,rounds,scenes,groups,count:rounds.length,total:free};
+  return {gifts,rounds,count:rounds.length};
 }
 
 function setupMixed(show){

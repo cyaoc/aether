@@ -6,7 +6,7 @@ const flip = () => playing ? giftPlayer.stop() : giftPlayer.play();
 let sampleAt=0, samples=0, cpu=0;
 // The readouts follow every frame the player draws.
 function showFrame(at,state,begin) {
-  if(test?.mixed) updateMixed(test,at,at<state.group.start || state.idle?null:state.group);
+  if(test?.gifts) updateMixed(test,at,at<state.group.start || state.idle?null:state.group);
   const now=performance.now();
   if(playing){
     if(!sampleAt) sampleAt=now;
@@ -32,11 +32,14 @@ function showRun(on) {
   $('#play').textContent=on?'暂停':'播放';
 }
 
-function choose(value,count=test?.mixed ? 0 : test?.count) {
+function choose(value,count=test?.gifts ? 0 : test?.count) {
   const mode=$('[data-mode][aria-pressed=true]').dataset.mode;
   const mix=count==='mix';
-  const timeline=mix ? mixedShow(lengths,reveals,$('#scenario').value) : count ? simulation(count,mode,lengths[value],reveals[value]) : null;
-  giftPlayer.show(value,timeline,mix ? mixedProgress : progress);
+  // The mixed replay and 智能感谢 hand the player their batches as Core does; the other modes arrange their plays ahead.
+  if(mix || count && mode==='smart'){
+    const run=mix ? mixedShow(lengths,reveals,$('#scenario').value,giftPlayer) : smartShow(count,value,giftPlayer);
+    Object.assign(test,run);
+  }else giftPlayer.show(value,count ? simulation(count,mode,lengths[value],reveals[value]) : null,progress);
   $('main').classList.toggle('mixing',mix);
   $('#mix').ariaPressed=String(mix);
   if(mix){

@@ -1,6 +1,6 @@
-// A run's timeline: its scenes, the 一批 each one lights, and where the run is at a moment. The design package's mixed show
-// arranges a whole timeline ahead; the gift animation page adds each batch as Core picks it. Loaded after ocean.js and before
-// player.js; it touches no page, so check.mjs runs it in Node.
+// A run's timeline: its scenes, the 一批 each one lights, and where the run is at a moment. The gift animation page adds each
+// batch as Core picks it; the design package's demo hands over its whole replay the same way before it plays. Loaded after
+// ocean.js and before player.js; it touches no page, so check.mjs runs it in Node.
 const lengths={30:5,40:6,50:8,60:9};
 // Seconds a linked scene holds its names before the stardust takes over.
 const extraTime={30:1.3,40:1,50:.5,60:0};
@@ -11,12 +11,14 @@ function openScene(tier,start){
   return {tier,start,hold,shown:start+hold,pages:[]};
 }
 
-// The scene's next batch: the first is lit with the scene's title, each later one 2.5 s after the one before.
-function addPage(scene,names,picked,reason){
+// A later batch is lit 2.5 s after the one before, the names before it leaving in the last 0.4 s.
+const turnEvery=2.5, turnFor=.4;
+
+// The scene's next batch: the first is lit with the scene's title, each later one turnEvery after the one before.
+function addPage(scene,names){
   const first=scene.pages.reduce((n,p)=>n+p.names.length,0), before=scene.pages.at(-1);
-  const shown=before?before.shown+2.5:scene.shown;
-  const page={tier:scene.tier,scene,first,shown,start:first?shown-.4:scene.start,picked,
-    reason:first?'同档换批':reason,names};
+  const shown=before?before.shown+turnEvery:scene.shown;
+  const page={tier:scene.tier,scene,first,shown,start:first?shown-turnFor:scene.start,names};
   scene.pages.push(page);
   return page;
 }
@@ -29,6 +31,43 @@ function closeScene(scene,linked){
   const tail=linked?extraTime[scene.tier]:people===1?0:last.names.length<=6?2:1.25;
   scene.extra=last.shown-scene.shown+tail;
   scene.end=scene.start+lengths[scene.tier]+scene.extra;
+}
+
+// A timeline arranged batch by batch, as Core tells the gift animation page each batch once the one before is lit, and the
+// demo tells them in Core's place: the player draws what this arranges, and check.mjs reads it in Node. begin opens the run
+// with its scene `at` seconds in; follow opens a later run `gap` seconds after the timeline's end; batch adds a later batch,
+// turning the page in the scene of its 送礼档 or opening a scene of its own from the stardust, as a 星愿之树 always does; turn
+// adds one to the scene playing whatever its 送礼档, for the demo's same-tier stress test; last says nothing follows. A scene
+// stays open while its last batch may not be the last, and each batch's page says when its names are lit.
+function arrange(){
+  const timeline={mixed:true,scenes:[],groups:[],rounds:[],total:0};
+  function open(tier,start){
+    const scene=openScene(tier,start);
+    timeline.scenes.push(scene);
+    return scene;
+  }
+  function light(scene,names){
+    const page=addPage(scene,names);
+    closeScene(scene,false);
+    scene.open=true;
+    timeline.groups.push(page);
+    timeline.total=scene.end;
+    return page;
+  }
+  return {
+    timeline,
+    begin:(tier,names,at=0)=>light(open(tier,at),names),
+    follow:(tier,names,gap)=>light(open(tier,timeline.total+gap),names),
+    turn:names=>light(timeline.scenes.at(-1),names),
+    batch(tier,names){
+      const scene=timeline.scenes.at(-1);
+      if(tier===scene.tier && tier!==60)return light(scene,names);
+      closeScene(scene,true);
+      scene.open=false;
+      return light(open(tier,scene.end),names);
+    },
+    last(){timeline.scenes.at(-1).open=false;},
+  };
 }
 
 function mixedProgress(test,at){

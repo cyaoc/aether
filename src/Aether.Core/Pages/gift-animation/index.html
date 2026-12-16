@@ -102,7 +102,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       clear();
       start(message);
     } else if (run?.playing && run.id === message.run)
-      Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.names) });
+      Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.tier, message.names) });
   };
   // The player draws in animation frames, where start cannot catch what goes wrong.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });
