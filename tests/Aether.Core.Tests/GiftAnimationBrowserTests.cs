@@ -17,13 +17,7 @@ public sealed class GiftAnimationBrowserTests
         // The 进场动画's volume is not the 送礼动画's.
         await h.ApplySettingsAsync(("gift_animation.volume", "40"), ("entry_animation.volume", "90"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
-        await using var browser = new ChromeBrowser();
-        await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress, width, height);
-        await Eventually.TrueAsync(() => h.Client.WebService.Status.GiftAnimationConnections == 1);
-        // A streaming software lets the page play sound unasked, and the scene follows the sound's clock; a click lets headless
-        // Chrome play it too.
-        foreach (var type in new[] { "mousePressed", "mouseReleased" })
-            await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
+        await using var browser = await OpenAudibleAsync(h, width, height);
         foreach (var tier in GiftTier.All)
         {
             await h.Client.GiftAnimation.TestPlayAsync(tier, nickname);
@@ -186,11 +180,7 @@ public sealed class GiftAnimationBrowserTests
     {
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "100"), ("entry_animation.volume", "10"));
-        await using var browser = new ChromeBrowser();
-        await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress);
-        await Eventually.TrueAsync(() => h.Client.WebService.Status.GiftAnimationConnections == 1);
-        foreach (var type in new[] { "mousePressed", "mouseReleased" })
-            await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
+        await using var browser = await OpenAudibleAsync(h);
         await browser.EvaluateAsync("""
             (()=>{
               window.notes=[];
@@ -211,6 +201,18 @@ public sealed class GiftAnimationBrowserTests
         Assert.NotEmpty(played[0]);
         Assert.Equal(played[0], played[1]);
         Assert.Empty(browser.Errors);
+    }
+
+    /// <summary>The 送礼动画页 opened and clicked. A streaming software lets the page play sound unasked, and the scene follows the
+    /// sound's clock; a click lets headless Chrome play it too.</summary>
+    private static async Task<ChromeBrowser> OpenAudibleAsync(WatchHarness h, int width = 1920, int height = 1080)
+    {
+        var browser = new ChromeBrowser();
+        await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress, width, height);
+        await Eventually.TrueAsync(() => h.Client.WebService.Status.GiftAnimationConnections == 1);
+        foreach (var type in new[] { "mousePressed", "mouseReleased" })
+            await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
+        return browser;
     }
 
     /// <summary>The 送礼动画页 opened with <paramref name="script"/> run before its own scripts.</summary>
