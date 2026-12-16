@@ -73,9 +73,29 @@ button:disabled{opacity:.42;cursor:default}
   .mixing #mixPanel{display:flex}#stops,#receipts{width:100%}
   #tiers{display:grid;grid-template-columns:repeat(4,1fr);width:100%}#mix{grid-column:1/-1}#tiers button{white-space:nowrap;padding:6px 1px}
 }
+.portrait #screen:not(:fullscreen){aspect-ratio:9/16;width:min(100%,max(285px,calc((100svh - 300px)*9/16)));margin:auto}
+#screen:fullscreen canvas{height:100vh}
+@media(min-width:1001px) and (min-height:681px){
+  main.portrait{display:grid;grid-template-columns:min(41vw,calc((100svh - 48px)*9/16)) minmax(0,1fr);grid-template-rows:1fr auto auto auto auto 1fr;align-content:center;column-gap:32px;width:min(94vw,calc((100svh - 48px)*9/16 + 720px))}
+  .portrait #board,.portrait #board>div{display:contents}
+  .portrait #screen:not(:fullscreen){grid-column:1;grid-row:1/7;width:100%}
+  .portrait header,.portrait footer,.portrait .transport,.portrait #lab,.portrait #mixPanel{grid-column:2}
+  .portrait header{align-self:end;gap:18px}
+  .portrait #tiers{flex-wrap:wrap}
+  .portrait #tests{justify-content:flex-start}
+  .portrait .readout{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .portrait #lab{align-self:start;grid-row:4}
+  .portrait #mixPanel{margin-top:18px}
+  .portrait.mixing #lab{grid-row:5}
+  .portrait.mixing #mixPanel{grid-row:4;display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .portrait #mixPanel h2:nth-of-type(2){grid-column:2;grid-row:2}
+  .portrait #mixPanel p{grid-column:1/-1}
+  .portrait.mixing #receipts{height:166px}
+}
 </style>
 <main>
 <header><h1>星河赠礼</h1>
+<nav aria-label="画面方向"><button data-view="wide" aria-pressed="true">横屏</button><button data-view="tall" aria-pressed="false">竖屏</button></nav>
 <nav id="tiers" aria-label="选择送礼动画">
 <button id="mix" aria-pressed="false">混合送礼</button>
 <button data-tier="30">30　花开为你</button><button data-tier="40">40　蝶恋星月</button>
@@ -100,6 +120,7 @@ button:disabled{opacity:.42;cursor:default}
 <nav aria-label="混送试听">
 <select id="scenario" aria-label="混送场景">
 <option value="original">原版混送 · 23 人</option>
+<option value="relay">轮换接换档 · 25 人</option>
 <option value="shuffle">随机顺序</option>
 <option value="peaks">连续三次 60 档</option>
 <option value="pause">中断后续送</option>
@@ -110,7 +131,7 @@ button:disabled{opacity:.42;cursor:default}
 <div id="stops"></div>
 <h2>收礼明细 · 本轮累计电池</h2>
 <div id="receipts"></div>
-<p>同一人停送 3 秒后定档。等候满 15 秒的优先，当前一批完整播完。</p>
+<p>同一人停送 3 秒后定档。一批亮完名就选下一批：同档换一页名字，换档用星尘衔接。等候满 15 秒的优先。</p>
 </aside>
 </div>
 <section id="lab" aria-label="多人送礼测试">

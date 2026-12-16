@@ -46,6 +46,48 @@ function aimTree(t) {
   aim(.67*enter*gx,y,.58*enter*gz,d,zoom,yaw,pitch,roll);
 }
 
+// Fold a translucent ribbon in the sky. Its lower hem glows green, fading to violet above.
+function aurora(layer) {
+  const uv=[];
+  for(let i=0;i<=960;i++)uv.push(i/960,0,i/960,1);
+  const geometry=new PIXI.Geometry({topology:'triangle-strip',attributes:{aPosition:uv}});
+  const shader=PIXI.Shader.from({gl:{vertex:`
+    precision highp float;
+    attribute vec2 aPosition;
+    uniform float uTime;
+    varying vec2 veil;
+    void main(){
+      float u=aPosition.x, v=aPosition.y, t=uTime-4.15;
+      float phase=u*17.+2.25*sin(8.*u+.49*t)+.64*t;
+      float x=(u-.5)*2.34+.018*sin(phase*1.8);
+      float hem=295.+82.*sin(9.*u+.4*t)+69.*sin(phase)+23.*sin(phase*3.2);
+      float h=304.+78.*sin(phase*1.5)+42.*sin(44.*u-t);
+      gl_Position=vec4(x*(1.+.12*v),1.-(hem-h*v)/540.,0.,1.);
+      float folds=.7+.21*sin(1.8*phase+t)+.14*sin(69.*u+phase*3.)+.09*sin(253.*u-t)+.08*sin(734.*u+phase);
+      veil=vec2(v,folds*smoothstep(.08,.52,abs(x)));
+    }`,fragment:`
+    precision highp float;
+    varying vec2 veil;
+    uniform float uGlow;
+    void main(){
+      float v=veil.x;
+      float a=smoothstep(0.,.24,v)*(1.-smoothstep(.24,.97,v))*veil.y*uGlow;
+      vec3 color=mix(vec3(.08,1.,.76),vec3(.32,.23,1.),smoothstep(.22,.75,v));
+      gl_FragColor=vec4(color,1.)*a;
+    }`},resources:{sky:{uTime:{value:0,type:'f32'},uGlow:{value:0,type:'f32'}}}});
+  const mesh=layer.addChild(new PIXI.Mesh({geometry,shader}));
+  mesh.blendMode='add';
+  return (t,light,drift)=>{
+    const sky=shader.resources.sky.uniforms;
+    // Follow the fireworks through name changes, but wait for the tree to leave before fading.
+    const live=t+drift;
+    const dim=ease(6.3,6.54,live)*(1-ease(7.5,8,live));
+    sky.uTime=live;
+    sky.uGlow=ease(4.2,4.85,t)*(1-.7*dim)*(1-ease(8,8.6,t))*(light?.09:.32);
+    mesh.visible=sky.uGlow>0;
+  };
+}
+
 function wishingTree(batch) {
   const {fir,pendants}=canopy();
   function add(count,sample,motion) {
@@ -147,8 +189,10 @@ function wishingTree(batch) {
     color=mix(color,gold,.68*pulse);a*=1.+pulse;
     a*= (.22+.48*id+.64*rim+.25*light)*(.48+.52*wave(4.*live+s*94.));
     float sparkle=exp(-95.*pow(abs(1.-h-beat*1.21),2.));
-    float response=exp(-9.*(live-6.85)*(live-6.85));
-    color=mix(color,vec3(1.,.74,.38),response*rim*.59);
+    float dt=live-6.54;
+    float response=exp(-49.*pow(abs(dt-.00051*length(p-vec2(960.,316.))),2.))*smoothstep(-.01,.06,dt);
+    a*=1.-.41*smoothstep(-.34,-.04,dt)*(1.-smoothstep(0.,.08,dt))+.72*response;
+    color=mix(color,vec3(1.,.69,.32),response*(.58+.39*rim));
     color=mix(color,gold,.63*sparkle);a*=1.+1.1*sparkle;
     size=2.1+s*3.8+rim*1.1;
     if(s>.996){star=1.;size=17.+30.*wave(5.*live+z);color=mix(ice,gold,f);}
@@ -157,7 +201,7 @@ function wishingTree(batch) {
   add(fir.length,i=>fir[i],branches);
   add(28500,()=>fir[Math.floor(rand()*fir.length)],branches+`
     distanceZ=0.;
-    float ripple=(904.-p.y)*.245;
+    float ripple=(904.-p.y)*(tall?.36:.245);
     p=vec2(p.x+ripple*.17*sin(1.5*ripple+2.*live)+24.*s,905.+ripple+4.*cos(p.x*.021+t)+f*4.);
     size*=1.6;a*=.63*wave(ripple*43.+live*2.)*(1.-smoothstep(48.,192.,ripple));
   `);
@@ -207,9 +251,11 @@ function wishingTree(batch) {
     float spoke=6.283*floor((id+1.)*.5)/5.-1.571;
     float grow=smoothstep(3.52,3.92,t-.04*f);
     flash+=exp(-940.*(t-8.56)*(t-8.56));
-    float scale=grow*(1.+.12*smoothstep(8.31,8.51,t))*(1.-smoothstep(8.51,8.63,t));
+    float gather=smoothstep(3.85,4.12,t)*(1.-smoothstep(4.12,4.18,t));
+    float scale=grow*(1.-.12*gather+.12*smoothstep(8.31,8.51,t))*(1.-smoothstep(8.51,8.63,t));
     distanceZ=(z*cos(yaw)-p.x*sin(yaw))*scale;
     p.x=p.x*cos(yaw)+z*sin(yaw);
+    if(tall)p.y*=uView.x/uView.y;
     vec2 path=spin(.29*(1.-s))*vec2(cos(spoke),sin(spoke));
     path=path*(94.+13.*f)*s+vec2(sin(f*417.),cos(s*98.))*(2.+6.*s);
     vec3 rays=(uRight.xyz*path.x+uDown.xyz*path.y)*smoothstep(3.29,3.62,t)*(1.-grow);
@@ -217,21 +263,24 @@ function wishingTree(batch) {
     p=vec2(960.,185.-49.*smoothstep(3.15,3.38,t))+p*scale*(1.+.07*flash)+rays.xy;
     color=mix(vec3(1.,.32,.03),vec3(1.,.98,.73),wave(id*3.14+yaw*4.));
     a=smoothstep(3.34,3.61,t)*(.36+.47*wave(id*3.14+.85+yaw*2.3)+.33*flash+.35*step(.99,f));
-    a*=mix(.17+.55*s,1.,grow);
+    a*=mix(.17+.55*s,1.,grow)*(1.-.43*gather);
     if(t>8.51)a*=scale*scale;
     size=1.8+.8*grow+1.7*s+1.1*flash;
     color+=vec3(.44,.34,.27)*wave(5.*live+.1*p.x+.09*p.y)*(.6+.4*sin(29.*f));
     if(s>.999){star=1.;size=74.+95.*flash;}
   `);
 
-  add(5600,()=>[rand()*tau,rand(),rand(),0,rand()],`
-    float age=t-4.14, u=sat(age/.68);
-    float radius=(1.-(1.-u)*(1.-u))*(790.+51.*z*z);
-    p=vec2(960.,136.)+radius*vec2(cos(p.x),sin(p.x)*.73)*(1.-.18*f*f*f);
-    a=smoothstep(0.,.08,age)*(1.-smoothstep(.08,.66,age))*(.16+.54*s);
-    size=2.+3.*s;color=mix(gold,vec3(1.,.97,.85),f);
-    if(s>.977){star=1.;size=32.;}
-  `);
+  // The lens pulls back during the shock wave. Keep the advancing rim in screen space.
+  batch(5600,()=>[rand()*tau,rand(),rand(),0,rand()],`
+    float age=t-4.15, u=sat(age/.58);
+    float radius=181.+1120.*u*(2.-u);
+    float lag=f*f*(.06+.46*z);
+    vec2 centre=vec2(960.,540.-404.*smoothstep(4.13,4.85,t));
+    p=centre+radius*(1.-lag)*vec2(cos(p.x),.77*sin(p.x));
+    a=smoothstep(0.,.045,age)*(1.-smoothstep(.1,.56,age))*(.24+.84*s)*(1.-.72*f);
+    size=3.+5.*s;color=mix(vec3(1.,.54,.12),vec3(1.,.97,.85),1.-f);
+    if(s>.977){star=1.;size=23.+28.*z;}
+  `,4.15,4.72);
   fireworks(batch);
   wishPen(batch);
   add(2100,()=>[rand()*2150-120,rand()*1200,rand(),rand(),rand()],`
@@ -253,6 +302,7 @@ function wishingTree(batch) {
       float age=t-8.57-.235*f;
       float u=pow(sat(age/.37),1.36);
       vec2 path=vec2(960.+923.*u,136.+127.*sin(3.14159*u)-106.*u);
+      if(tall)path=vec2(960.+492.*u,136.+63.*sin(3.14159*u)-221.*u);
       p=path+p*(5.+94.*f*f)+vec2(0.,(z-.5)*sin(f*9.)*36.*f);
       color=mix(vec3(1.,.53,.17),vec3(1.,.97,.76),s);
       if(z<.19){color=ice;p.y+=35.*f;}
@@ -264,6 +314,7 @@ function wishingTree(batch) {
       float age=t-.31*f;
       float u=pow(sat(age/.54),1.31);
       vec2 trail=vec2(960.-613.*(1.-u)*(1.-u)+76.*sin(6.283*u),92.+795.*u);
+      if(tall)trail.x+=203.*(1.-u)*(1.-u);
       float ripple=sat((age-.54)/.36);
       p=trail+p*(6.+78.*f*f)+ripple*(2.-ripple)*391.*vec2(cos(z*6.283),.14*sin(z*6.283));
       color=mix(vec3(1.,.49,.14),vec3(1.,.98,.83),s);
@@ -320,87 +371,125 @@ function wishingTree(batch) {
 }
 
 // Each streak samples the same moving ember at successively earlier times.
-// The last shell fans out behind the tree, leaving a gap around the star and the name.
+// The main shell opens in pairs. Every third trail belongs to the delayed inner crown.
 const shells=[
   // burst time, x, y, glow
   [4.98,367,321,0xfcb284],[5.16,1627,362,0x7a97ff],
-  [5.33,1392,202,0xd992ff],[6.76,240,398,0x54caff],
-  [6.54,960,316,0xffad48]
+  [5.33,1392,202,0xd992ff],[5.57,770,248,0x83c5ff],
+  [6.54,960,316,0xffb553]
 ];
 function fireworks(add) {
-  const rays=128, samples=56, last=4*rays*samples;
-  const paths=shells.map((_,i)=>Array.from({length:rays},(_,j)=>{
-    const angle=tau*(j+rand()*.66)/rays;
-    if(i===4){
-      const side=j%2?1:-1, arc=.035+1.49*rand(), span=.68+.32*rand();
-      // A second, lower crown catches the falling light inside the wide willow.
-      const inner=j%6<2;
-      return [side*(87+(inner?852:1190)*Math.cos(arc)*span),-19-(inner?289:436)*Math.sin(arc)*span];
+  const paths=[], tips=[];
+  for(let id=0;id<shells.length;id++){
+    const big=id===4, count=big?288:72;
+    for(let i=0;i<count;i++){
+      const inner=big && i%3===0, group=Math.floor(i/3);
+      const angle=big?group*2.4+.056*rand()+(inner?.85:0):i*2.4;
+      const depth=2*rand()-1, r=Math.sqrt(1-depth*depth)*(.83+.17*rand());
+      const dx=big?(inner?607:1030):[196,158,119,92][id];
+      const dy=big?(inner?278:455):dx;
+      const x=dx*r*Math.cos(angle),y=dy*r*Math.sin(angle)-(big?(inner?84:97):0);
+      const delay=(inner?.225:0)+.028*rand();
+      const at=shells[id][0]+delay;
+      paths.push([x,y,at,id]);
+      if(big && !inner && Math.abs(x)>460 && y>-410 && y<12)tips.push([x,y,at]);
     }
-    const ring=i===3 && j%3!==0;
-    const r=ring?218+rand()*8:[203,147,108,136][i]*(.36+.64*Math.sqrt(rand()));
-    const x=r*Math.cos(angle), y=r*Math.sin(angle);
-    return ring?[x*.86+y*.29,y*.58-.5*x]:[x,y];
-  }));
-  // The willow spans almost the whole frame, so sample its longer trails more densely.
-  add(last+rays*144,i=>{
-    const n=i<last?samples:144, j=i<last?i:i-last;
-    const ray=Math.floor(j/n), shell=i<last?Math.floor(ray/rays):4, k=j%n;
-    const [x,y]=paths[shell][ray%rays];
-    const delay=shell===4 && ray%6<2 ? .26 : 0;
-    return [x,y,shells[shell][0]+delay,shell,k<2?0:(k-1)/(n-2)];
-  },`
+  }
+  // Use the same ballistic path to release the smaller bursts from the moving tips.
+  const flight=`
+    float spread=1.-exp(-elapsed*(willow?5.15:6.8));
+    float gravity=willow?242.+135.*key:144.;
+    if(tall)p.x*=.62;
+    p=centre+p*spread+elapsed*elapsed*vec2(33.+46.*key,gravity);
+    if(willow)p.x+=9.*sin(17.*elapsed+32.*key)*smoothstep(.32,.94,elapsed);
+  `;
+  const samples=82;
+  const clearName='a*=1.-smoothstep(493.,652.,p.y)*(1.-smoothstep(635.,805.,abs(p.x-960.)));';
+  add(paths.length*samples,i=>[...paths[Math.floor(i/samples)],i%samples/(samples-1)],`
     vec2 centre=vec2(0.);
     ${shells.map(([,x,y],i)=>`if(id==${i}.)centre=vec2(${x}.,${y}.);`).join('\n')}
+    if(tall)centre.x=960.+(centre.x-960.)*.57;
     float age=live-z;
-    if((age<-.56 || age>2.26) && uBridge.x==0.){
+    if((age<0. || age>2.26) && uBridge.x==0.){
       gl_Position=vec4(2.,2.,0.,1.);gl_PointSize=1.;tint=vec4(0.);return;
     }
     bool willow=id==4.;
-    bool mirror=s<.12;
-    float trail=willow?1.07:.46;
-    float elapsed=max(0.,age-f*min(trail,max(age,0.)*.94));
-    float spread=1.-exp(-elapsed*(willow?2.1:3.6));
-    float gravity=willow?268.:99.;
+    bool mirror=s<.077;
+    float key=fract(z*326.7), heat=wave(312.*z+12.*live);
+    float trail=willow?.42+.37*key:.24;
+    float lag=f*min(trail,max(0.,age)*.96);
+    float elapsed=max(0.,age-lag);
+    ${flight}
     vec2 jitter=vec2(cos(376.*s),sin(376.*s));
-    p=centre+p*spread+vec2(0.,gravity*elapsed*elapsed);
-    p+=jitter*(.3+f*f*4.+elapsed*elapsed*1.7);
+    p+=jitter*(.44+f*f*6.+elapsed*elapsed*2.9);
     float ember=wave(s*120.+live*17.);
-    float end=willow?1.78:1.22;
-    float fade=1.-smoothstep(end-.73,end+.22*s,age);
-    color=mix(vec3(1.,.25,.035),vec3(1.,.85,.51),1.-f);
+    float end=willow?1.09+.67*key:.53+.46*key;
+    float fade=(1.-smoothstep(end-.43,end+.17*s,age))*smoothstep(0.,.04,age);
+    color=mix(vec3(1.,.34,.035),vec3(1.,.78,.32),pow(1.-f,2.));
     if(id==1. || id==3.)color=mix(blue,vec3(.69,1.,1.),1.-f);
     if(id==2.)color=mix(mauve,vec3(1.,.79,.93),1.-f);
-    a=fade*(1.-.83*f)*(.36+.9*ember)*(.065+.935*smoothstep(0.,.17,age));
-    size=(willow?6.2:4.9)+1.6*s;
+    a=fade*(1.-.92*f)*(.22+1.15*ember)*(.55+.45*heat);
+    size=(willow?5.8:4.7)+2.3*s;
     if(willow){
-      color=mix(vec3(1.,.35,.035),vec3(1.,.77,.31),ember*(1.-f));
-      if(z>6.6)color=mix(gold,vec3(1.,.97,.78),ember);
-      float shower=smoothstep(.51,1.23,elapsed);
-      float bead=pow(wave(41.*elapsed+31.*aPosition.y+live*9.),9.);
-      p.y+=shower*124.*elapsed;
-      size+=shower*bead*7.;
-      a*=1.53+shower*bead*2.8;
+      if(z>6.7)color=mix(vec3(1.,.41,.06),vec3(1.,.89,.56),1.-f);
+      color=mix(color,vec3(1.,.97,.81),.72*(1.-smoothstep(.0,.15,elapsed)));
+      float shower=smoothstep(.32,.94,elapsed);
+      a*=1.-.59*(1.-smoothstep(0.,.13,age));
+      p.y+=lag*lag*119.*smoothstep(.22,.58,age);
+      p.x+=shower*6.*jitter.x*f*f;
+      p.y+=shower*f*f*18.*s;
+      a*=(1.68-.28*shower)*(.69+.6*key);
+      a*=mix(1.,step(.38,ember)*1.52,shower);
+      size+=shower*3.*ember;
+    }else{a*=.57;}
+    if(f==0.){
+      size=9.+s*6.;a*=1.9;
+      if(key>.88){star=1.;size=23.+19.*heat;}
     }
-    if(id<3.){size+=2.8;a*=.32;}
-    if(f==0.){size=7.+s*4.;a*=1.84;if(s>.87){star=1.;size=27.+s*19.;}}
-    if(age<0.){
-      float launch=sat(1.+(age-f*.32)/.56);
-      p=centre+vec2((960.-centre.x)*.22,861.-centre.y)*(1.-launch)*(1.-.68*launch);
-      p+=jitter*(2.+12.*f*f);
-      size=3.+2.*s;
-      a=step(.93,s)*smoothstep(.03,.48,launch)*(1.-f);
-      if(willow || id<3.)a=0.;
+    if(f>.98 && willow){
+      p=centre+jitter*(18.+age*149.);
+      a=fade*(1.-smoothstep(.0,.23,age))*.12;
+      size=age<.23?18.+25.*s:1.;
     }
     // Keep the centre dark enough for a long name or two rows of names.
-    a*=1.-smoothstep(493.,652.,p.y)*(1.-smoothstep(635.,805.,abs(p.x-960.)));
-    a*=smoothstep(51.,209.,abs(p.x-960.));
+    ${clearName}
+    a*=mix(1.,smoothstep(22.,168.,abs(p.x-960.)),smoothstep(.08,.34,age));
     if(mirror){
       float ripple=(904.-p.y)*.19;
       p=vec2(p.x+47.*sin(ripple*2.3+live*4.)+64.*s,905.+ripple+4.*sin(p.x*.12+live*2.));
       star=0.;size=7.;a*=.53*wave(p.y*1.63+live*4.);
     }
-  `,4.98,8.8);
+  `,shells[0][0],8.8);
+
+  tips.sort((a,b)=>a[0]-b[0]);
+  add(9600,i=>{
+    const id=i%16, tip=tips[Math.floor((id+.5)*tips.length/16)];
+    return [...tip,id,rand()];
+  },`
+    bool willow=true;
+    vec2 centre=vec2(960.,316.);
+    float key=fract(z*326.7), elapsed=.35+.26*wave(29.*id);
+    float age=live-z-elapsed, u=max(0.,age);
+    ${flight}
+    z=fract(317.*s);
+    float spoke=floor(f*19.)*(6.283/19.)+id;
+    float radius=(68.+99.*wave(id*5.))*(1.-exp(-9.*u))*(.95-.81*z)*(.49+.51*wave(spoke*15.));
+    float angle=spoke+.13*(s-.5)+.29*z;
+    p+=vec2(cos(angle),sin(angle))*radius+vec2(0.,286.*u*u);
+    color=mix(vec3(1.,.49,.18),vec3(1.,.98,.81),s);
+    a=smoothstep(0.,.067,age)*(1.-smoothstep(.24,.73,age))*(.26+.74*wave(16.*live+s*44.));
+    size=3.+4.*f;a*=(1.-z)*1.5;
+    if(s>.982){star=1.;size=22.;}
+    ${clearName}
+    ${shedInk(60,`
+      float rise=smoothstep(0.,.19-.07*f,age);
+      p=mix(from,vec2(960.,136.),rise);
+      p.x+=sin(3.14159*rise)*(112.*sin(6.283*f+2.6*rise)+33.*sin(37.*s));
+      color=mix(vec3(1.,.52,.08),vec3(1.,.95,.63),s);
+      star=step(15.,id)*step(.46,z);size=5.+3.*z+star*31.;
+      a*=1.-smoothstep(.72,1.,rise);
+    `)}
+  `);
 }
 
 // The spark follows the moving ink mask, then lifts off the last visible glyph.
@@ -412,40 +501,18 @@ function wishPen(add) {
     vec2 tip;
     if(sweep<uNib.x){
       float u=smoothstep(4.82,5.4,at);
-      tip=mix(vec2(960.,136.),uNib.xy,u)+vec2(-238.,-54.)*sin(3.14159*u);
+      tip=mix(vec2(960.,136.),titlePoint(uNib.xy),u)+vec2(-238.,-54.)*sin(3.14159*u);
     }else if(at<6.06){
       float y=mix(uNib.y,uNib.w,write);
-      tip=vec2(min(sweep,uNib.z),mix(y,705.+42.*sin(17.*write),sin(3.14159*write)));
+      tip=titlePoint(vec2(min(sweep,uNib.z),mix(y,705.+uPage.y*.5+42.*sin(17.*write),sin(3.14159*write))));
     }else{
       float u=smoothstep(6.06,6.54,at);
-      tip=mix(uNib.zw,vec2(960.,316.),u)+vec2(202.,-151.)*sin(3.14159*u);
+      tip=mix(titlePoint(uNib.zw),vec2(960.,316.),u)+vec2(202.,-151.)*sin(3.14159*u);
     }
     p=tip+p*(4.+62.*f*f);
     size=2.+3.*s;
     color=mix(vec3(1.,.42,.04),vec3(1.,.96,.78),1.-f);
     a=smoothstep(4.8,4.98,at)*(1.-smoothstep(6.54,6.61,at))*(1.-f)*.55;
     if(f<.002){size=92.+76.*s;star=1.;}
-  `);
-  // A second bloom at the end of selected willow trails, with a delayed shower of pearls.
-  add(9600,i=>[rand()*tau,rand(),rand(),i%16,rand()],`
-    float phase=floor(id*.5)/7.;
-    float age=live-6.98-.26*phase-.05*sin(29.*id);
-    float u=max(0.,age),side=mod(id,2.)*2.-1.;
-    float arc=.33+phase*.88;
-    vec2 root=vec2(960.+side*(139.+734.*cos(arc)),443.-318.*sin(arc)+66.*sin(7.6*id));
-    float radius=(53.+82.*wave(id*5.))*(1.-exp(-5.*u))*sqrt(z);
-    p=root+vec2(cos(p.x),sin(p.x))*radius+vec2(0.,188.*u*u);
-    color=mix(vec3(1.,.49,.18),vec3(1.,.98,.81),s);
-    a=smoothstep(0.,.067,age)*(1.-smoothstep(.24,.73,age))*(.26+.74*wave(16.*live+s*44.));
-    size=2.6+2.2*f;
-    if(s>.982){star=1.;size=22.;}
-    ${shedInk(60,`
-      float rise=smoothstep(0.,.19-.07*f,age);
-      p=mix(from,vec2(960.,136.),rise);
-      p.x+=sin(3.14159*rise)*(112.*sin(6.283*f+2.6*rise)+33.*sin(37.*s));
-      color=mix(vec3(1.,.52,.08),vec3(1.,.95,.63),s);
-      star=step(15.,id)*step(.46,z);size=5.+3.*z+star*31.;
-      a*=1.-smoothstep(.72,1.,rise);
-    `)}
   `);
 }

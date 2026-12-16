@@ -11,7 +11,8 @@ const chords=[
 function musician(total=Infinity){
   let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0;
   return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
-    const fresh=start-end>3, closing=until===total;
+    // Only a scene with nothing picked behind it cadences.
+    const fresh=start-end>3, closing=!linked;
     if(fresh){
       origin=start+.12;
       lastTheme=-Infinity;
@@ -39,7 +40,7 @@ function musician(total=Infinity){
       sing(-3.5,'harp',theme?71:74,.132,1.94,.2);
       sing(-2.5,'key',74,.28);
       sing(-2,'harp',theme?76:71,.164,2.4,.24);
-      cue(2.34,'harp',81,theme?.088:.05,1.63,-.19);
+      sing(-1.5,'harp',81,theme?.088:.05,1.63,-.19);
       if(theme)sing(-1,'key',78,.184,2.12,.1);
       sing(-.5,'harp',theme?76:69,.125,1.84,-.24);
       sing(0,'key',theme?74:69,theme?.34:.23);
@@ -50,10 +51,10 @@ function musician(total=Infinity){
       // Two wings answer from opposite sides, climbing towards the moon.
       cue(1.28,'silk',62,.008,1.5,-.39);
       sing(-5,'harp',66,.17,2.5,.32);
-      sing(-4.67,'harp',69,.212,2.1,.18);
+      sing(-4.5,'harp',69,.212,2.1,.18);
       sing(-4,'harp',74,.235,2.6,-.14);
       sing(-3,'harp',71,.22,2.2,-.44);
-      sing(-2.67,'harp',74,.175,2.2,-.22);
+      sing(-2.5,'harp',74,.175,2.2,-.22);
       sing(-2,'harp',76,.206,2.4,.12);
       cue(2.68,'silk',66,.013,1.17,-.64);
       cue(2.98,'silk',64,.011,1.27,.18);
@@ -73,8 +74,8 @@ function musician(total=Infinity){
       sing(-3,'cello',59,.174,2.74,-.12);
       sing(-2,'key',theme?76:71,.206);
       cue(3.42,'silk',54,.031,1.52,-.55);
-      cue(4.59,'bell',81,theme?.073:.043,2.47,-.48);
-      cue(4.90,'harp',86,.087,2.12,-.14);
+      sing(-1,'bell',81,theme?.073:.043,2.47,-.48);
+      sing(-.5,'harp',86,.087,2.12,-.14);
       sing(0,'key',69,.268,3.4,.12);
       sing(.035,'cello',50,.141,linked?4.45:2.63,-.14);
       sing(1.5,'key',66,.19,2.7,-.16);
@@ -86,16 +87,18 @@ function musician(total=Infinity){
       cue(1.67,'silk',55,.009,2.45,.18);
       if(peak){
         cue(1.25,'string',69,.12,2.88,-.13);
-        cue(1.69,'harp',66,.14,2.55,-.32);
-        cue(2.28,'harp',69,.18,2.25,.24);
+        sing(-7,'harp',66,.14,2.55,-.32);
+        sing(-6,'harp',69,.18,2.25,.24);
         cue(3.15,'harp',74,.195,1.72,-.14);
         cue(4.15,'bell',81,.094,2.5,.16);
         cue(4.15,'key',62,.235,3.1,-.1);
         cue(4.18,'cello',50,.15,3.25,.16);
         cue(4.15,'string',74,.128,3.31,-.23);
-        cue(6.61,'burst',60,.094,1.7);
+        cue(6.02,'silk',63,.048,.93,.18);
+        cue(6.57,'burst',58,.18,1.88);
+        cue(6.79,'embers',60,.14,1.86);
       }else{
-        cue(2.29,'harp',69,.147,2.31,.27);
+        sing(-6,'harp',69,.147,2.31,.27);
         cue(4.15,'harp',74,.16,2.32,-.25);
       }
       if(theme)sing(-1.5,'key',76,.23);
@@ -173,6 +176,27 @@ async function loadInstruments(){
       return sample;
     });
   }
+  // Bake the scattered crackles and two distant reflections once, so seeking replays the same tail.
+  const rate=bank.sampleRate, tail=new AudioBuffer({numberOfChannels:2,length:rate*2,sampleRate:rate});
+  const noise=seeded(319);
+  for(let side=0;side<2;side++){
+    const out=tail.getChannelData(side);
+    const boom=bank.getChannelData(side).subarray(Math.round(instruments.burst[0].offset*rate));
+    for(const [delay,gain] of [[.038*side,.42],[.37-.06*side,.19]]){
+      const start=Math.round(rate*delay);
+      for(let i=start;i<out.length;i++)out[i]+=boom[i-start]*gain;
+    }
+    for(let j=0;j<94;j++){
+      const start=Math.floor(rate*(.09+1.43*noise())), gain=.09+.32*noise()**3;
+      const decay=.982+.015*noise();
+      let low=0;
+      for(let i=0,a=gain;a>.001;i++,a*=decay){
+        low+=.41*(noise()-.5-low);
+        out[start+i]+=a*low;
+      }
+    }
+  }
+  instruments.embers=[{bank:tail,key:60,offset:0}];
 }
 
 // Start sources on the audio clock. Seeking into a note resumes its decay, never its attack.
@@ -220,7 +244,7 @@ function concert(ctx,groups,total,offset=0,speed=1){
   function advance(at){
     while(next<groups.length && groups[next].start<=at+.15*speed){
       const group=groups[next++];
-      const notes=enter({...group,linked:groups[next]?.start-group.end<.001});
+      const notes=enter({...group,linked:group.linked??groups[next]?.start-group.end<.001});
       perform(ctx,output,notes,zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
     }
   }

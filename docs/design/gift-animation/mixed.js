@@ -40,58 +40,100 @@ function settle(gifts){
   return rounds.filter(r=>r.tier).sort((a,b)=>a.ready-b.ready);
 }
 
+// One 30 gathers thirteen names, the tree cuts in, eight 40s turn a page, then one 50 is joined after its scene has begun.
+function relayGifts(){
+  const gifts=[];
+  const send=(at,name,gift,spend)=>gifts.push({at,uid:gifts.length+1,name,gift,qty:1,spend});
+  ['听风','小满','雾岛','晴川','夏茶','暮雪','小鹿','白露','洛笙','余音','星眠','清霜','栗子'].forEach(name=>send(0,name,'玫瑰',100));
+  send(4.5,'月落星河','星愿',10000);
+  ['初雪','晚霞','青禾','听雨','夏夜','南风','远山','潮汐'].forEach((name,i)=>send(12+i*.1,name,'月光',500));
+  send(31,'云海','鲸歌',2000);
+  send(33,'北岛','鲸歌',2000);
+  send(35,'浅梦','鲸歌',2000);
+  return gifts;
+}
+
+// Seconds a linked scene holds its names before the stardust takes over.
 const extraTime={30:1.3,40:1,50:.5,60:0};
 
-function audition(lengths,mode){
+function audition(lengths,reveals,mode){
   if(mode==='original')return mixedGifts();
+  if(mode==='relay')return relayGifts();
   const order=mode==='peaks'?[60,60,60,30]:mode==='pause'?[40,50,30,60]:[30,40,50,60,30];
   if(mode==='shuffle')for(let i=order.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));
     [order[i],order[j]]=[order[j],order[i]];
   }
-  const cost={30:100,40:500,50:2000,60:10000};
-  let at=0;
+  const cost={30:100,40:500,50:2000,60:10000}, gaps=mode==='pause'?[,1.2,5]:[];
+  // A round joins the run only when it has settled before the names in front of it are lit.
+  let start=3, ready=3, lit, turns=0;
   return order.map((tier,i)=>{
-    if(mode==='pause')at+=[0,1.2,5,0][i];
-    const gift={at,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
+    const last=order[i-1], gap=gaps[i];
+    if(i && gap==null && tier===last && tier!==60){
+      ready=lit-.5;lit+=2.5;turns++;
+    }else{
+      if(i){
+        const tail=gap==null?extraTime[last]:turns?2:0;
+        ready=gap==null?lit-.5:start+lengths[last]+turns*2.5+tail+gap;
+        start=gap==null?start+lengths[last]+turns*2.5+tail:ready;
+      }
+      lit=start+reveals[tier]+1.23;turns=0;
+    }
+    return {at:ready-3,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
       gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
-    at+=lengths[tier]+extraTime[tier];
-    return gift;
   });
 }
 
 function mixedShow(lengths,reveals,mode='original'){
-  const gifts=audition(lengths,mode), rounds=settle(gifts), pending=rounds.slice(), groups=[];
+  const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice(), scenes=[], groups=[];
   const cap={30:10,40:6,50:3,60:1};
-  let start=0;
-  while(pending.length){
-    start=Math.max(start,pending[0].ready);
-    const ready=pending.filter(r=>r.ready<=start);
+  // The next batch is chosen the moment the current one is lit, from the rounds settled by then.
+  function pick(at){
+    const ready=pending.filter(r=>r.ready<=at);
+    if(!ready.length)return;
     const oldest=ready[0], highest=Math.max(...ready.map(r=>r.tier));
-    const aged=start-oldest.ready>=15 && oldest.tier<highest;
+    const aged=at-oldest.ready>=15 && oldest.tier<highest;
     const tier=aged?oldest.tier:highest;
     const batch=ready.filter(r=>r.tier===tier).slice(0,cap[tier]);
-    const hold=reveals[tier]+1.23;
-    const extra=extraTime[tier];
-    const shown=start+hold, end=start+lengths[tier]+extra;
-    for(const r of batch){
-      r.shown=shown;
-      pending.splice(pending.indexOf(r),1);
-    }
-    const reason=aged?'久候优先':ready.some(r=>r.tier<tier)?'高档优先':'按序致谢';
-    groups.push({tier,start,hold,extra,shown,end,reason,names:batch.map(r=>r.name)});
-    start=end;
+    for(const r of batch)pending.splice(pending.indexOf(r),1);
+    return {tier,batch,picked:at,reason:aged?'久候优先':ready.some(r=>r.tier<tier)?'高档优先':'按序致谢'};
   }
-  return {mixed:true,gifts,rounds,groups,count:rounds.length,total:start};
+  let free=0, next;
+  while(next || pending.length){
+    const start=next?free:Math.max(free,pending[0].ready);
+    next??=pick(start);
+    const {tier}=next, hold=reveals[tier]+1.23;
+    const scene={tier,start,hold,shown:start+hold,pages:[]};
+    for(let shown=scene.shown;;shown+=2.5){
+      const first=scene.pages.reduce((n,p)=>n+p.names.length,0);
+      const page={tier,scene,first,shown,start:first?shown-.4:start,picked:next.picked,
+        reason:first?'同档换批':next.reason,names:next.batch.map(r=>r.name)};
+      for(const r of next.batch)r.shown=shown;
+      scene.pages.push(page);
+      groups.push(page);
+      next=pick(shown);
+      // The tree always plays whole. The other scenes stay and turn the page.
+      if(!next || next.tier!==tier || tier===60)break;
+    }
+    const last=scene.pages.at(-1), people=last.first+last.names.length;
+    scene.linked=!!next;
+    // A lone name leaves as in the solo. Several names stay as long as the last smart page.
+    const tail=next?extraTime[tier]:people===1?0:last.names.length<=6?2:1.25;
+    scene.extra=last.shown-scene.shown+tail;
+    scene.end=free=start+lengths[tier]+scene.extra;
+    scenes.push(scene);
+  }
+  return {mixed:true,gifts,rounds,scenes,groups,count:rounds.length,total:free};
 }
 
 function mixedProgress(test,at){
-  const {groups,rounds}=test;
-  const i=Math.max(0,groups.findLastIndex(g=>g.start<=at));
-  const group=groups[i];
-  const age=at-group.start;
-  const drift=Math.min(group.extra,Math.max(0,age-group.hold));
-  const local=Math.min(group.end-group.start,Math.max(0,age))-drift;
+  const {scenes,rounds}=test;
+  const i=Math.max(0,scenes.findLastIndex(s=>s.start<=at));
+  const scene=scenes[i], age=at-scene.start;
+  const k=Math.max(0,scene.pages.findLastIndex(p=>p.start<=at));
+  const group=scene.pages[k], later=scene.pages[k+1];
+  const drift=Math.min(scene.extra,Math.max(0,age-scene.hold));
+  const local=Math.min(scene.end-scene.start,Math.max(0,age))-drift;
   let thanked=0,waiting=0,longest=0;
   for(const r of rounds){
     if(r.first>at) continue;
@@ -99,11 +141,11 @@ function mixedProgress(test,at){
     else if(at>=r.ready) waiting++;
     longest=Math.max(longest,Math.min(at,r.shown)-r.first);
   }
-  const linked=i+1<groups.length && groups[i+1].start-group.end<.001;
-  const resumed=i>0 && group.start-groups[i-1].end>.001;
-  const phase=linked && group.end-at<1.7 ? at-group.end : resumed?10:age;
-  const idle=at>=group.end && i+1<groups.length;
-  return {group,local,drift,phase,idle,thanked,waiting,longest,until:Infinity};
+  // Only a scene picked while the last one was lit gathers from its stardust. Any other opens on its own.
+  const phase=scene.linked && scene.end-at<1.7 ? at-scene.end : scenes[i-1]?.linked?age:10;
+  const idle=at<scene.start || at>=scene.end && i+1<scenes.length;
+  return {group,local,drift,phase,idle,thanked,waiting,longest,
+    turn:k?at-group.start:10,until:later?later.start-at:Infinity};
 }
 
 function setupMixed(show){
