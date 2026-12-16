@@ -92,6 +92,11 @@ public sealed partial class Settings
           volume: 80
           # 帧率，30 或 60；两种帧率的画面、时长和声音都一样，只差流畅度
           fps: 30
+          # 感谢文字，亮在送礼人名字上面，一个人送、几个人一起送各一句；非空文字，最多 12 个字，一个表情算 1 个
+          thanks_single: 谢谢你的礼物
+          thanks_joint: 谢谢你们的礼物
+          # 祝福，只有星愿之树有，亮在名字下面；非空文字，最多 20 个字
+          blessing_60: 愿世间所有的美好，都向你奔赴
 
         # 桌宠，只在 GUI 里生效，保存后立即生效；桌宠页 /desktop-pet 加成浏览器素材，放在直播画面一角
         # 改过的台词跟在分组最后，一类一行：lines.角色编号.台词类的英文 id: ["第一句", "第二句"]，没写的类用角色自带的台词
@@ -169,6 +174,11 @@ public sealed partial class Settings
     private static readonly Definition<int>[] GiftThresholds = GiftTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
     private static readonly Definition<int> GiftVolume = Register(Definition.Percent("gift_animation.volume", 80));
     private static readonly Definition<int> GiftFps = Register(Definition.Choice("gift_animation.fps", 30, new[] { 30, 60 }));
+    private static readonly Definition<string> GiftThanksSingle = Register(Definition.RequiredText("gift_animation.thanks_single", "谢谢你的礼物", AtMost(12)));
+    private static readonly Definition<string> GiftThanksJoint = Register(Definition.RequiredText("gift_animation.thanks_joint", "谢谢你们的礼物", AtMost(12)));
+    private static readonly Definition<string> GiftBlessing = Register(Definition.RequiredText("gift_animation.blessing_60", "愿世间所有的美好，都向你奔赴", AtMost(20)));
+    // Characters as the eye counts them: an emoji of several chars is one.
+    private static Func<string, string?> AtMost(int count) => text => new StringInfo(text).LengthInTextElements > count ? $"最多 {count} 个字" : null;
     public Setting<bool> EntryAnimationEnabled => Get(AnimationOn);
     public Setting<int> EntryAnimationFanClubLevel => Get(AnimationLevel);
     public Setting<int> EntryAnimationVolume => Get(AnimationVolume);
@@ -176,6 +186,12 @@ public sealed partial class Settings
     public IReadOnlyList<Setting<int>> GiftAnimationThresholds => GiftThresholds.Select(Get).ToArray();
     public Setting<int> GiftAnimationVolume => Get(GiftVolume);
     public Setting<int> GiftAnimationFps => Get(GiftFps);
+    /// <summary>The 感谢文字 over one giver's name.</summary>
+    public Setting<string> GiftAnimationThanksSingle => Get(GiftThanksSingle);
+    /// <summary>The 感谢文字 over the names of several giving together.</summary>
+    public Setting<string> GiftAnimationThanksJoint => Get(GiftThanksJoint);
+    /// <summary>The 祝福 under the name in 星愿之树.</summary>
+    public Setting<string> GiftAnimationBlessing => Get(GiftBlessing);
     private static readonly Definition<bool> DesktopPetOn = Register(Definition.Boolean("desktop_pet.enabled", false));
     private static readonly Definition<IReadOnlyList<string>> PetShowsOff = Register(Definition.TextList("desktop_pet.shows_off", [],
         ids => ids.FirstOrDefault(id => !ShowTable.Current.Shows.Any(show => show.Id == id && show.CanTurnOff)) is { } wrong

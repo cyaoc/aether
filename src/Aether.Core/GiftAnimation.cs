@@ -141,7 +141,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         var run = current = new(batch);
         // The first batch carries what the page keeps for the whole run.
         Push(run, new { run = run.Id, batch = run.Number, tier = batch[0].Tier.Value, names = Names(batch),
-            fps = applied.GiftAnimationFps.Value, volume = applied.GiftAnimationVolume.Value });
+            fps = applied.GiftAnimationFps.Value, volume = applied.GiftAnimationVolume.Value, thanksSingle = applied.GiftAnimationThanksSingle.Value,
+            thanksJoint = applied.GiftAnimationThanksJoint.Value, blessing = applied.GiftAnimationBlessing.Value });
     }
 
     private void Turn(Run run, Round[] batch)
