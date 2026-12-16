@@ -195,31 +195,7 @@ public sealed class GiftAnimationTests
     public async Task The_mixed_replay_lights_its_batches_by_scene_and_wait_and_every_round_once()
     {
         await using var s = await Session.StartAsync(On);
-        var test = await s.TestPlayAsync(GiftTier.All[0]);
-        var start = s.H.Time.GetUtcNow();
-        GiftBatch? batch = null;
-        List<GiftBatch> batches = [];
-        int[] moments = [3000, 6140, 14500, 23880, 29940, 36870, 41100];
-        foreach (var (at, gift) in MixedGifts().Select(gift => (gift.At, (string?)Message(gift))).Concat(moments.Select(at => (at, (string?)null))).OrderBy(each => each.Item1))
-        {
-            s.H.Time.Advance(start.AddMilliseconds(at) - s.H.Time.GetUtcNow());
-            await s.H.PushAndCollectAsync(s.Updates, gift is null ? [] : [gift]);
-            await s.H.Client.IdleAsync();
-            if (gift is not null) continue;
-            if (batch is null)
-            {
-                // The ten rounds ending at 3 s open the run together once the test play holding the page ends.
-                await s.Page.PlayOutAsync(test);
-                batches.Add(batch = await s.Page.NextAsync());
-            }
-            else if (at == moments[^1]) await s.Page.ReportAsync(new { @event = "ended", run = batch.Run });
-            else
-            {
-                await s.Page.LitAsync(batch);
-                if (batches.Count < 5) batches.Add(batch = await s.Page.NextAsync());
-                else Assert.Equal(batch.Run, await s.Page.NextLastAsync());
-            }
-        }
+        var batches = await ReplayMixedGiftsAsync(s);
         Assert.Equal([(30, 10), (50, 3), (60, 1), (30, 3), (40, 6)], batches.Select(each => (each.Tier, each.Names.Length)));
         Assert.Equal(["潮汐,远山,云海", "月落星河", "星眠,清霜,栗子", "南风,初雪,晚霞,青禾,听雨,夏夜"], batches.Skip(1).Select(each => string.Join(',', each.Names)));
         Assert.All(batches, each => Assert.Equal(batches[0].Run, each.Run));
@@ -477,6 +453,30 @@ public sealed class GiftAnimationTests
     private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
 
     /// <summary>A round from <paramref name="uid"/>: 100 电池, 花开为你 on its own, unless <paramref name="price"/> says otherwise.</summary>
+    /// <summary>Pushes the 混送基准场景's gifts at their moments, a test play holding the page until the ten rounds ending at 3 s
+    /// open the run together; the page lights each batch at the design package's lit moments and ends the run at 41.1 s.
+    /// Returns the batches it was told.</summary>
+    private static async Task<List<GiftBatch>> ReplayMixedGiftsAsync(Session s)
+    {
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        var start = s.H.Time.GetUtcNow();
+        List<GiftBatch> batches = [];
+        int[] moments = [3000, 6140, 14500, 23880, 29940, 36870, 41100];
+        foreach (var (at, gift) in MixedGifts().Select(gift => (gift.At, (string?)Message(gift))).Concat(moments.Select(at => (at, (string?)null))).OrderBy(each => each.Item1))
+        {
+            s.H.Time.Advance(start.AddMilliseconds(at) - s.H.Time.GetUtcNow());
+            await s.H.PushAndCollectAsync(s.Updates, gift is null ? [] : [gift]);
+            await s.H.Client.IdleAsync();
+            if (gift is not null) continue;
+            if (batches is []) await s.Page.PlayOutAsync(test);
+            else if (at == moments[^1]) await s.Page.ReportAsync(new { @event = "ended", run = batches[^1].Run });
+            else await s.Page.LitAsync(batches[^1]);
+            if (at == moments[^2]) Assert.Equal(batches[^1].Run, await s.Page.NextLastAsync());
+            else if (at < moments[^2]) batches.Add(await s.Page.NextAsync());
+        }
+        return batches;
+    }
+
     /// <summary>#436's 混送基准场景: 23 viewers' 33 gifts, each at its millisecond of the replay, of so many 电池 apiece.</summary>
     private static (int At, long Uid, string Name, long Battery, int Count)[] MixedGifts() =>
     [
