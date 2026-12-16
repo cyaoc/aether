@@ -401,13 +401,13 @@ if(process.argv.includes('--browser')){
     $('#sound').click();
     run(true);run(false);run(true);
     await settleAudio();
-    check(sound.state==='running' && band.time()>0,'audio lost on replay');
+    check(sound.state==='running' && band,'audio lost on replay');
     run(false);
     await settleAudio();
     check(sound.state==='suspended' && !band,'audio clock still running');
     run(true);
     await settleAudio();
-    check(sound.state==='running' && band.time()>0,'audio did not resume');
+    check(sound.state==='running' && band,'audio did not resume');
     $('#sound').click();
     run(false);
     // Drive a second at 120 Hz, counting actual renders and checking the playhead.

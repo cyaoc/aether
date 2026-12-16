@@ -305,7 +305,6 @@ function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
   advance(offset);
   return {
     advance,
-    time:()=> (ctx.currentTime-zero)*speed,
     stop(){
       const t=ctx.currentTime;
       output.gain.cancelAndHoldAtTime(t);

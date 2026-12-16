@@ -46,37 +46,77 @@ public sealed class GiftAnimationBrowserTests
     public async Task Each_scene_draws_the_frames_of_the_design_package_and_starts_and_ends_transparent(string view, int width, int height)
     {
         await using var h = new WatchHarness();
-        // Silent, the page runs on the clock the probe moves rather than on the audio clock.
+        // Silent: no sound plays on the clock the probe moves.
         await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         await using var browser = await OpenAsync(h, Probe, width, height);
         foreach (var tier in GiftTier.All)
         {
             await h.Client.GiftAnimation.TestPlayAsync(tier, "月落星河");
-            var run = await browser.EvaluateAsync($$"""
-                (async()=>{
-                  await advanceUntil(()=>playing);
-                  const canvas=document.querySelector('canvas'), blank=()=>readFrame(canvas).every((v,i)=>i%4!==3 || v===0);
-                  advanceClock(0);
-                  const first=blank(), lines=[], drawn=[];
-                  let head=0;
-                  for(const [label,at] of soloMoments({{tier}}).sort((a,b)=>a[1]-b[1])){
-                    advanceClock((at-head)*1000);
-                    head=at;
-                    drawn.push(!blank());
-                    lines.push(['{{view}} clear solo-{{tier}}',label,at.toFixed(3),frameHash(canvas)].join(' '));
-                  }
-                  advanceClock((lengths[{{tier}}]-head)*1000+50);
-                  return {lines,first,drawn:drawn.every(Boolean),last:blank(),still:!playing && pendingFrames()===0};
-                })()
-                """);
-            Assert.All(run.GetProperty("lines").EnumerateArray(), line => Assert.Contains(line.GetString(), Baseline));
-            Assert.True(run.GetProperty("first").GetBoolean() && run.GetProperty("drawn").GetBoolean() && run.GetProperty("last").GetBoolean()
-                && run.GetProperty("still").GetBoolean(), run.ToString());
+            await AssertSoloAsync(browser, view, tier);
             await results.WaitAsync(update => update.ContentSummary == tier.Scene && update.State == PlaybackState.Completed);
         }
         Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
         Assert.Empty(browser.Errors);
+    }
+
+    // The page turns with its browser source, as the 抽奖页 does: made tall as a test play starts, it draws the design package's
+    // portrait frames.
+    [Fact]
+    public async Task A_page_made_tall_while_it_plays_turns_to_portrait()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
+        await using var browser = await OpenAsync(h, Probe);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+        await browser.EvaluateAsync("advanceUntil(()=>playing).then(()=>true)");
+        await browser.CommandAsync("Emulation.setDeviceMetricsOverride", new { width = 1080, height = 1920, deviceScaleFactor = 1, mobile = false });
+        await browser.WaitAsync("portrait");
+        await AssertSoloAsync(browser, "tall", GiftTier.All[0]);
+        Assert.Empty(browser.Errors);
+    }
+
+    // A streaming software that blocks the page's sound still sees the scene play out and light the name, on the page's own clock.
+    [Fact]
+    public async Task A_scene_plays_and_reports_while_its_sound_is_blocked()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync();
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, "AudioContext.prototype.resume=()=>new Promise(()=>{});");
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+        await browser.WaitAsync("playing", 15);
+        await browser.WaitAsync("!playing && document.querySelector('canvas').style.visibility==='hidden'", 15);
+        await results.WaitAsync(update => update.State == PlaybackState.Completed);
+        Assert.Equal("suspended", (await browser.EvaluateAsync("sound.state")).GetString());
+        Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
+        Assert.Empty(browser.Errors);
+    }
+
+    /// <summary>The test play of <paramref name="tier"/> just told to the page, played on the probe's clock: it starts and ends
+    /// transparent, draws frames.txt's frames of <paramref name="view"/> at the single viewer's moments and leaves the page still.</summary>
+    private static async Task AssertSoloAsync(ChromeBrowser browser, string view, GiftTier tier)
+    {
+        var run = await browser.EvaluateAsync($$"""
+            (async()=>{
+              await advanceUntil(()=>playing);
+              const canvas=document.querySelector('canvas'), blank=()=>readFrame(canvas).every((v,i)=>i%4!==3 || v===0);
+              advanceClock(0);
+              const first=blank(), lines=[], drawn=[];
+              let head=0;
+              for(const [label,at] of soloMoments({{tier}}).sort((a,b)=>a[1]-b[1])){
+                advanceClock((at-head)*1000);
+                head=at;
+                drawn.push(!blank());
+                lines.push(['{{view}} clear solo-{{tier}}',label,at.toFixed(3),frameHash(canvas)].join(' '));
+              }
+              advanceClock((lengths[{{tier}}]-head)*1000+50);
+              return {lines,first,drawn:drawn.every(Boolean),last:blank(),still:!playing && pendingFrames()===0};
+            })()
+            """);
+        Assert.All(run.GetProperty("lines").EnumerateArray(), line => Assert.Contains(line.GetString(), Baseline));
+        Assert.True(run.GetProperty("first").GetBoolean() && run.GetProperty("drawn").GetBoolean() && run.GetProperty("last").GetBoolean()
+            && run.GetProperty("still").GetBoolean(), run.ToString());
     }
 
     // Each run as the design package arranges the same batches: 花开为你's 13 as its smart thanks, 蝶恋星月's 6 then 2 and
@@ -219,6 +259,9 @@ public sealed class GiftAnimationBrowserTests
         Assert.Equal(frameFailure ? "绘制失败" : "推流软件不支持 WebGL", results.Items.Single(update => update.State == PlaybackState.Failed).Reason);
         await browser.EvaluateAsync("failWebGL=false;true");
         await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "下一场");
+        // It has played once the page says it ended.
+        await browser.WaitAsync("playing", 15);
+        await browser.WaitAsync("!playing", 15);
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "下一场" });
     }
 
@@ -314,8 +357,8 @@ public sealed class GiftAnimationBrowserTests
         Assert.Equal(played[0], played[1]);
     }
 
-    /// <summary>The 送礼动画页 opened and clicked. A streaming software lets the page play sound unasked, and the scene follows the
-    /// sound's clock; a click lets headless Chrome play it too.</summary>
+    /// <summary>The 送礼动画页 opened and clicked. A streaming software lets the page play sound unasked; a click lets headless
+    /// Chrome play it too.</summary>
     private static async Task<ChromeBrowser> OpenAudibleAsync(WatchHarness h, int width = 1920, int height = 1080)
     {
         var browser = new ChromeBrowser();

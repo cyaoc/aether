@@ -445,8 +445,10 @@ function resync() {
   band?.stop();band=null;
   const total=test?.total??duration;
   if(playing && audible && elapsed<total){
-    sound.resume();
-    band=concert(sound,parts,elapsed,speed,master);
+    // The scene keeps its own clock. The music joins it where it is once the audio clock runs, which a streaming software
+    // blocking the sound never lets it: the audio's start resyncs (setSound).
+    if(sound.state==='running')band=concert(sound,parts,elapsed+Math.max(0,performance.now()-then)*.001*speed,speed,master);
+    else sound.resume().catch(()=>{});
   }else{
     // Let the 15 ms fade finish before suspending the audio clock.
     suspendAudio=setTimeout(()=>sound.suspend(),50);
@@ -472,7 +474,7 @@ function tick(now) {
     const step=1000/fps;
     // Lock to near-aligned refreshes. Otherwise keep the fractional step on 90/144 Hz screens.
     nextFrame=(lag<1 || lag>=step?now:nextFrame)+step;
-    const next=band ? band.time() : elapsed+Math.max(0,now-then)*.001*speed;
+    const next=elapsed+Math.max(0,now-then)*.001*speed;
     then=now;
     band?.advance(next);
     const total=test?.total??duration;
@@ -576,7 +578,10 @@ const giftPlayer={
   setWords,
   setSpeed(value){speed=value;then=performance.now();resync();},
   setSound(on){
-    if(!sound){sound=new AudioContext();master=sound.createGain();master.connect(sound.destination);}
+    if(!sound){
+      sound=new AudioContext();master=sound.createGain();master.connect(sound.destination);
+      sound.onstatechange=()=>{if(sound.state==='running')resync();};
+    }
     audible=on;resync();
   },
   // 0 to 1, once setSound has made the audio; the demo leaves it at 1.

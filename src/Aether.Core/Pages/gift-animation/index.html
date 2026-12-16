@@ -62,18 +62,25 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       }
     },
   };
+  // Portrait while the browser source is taller than wide, as on the 抽奖页, turning whenever the streamer reshapes it.
+  let tall = innerWidth < innerHeight;
   async function load() {
     const probe = document.createElement('canvas');
     const gl = probe.getContext('webgl2') || probe.getContext('webgl');
     if (!gl) throw new Error('推流软件不支持 WebGL');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    await giftPlayer.load(canvas, innerWidth < innerHeight, host);
+    await giftPlayer.load(canvas, tall, host);
   }
   // A failed load fails only the run that waited for it; the next run loads again.
   function prepare() {
     return ready ??= load().catch(error => { ready = undefined; throw error; });
   }
   prepare().catch(() => {});
+  addEventListener('resize', () => {
+    if (tall === innerWidth < innerHeight) return;
+    tall = !tall;
+    ready?.then(() => giftPlayer.setPortrait(tall), () => {});
+  });
   async function start(message) {
     const current = run = { id: message.run, batch: message.batch, lit: false, playing: false };
     try {
