@@ -117,11 +117,7 @@ public sealed class GiftAnimationTests
     public async Task Rounds_ending_while_a_batch_waits_to_be_lit_are_the_next_batch()
     {
         await using var s = await Session.StartAsync(On);
-        await s.PushAsync(Viewer(10001, "先送"));
-        await s.EndRoundAsync();
-        var first = await s.Page.NextAsync();
-        await s.PushAsync(Viewer(20002, "后送"));
-        await s.EndRoundAsync();
+        var first = await s.EndTwoRoundsAsync(10000);
         await s.Page.LitAsync(first);
         var second = await s.Page.NextAsync();
         await s.PushAsync(Viewer(30003, "再送"));
@@ -140,11 +136,7 @@ public sealed class GiftAnimationTests
     public async Task A_round_joins_a_batch_only_within_30_seconds_of_its_end(int milliseconds, bool joins)
     {
         await using var s = await Session.StartAsync(On);
-        await s.PushAsync(Viewer(10001, "先送"));
-        await s.EndRoundAsync();
-        var first = await s.Page.NextAsync();
-        await s.PushAsync(Viewer(20002, "后送"));
-        await s.EndRoundAsync();
+        var first = await s.EndTwoRoundsAsync(10000);
         s.H.Time.Advance(TimeSpan.FromMilliseconds(milliseconds));
         await s.Page.LitAsync(first);
         if (joins) Assert.Equal("后送", Assert.Single((await s.Page.NextAsync()).Names));
@@ -183,11 +175,7 @@ public sealed class GiftAnimationTests
     public async Task A_run_given_up_midway_keeps_the_batches_lit_and_the_rest_play_next(bool failed)
     {
         await using var s = await Session.StartAsync(On);
-        await s.PushAsync(Viewer(10001, "先送"));
-        await s.EndRoundAsync();
-        var first = await s.Page.NextAsync();
-        await s.PushAsync(Viewer(20002, "后送"));
-        await s.EndRoundAsync();
+        var first = await s.EndTwoRoundsAsync(10000);
         await s.Page.LitAsync(first);
         var second = await s.Page.NextAsync();
         Assert.Equal((first.Run, 2), (second.Run, second.Batch));
@@ -467,12 +455,13 @@ public sealed class GiftAnimationTests
             return await page.NextAsync();
         }
 
-        /// <summary>先送 ends a round of 花开为你, then 后送 one of 蝶恋星月, which plays a run of its own; 先送's is pushed.</summary>
-        public async Task<GiftBatch> EndTwoRoundsAsync()
+        /// <summary>先送 ends a round of 花开为你, then 后送 one of <paramref name="later"/> 金瓜子, by default 蝶恋星月's, which plays
+        /// a run of its own; 先送's is pushed.</summary>
+        public async Task<GiftBatch> EndTwoRoundsAsync(long later = 50000)
         {
             await PushAsync(Viewer(10001, "先送"));
             await EndRoundAsync();
-            await PushAsync(Viewer(20002, "后送", 50000));
+            await PushAsync(Viewer(20002, "后送", later));
             await EndRoundAsync();
             var first = await page.NextAsync();
             Assert.Equal("先送", Assert.Single(first.Names));

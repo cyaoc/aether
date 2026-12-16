@@ -199,7 +199,7 @@ public sealed class GiftAnimationBrowserTests
     private static void AssertRun(JsonElement run, string key, (double Start, double Shown, int Names)[] batches, double total)
     {
         Assert.Equal(Baseline.Where(saved => saved.StartsWith(key)).Select(saved => saved.Split(' ')).ToDictionary(saved => saved[3], saved => saved[5]),
-            run.GetProperty("lines").EnumerateArray().ToDictionary(line => line[0].GetString()!, line => line[1].GetString()!));
+            run.GetProperty("lines").EnumerateArray().ToDictionary(line => line[0].ToString(), line => line[1].ToString()));
         Assert.Equal(batches, run.GetProperty("groups").EnumerateArray().Select(group => (Math.Round(group[0].GetDouble(), 2), Math.Round(group[1].GetDouble(), 2), group[2].GetInt32())));
         Assert.Equal(total, run.GetProperty("total").GetDouble(), 6);
         var reports = run.GetProperty("reports").EnumerateArray().Select(report => (Event: report.GetProperty("event").GetString(), At: report.GetProperty("at").GetDouble())).ToArray();
