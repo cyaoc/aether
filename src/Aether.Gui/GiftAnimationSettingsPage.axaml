@@ -44,9 +44,9 @@
      <TextBlock Classes="section" Text="感谢文字" />
      <TextBlock Grid.Column="1" Classes="hint" Text="亮在送礼人名字上面，最多 12 个字" />
     </Grid>
-    <!-- One grid with a 场景 row's columns, the 星愿之树's thumbnail and name, so the boxes start where the thresholds do (GF9). Each
-         box has a row under it for its error and read-only note; rows after the first keep 12 apart by margins, as a row spacing
-         would also fall between the empty ones. -->
+    <!-- One grid with a 场景 row's columns, the 星愿之树's thumbnail and name and the spare width last, so the boxes start where the
+         thresholds do (GF9). Each box has a row under it for its error and read-only note; rows after the first keep 12 apart by
+         margins, as a row spacing would also fall between the empty ones. -->
     <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
      <TextBlock Grid.ColumnSpan="2" Text="一个人送" VerticalAlignment="Center" />
      <TextBox Grid.Column="2" x:Name="ThanksSingleInput" Width="240" HorizontalAlignment="Left" Classes.invalid="{Binding #ThanksSingleError.IsVisible}" AutomationProperties.Name="一个人送的感谢文字" />

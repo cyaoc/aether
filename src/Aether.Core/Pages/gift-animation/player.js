@@ -29,6 +29,8 @@ setWords();
 const graphemes=text=>Array.from(new Intl.Segmenter().segment(text),({segment})=>segment);
 // A line wider than the text area shrinks to fit it: about 1320 px across, 924 in portrait.
 const fit=width=>Math.min(1,(portrait?924:1320)/width);
+// How far the pen sweeps the design's 感谢文字 and 祝福, lines 736 and 748 px wide with their flourishes.
+const designSweep=[630,767];
 // The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
 const pagesOf=page=>page?.scene?.pages ?? (test?.smart ? test.groups : null);
 const rotating=page=>pagesOf(page)?.length>1;
@@ -43,7 +45,7 @@ function sameBanner(a,b){
 }
 
 // The flourishes make way for wording wider than the design's, and a line too wide shrinks whole about its middle. Returns how
-// far the pen sweeps the 感谢文字 and the 祝福 to write them all: the design's sweep and as much more as the line is wider.
+// far the pen sweeps the 感谢文字 and the 祝福 to write them all: the design's sweep, longer by as much as the line is wider.
 function drawTrim(g,tier,joint,extra) {
   function jewel(x,y,r) {
     g.save();g.translate(x,y);
@@ -67,7 +69,7 @@ function drawTrim(g,tier,joint,extra) {
   // 12 px past half a glyph, the gap the design leaves after its line for several.
   const edge=Math.max(197,(thanks.length-1)/2*step+23+12);
   g.save();
-  const sweep=[630+Math.max(0,shrink(2*(edge+171),65)-736),767];
+  const sweep=[designSweep[0]+Math.max(0,shrink(2*(edge+171),65)-736),designSweep[1]];
   thanks.forEach((ch,i)=>g.fillText(ch,(i-(thanks.length-1)/2)*step,65));
   for(const sign of [-1,1]){
     g.save();g.scale(sign,1);
@@ -194,7 +196,7 @@ function draftTitle(page){
   // Keep the tallest batch so far, including under a short final page.
   const extra=portrait && rotating(page)?banner(page).rows:rowExtra;
   const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
-    nib:new Float32Array(4),perch:new Float32Array(2),sweep:new Float32Array([630,767])};
+    nib:new Float32Array(4),perch:new Float32Array(2),sweep:new Float32Array(designSweep)};
   title.steps=lettering(title);
   return title;
 }
@@ -288,7 +290,7 @@ function makeTitle() {
         +exp(-abs(flare.y)*.78-abs(flare.x)*.039);
       light*=smoothstep(4.9,5.38,uTime)*(1.-smoothstep(5.51,5.97,uTime))*step(mirror,0.);
       gl_FragColor=ink+vec4(1.,.85,.54,1.)*light*uGlint;
-    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'},uSweep:{value:new Float32Array([630,767]),type:'vec2<f32>'}}}});
+    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'},uSweep:{value:new Float32Array(designSweep),type:'vec2<f32>'}}}});
   return app.stage.addChild(new PIXI.Mesh({geometry,shader}));
 }
 
