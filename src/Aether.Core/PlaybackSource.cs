@@ -14,6 +14,9 @@ public sealed class PlaybackSource
     private string? playingTest;
     public const string Entry = "进场动画", Gift = "送礼动画", Welcome = "欢迎动画";
     public const string PreviousPending = "上一个还没播完";
+    internal const string NoPage = "没有推流软件连着", NoReport = "等了 2 分钟";
+    /// <summary>How long every animation waits in its queue at most, from when it came, and for a page to answer what it was told.</summary>
+    internal static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(30), ReportWait = TimeSpan.FromMinutes(2);
 
     internal PlaybackSource(WebService service, TimeProvider timeProvider, ILogger logger, string name, bool onePerViewer)
     {
@@ -38,8 +41,7 @@ public sealed class PlaybackSource
             Publish(new(Ids.New(), uid, content.Summary, false, PlaybackState.Skipped, PreviousPending, nickname, name, triggerReason));
             return;
         }
-        service.Video.Enqueue(content, name, receivedAt,
-            () => roomStopped.IsCancellationRequested ? "直播间连接结束" : null,
+        service.Video.Enqueue(content, name, receivedAt, roomStopped,
             playback =>
             {
                 if (!isTest && playback.State is not (PlaybackState.Queued or PlaybackState.Playing)) pendingViewers.Remove(uid);
@@ -54,6 +56,16 @@ public sealed class PlaybackSource
         Log(logger, update);
         service.Publish(update);
     }
+
+    /// <summary>Why no animation queues for a page that <paramref name="connections"/> streaming software have open, the 送礼动画's
+    /// included; null when it can.</summary>
+    internal static string? WhyNotQueued(WebServiceStatus status, int connections) =>
+        !status.Running ? status.Error ?? "网页服务未运行" : connections == 0 ? NoPage : null;
+
+    /// <summary>Why a queued animation is skipped at its turn, the 送礼动画's included; null when it plays. The room's ending first:
+    /// one from an ended room connection reports that, not its wait.</summary>
+    internal static string? WhySkipped(CancellationToken roomStopped, TimeSpan waited, int connections) =>
+        roomStopped.IsCancellationRequested ? "直播间连接结束" : waited > QueueWait ? "排队超过 30 秒" : connections == 0 ? NoPage : null;
 
     /// <summary>How every animation logs a viewer's playback as it changes, the 送礼动画's included.</summary>
     internal static void Log(ILogger logger, SourcePlayback update) =>

@@ -8,9 +8,7 @@ namespace Aether.Core;
 /// <see cref="GiftAnimationPage"/> pushes outside the region; the page's reports come back as steps.</summary>
 internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWriter<SseEvent> page)
 {
-    private const string NoPage = "没有推流软件连着";
     private const int FirstBatch = 1;
-    private static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(30), ReportWait = TimeSpan.FromMinutes(2);
     // Only a priority (#436): a round waits out its 30 seconds if that is all it gets.
     private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(15);
     private readonly List<Round> waiting = [];
@@ -111,8 +109,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
 
     private void Admit(Round round)
     {
-        var reason = !service.Running ? service.Error ?? "网页服务未运行" : service.GiftAnimationConnections == 0 ? NoPage : null;
-        if (reason is not null)
+        if (PlaybackSource.WhyNotQueued(service, service.GiftAnimationConnections) is { } reason)
         {
             Publish(round, PlaybackState.Skipped, reason);
             return;
@@ -135,18 +132,12 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private void Drop()
     {
         foreach (var round in waiting.ToArray())
-            if (SkipReason(round) is { } reason)
+            if (PlaybackSource.WhySkipped(round.RoomStopped, timers.Time.GetElapsedTime(round.EndedAt), service.GiftAnimationConnections) is { } reason)
             {
                 waiting.Remove(round);
                 Publish(round, PlaybackState.Skipped, reason);
             }
     }
-
-    // The room's ending first: a round from an ended room connection reports that, not its wait.
-    private string? SkipReason(Round round) =>
-        round.RoomStopped.IsCancellationRequested ? "直播间连接结束"
-        : timers.Time.GetElapsedTime(round.EndedAt) > QueueWait ? "排队超过 30 秒"
-        : service.GiftAnimationConnections == 0 ? NoPage : null;
 
     private void Start(Round[] batch, Settings applied)
     {
@@ -180,9 +171,9 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     {
         var (number, lit) = (run.Number, run.Lit);
         run.Timer?.Dispose();
-        run.Timer = timers.Start(ReportWait, () =>
+        run.Timer = timers.Start(PlaybackSource.ReportWait, () =>
         {
-            if (current == run && run.Number == number && run.Lit == lit) Abandon(run, PlaybackState.NoReport, "等了 2 分钟");
+            if (current == run && run.Number == number && run.Lit == lit) Abandon(run, PlaybackState.NoReport, PlaybackSource.NoReport);
         });
     }
 
