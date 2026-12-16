@@ -75,6 +75,7 @@
         <!-- Each item's Tag names its page: the bound status is not there until the list is first shown. -->
         <ListBox x:Name="PageList" Classes="nav sideList" SelectionMode="AlwaysSelected" SelectedIndex="0" AutomationProperties.Name="页面">
           <ListBoxItem x:Name="VideoItem" Tag="{x:Static local:WebPageTexts.Video}" DataContext="{Binding WebService.Video}"><local:WebPageSummary /></ListBoxItem>
+          <ListBoxItem x:Name="GiftAnimationItem" Tag="{x:Static local:WebPageTexts.GiftAnimation}" DataContext="{Binding WebService.GiftAnimation}"><local:WebPageSummary /></ListBoxItem>
           <ListBoxItem x:Name="LotteryItem" Tag="{x:Static local:WebPageTexts.Lottery}" DataContext="{Binding WebService.Lottery}"><local:WebPageSummary /></ListBoxItem>
           <ListBoxItem x:Name="GiftBoardItem" Tag="{x:Static local:WebPageTexts.GiftBoard}" DataContext="{Binding WebService.GiftBoard}"><local:WebPageSummary /></ListBoxItem>
           <ListBoxItem x:Name="DesktopPetItem" Tag="{x:Static local:WebPageTexts.DesktopPet}" DataContext="{Binding WebService.DesktopPet}"><local:WebPageSummary /></ListBoxItem>
@@ -83,6 +84,7 @@
       <ScrollViewer Grid.Column="1" x:Name="PageDetailScroll" HorizontalScrollBarVisibility="Disabled">
         <Panel Button.Click="CopyPageAddress">
           <local:WebPageDetail x:Name="VideoDetail" IsVisible="{Binding #VideoItem.IsSelected}" DataContext="{Binding WebService.Video}" />
+          <local:WebPageDetail x:Name="GiftAnimationDetail" IsVisible="{Binding #GiftAnimationItem.IsSelected}" DataContext="{Binding WebService.GiftAnimation}" />
           <local:WebPageDetail x:Name="LotteryDetail" IsVisible="{Binding #LotteryItem.IsSelected}" DataContext="{Binding WebService.Lottery}" />
           <local:WebPageDetail x:Name="GiftBoardDetail" IsVisible="{Binding #GiftBoardItem.IsSelected}" DataContext="{Binding WebService.GiftBoard}" />
           <local:WebPageDetail x:Name="DesktopPetDetail" IsVisible="{Binding #DesktopPetItem.IsSelected}" DataContext="{Binding WebService.DesktopPet}" />

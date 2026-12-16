@@ -5,7 +5,7 @@ const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
 const lengths={30:5,40:6,50:8,60:9};
 let tier, duration, frames, test, group, elapsed=0;
-let time = 0, playing = false, then, bg, caption, sound, band, parts;
+let time = 0, playing = false, then, bg, caption, sound, master, band, parts;
 // Set through giftPlayer: what the player reports to, the solo name, how the timeline is read and what lies behind the scene.
 let host, soloName, progressOf, backdrop='clear', audible=false, speed=1;
 
@@ -415,7 +415,7 @@ function resync() {
   const total=test?.total??duration;
   if(playing && audible && elapsed<total){
     sound.resume();
-    band=concert(sound,parts,total,elapsed,speed);
+    band=concert(sound,parts,total,elapsed,speed,master);
   }else{
     // Let the 15 ms fade finish before suspending the audio clock.
     suspendAudio=setTimeout(()=>sound.suspend(),50);
@@ -444,11 +444,9 @@ function tick(now) {
     const next=band ? band.time() : elapsed+Math.max(0,now-then)*.001*speed;
     then=now;
     band?.advance(next);
-    if(test){
-      paint(Math.min(next,test.total));
-      if(next>=test.total) run(false);
-    }else if(next>=duration){paint(next%duration);resync();}
-    else paint(next);
+    const total=test?.total??duration;
+    paint(Math.min(next,total));
+    if(next>=total) run(false);
   }
   if(playing)playbackFrame=requestAnimationFrame(tick);
 }
@@ -537,7 +535,12 @@ const giftPlayer={
   setPortrait:setView,
   setFps(value){fps=value;nextFrame=0;},
   setSpeed(value){speed=value;then=performance.now();resync();},
-  setSound(on){sound??=new AudioContext();audible=on;resync();},
+  setSound(on){
+    if(!sound){sound=new AudioContext();master=sound.createGain();master.connect(sound.destination);}
+    audible=on;resync();
+  },
+  // 0 to 1, once setSound has made the audio; the demo leaves it at 1.
+  setVolume(value){master.gain.value=value;},
   // '' draws the starry sky, which only the demo shows; 'light' and 'clear' leave the canvas transparent behind the scene.
   setBackground(name){backdrop=name;},
   rename(name){soloName=name;},
@@ -553,6 +556,8 @@ const giftPlayer={
     else parts=[{tier,start:0,shown:reveals[tier]+1.23,end:test?.total??duration,extra:test?.extra??0}];
     if(!test) setName();
   },
+  // When the solo name is fully written, which the gift animation page reports.
+  litAt:()=>parts[0].shown,
   paint,
   play:()=>run(true),
   stop:()=>run(false),

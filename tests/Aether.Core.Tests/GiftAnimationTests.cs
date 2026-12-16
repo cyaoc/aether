@@ -1,0 +1,397 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Aether.Core.Tests.Support;
+
+namespace Aether.Core.Tests;
+
+/// <summary>一轮送礼 replayed from room messages on a fake clock, played on a fake 送礼动画页 (#449).</summary>
+public sealed class GiftAnimationTests
+{
+    private static readonly (string, string) On = ("gift_animation.enabled", "true");
+
+    [Fact]
+    public async Task Rounds_use_the_settings_at_their_end_and_the_same_viewer_plays_twice()
+    {
+        await using var s = await Session.StartAsync();
+        await s.PushAsync(Gift("t1", 10000));
+        await s.H.ApplySettingsAsync(On, ("gift_animation.tier_30_spend", "50"));
+        await s.EndRoundAsync();
+        var first = await s.Page.NextAsync();
+        await s.PushAsync(Gift("t2", 10000));
+        await s.EndRoundAsync();
+        await s.Page.AssertNoBatchAsync();
+        await s.Page.PlayOutAsync(first);
+        var second = await s.Page.NextAsync();
+        Assert.Equal((30, "测试观众"), (second.Tier, Assert.Single(second.Names)));
+        Assert.NotEqual(first.Run, second.Run);
+        await s.Page.PlayOutAsync(second);
+        await s.H.ApplySettingsAsync(("gift_animation.enabled", "false"));
+        await s.PushAsync(Gift("t3", 10000));
+        await s.EndRoundAsync();
+        await s.Page.AssertNoBatchAsync();
+    }
+
+    [Fact]
+    public async Task Gifts_less_than_three_seconds_apart_play_as_one_round()
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Gift("t1", 5000));
+        s.H.Time.Advance(TimeSpan.FromSeconds(2));
+        await s.PushAsync(Gift("t2", 5000));
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(2999));
+        await s.PushAsync();
+        await s.Page.AssertNoBatchAsync();
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(10000, Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates)).Spend);
+        Assert.Equal(30, (await s.Page.NextAsync()).Tier);
+    }
+
+    [Theory]
+    [InlineData(9999, null)]
+    [InlineData(10000, 30)]
+    [InlineData(50000, 40)]
+    [InlineData(200001, 50)]
+    [InlineData(1000000, 60)]
+    public Task A_round_plays_the_highest_scene_its_spend_reaches_whatever_the_animation_list_says(long coins, int? tier) =>
+        AssertSceneAsync([Gift("t1", coins)], tier);
+
+    // 198000 金瓜子 is 1980 电池: past the default 500 of 蝶恋星月, short of the 2000 of 星海鲸梦.
+    [Fact]
+    public Task A_guard_purchase_plays_for_what_it_cost() => AssertSceneAsync([UserToastFixture.Message()], 40);
+
+    // Another 20 电池 in the same round reach the 2000 of 星海鲸梦 that neither reaches alone.
+    [Fact]
+    public Task Different_gifts_in_one_round_add_up_to_a_higher_scene() => AssertSceneAsync([Gift("t1", 2000), UserToastFixture.Message()], 50);
+
+    [Theory]
+    [InlineData(10, 1)]
+    [InlineData(1, 10)]
+    public Task Ten_gifts_play_as_one_gift_of_ten(int pushes, int each) =>
+        AssertSceneAsync([.. Enumerable.Range(0, pushes).Select(i => BlindGiftFixture.Ordinary(price: 1000, num: each, tid: $"t{i}"))], 30);
+
+    // 50 电池 counted once stays short of the 100 of 花开为你.
+    [Fact]
+    public Task A_push_repeated_counts_once() => AssertSceneAsync([Gift("t1", 5000), Gift("t1", 5000)], null);
+
+    [Fact]
+    public async Task Viewers_of_the_same_name_play_one_each()
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Viewer(10001, "同名"), Viewer(20002, "同名"));
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
+        Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
+        var first = await s.Page.NextAsync();
+        await s.Page.PlayOutAsync(first);
+        var second = await s.Page.NextAsync();
+        await s.Page.PlayOutAsync(second);
+        Assert.Equal(["同名", "同名"], [.. first.Names, .. second.Names]);
+        await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Completed });
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
+    }
+
+    [Theory]
+    [InlineData(30000, true)]
+    [InlineData(30001, false)]
+    public async Task A_round_waits_at_most_30_seconds_from_its_end(int milliseconds, bool plays)
+    {
+        await using var s = await Session.StartAsync(On);
+        var test = await s.TestPlayAsync(GiftTier.All[3]);
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(milliseconds));
+        await s.Page.PlayOutAsync(test);
+        if (plays) Assert.Equal(30, (await s.Page.NextAsync()).Tier);
+        else
+        {
+            await s.Results.WaitAsync(update => update is { Uid: 10001, State: PlaybackState.Skipped, Reason: "排队超过 30 秒" });
+            await s.Page.AssertNoBatchAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_round_from_an_ended_room_connection_is_dropped_at_its_turn()
+    {
+        await using var s = await Session.StartAsync(On);
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        await s.Updates.DisposeAsync();
+        await s.H.Client.IdleAsync();
+        await s.Page.PlayOutAsync(test);
+        await s.Results.WaitAsync(update => update is { Uid: 10001, State: PlaybackState.Skipped, Reason: "直播间连接结束" });
+        await s.Page.AssertNoBatchAsync();
+    }
+
+    [Fact]
+    public async Task A_test_play_ignores_the_switch_stops_midway_and_rounds_ending_meanwhile_wait_for_it()
+    {
+        await using var s = await Session.StartAsync(("entry_animation.volume", "37"));
+        var test = await s.TestPlayAsync(GiftTier.All[1]);
+        Assert.Equal((40, "试播昵称", 37), (test.Tier, Assert.Single(test.Names), test.Volume));
+        await s.H.ApplySettingsAsync(On);
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        await s.Page.AssertNoBatchAsync();
+        await s.H.Client.GiftAnimation.StopTestPlayAsync(s.Results.Items.First(update => update.IsTest).Id);
+        Assert.Equal(test.Run, await s.Page.NextStopAsync());
+        Assert.Equal(30, (await s.Page.NextAsync()).Tier);
+        await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Stopped, ContentSummary: "蝶恋星月", TriggerReason: "试播昵称" });
+    }
+
+    [Fact]
+    public async Task A_round_queued_before_the_switch_is_turned_off_still_plays()
+    {
+        await using var s = await Session.StartAsync(On);
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        await s.H.ApplySettingsAsync(("gift_animation.enabled", "false"));
+        await s.Page.PlayOutAsync(test);
+        Assert.Equal(30, (await s.Page.NextAsync()).Tier);
+    }
+
+    [Fact]
+    public async Task Nothing_plays_while_no_streaming_software_has_the_page_open()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync();
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
+        await results.WaitAsync(update => update is { State: PlaybackState.Skipped, Reason: "没有推流软件连着" });
+    }
+
+    [Fact]
+    public async Task A_failed_round_reports_why_and_the_next_one_plays()
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.EndTwoRoundsAsync();
+        await s.Page.ReportAsync(new { @event = "failed", run = first.Run, reason = "模拟绘制失败" });
+        Assert.Equal(first.Run, await s.Page.NextStopAsync());
+        var next = await s.Page.NextAsync();
+        Assert.Equal("后送", Assert.Single(next.Names));
+        await s.Page.PlayOutAsync(next);
+        await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Completed });
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Failed, Reason: "模拟绘制失败" });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_minutes_without_an_answer_give_the_run_up_and_the_next_one_plays(bool lit)
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Viewer(10001, "先送"));
+        await s.EndRoundAsync();
+        var first = await s.Page.NextAsync();
+        if (lit) await s.Page.LitAsync(first);
+        // The next round ends late enough to be within its 30 seconds when the first gives up.
+        await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(100));
+        await s.PushAsync(Viewer(20002, "后送"));
+        await s.EndRoundAsync();
+        await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(17) - TimeSpan.FromMilliseconds(1));
+        await s.Page.AssertNoBatchAsync();
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(first.Run, await s.Page.NextStopAsync());
+        Assert.Equal("后送", Assert.Single((await s.Page.NextAsync()).Names));
+        await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Playing });
+        var result = Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: not (PlaybackState.Queued or PlaybackState.Playing) });
+        Assert.Equal(lit ? (PlaybackState.Completed, null) : (PlaybackState.NoReport, "等了 2 分钟"), (result.State, result.Reason));
+    }
+
+    [Fact]
+    public async Task Pages_all_gone_leave_the_round_unreported_and_a_page_back_plays_the_next()
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.EndTwoRoundsAsync();
+        s.Page.Close();
+        await DesktopPetEvents.BeatUntilAsync(s.H, () => s.Results.Items.Any(update => update.State == PlaybackState.NoReport));
+        // Skipped as nobody has the page open, or as its 30 seconds ran out while the heartbeats found the page gone.
+        await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Skipped });
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.NoReport, Reason: "推流软件已全部断开" });
+        using var back = await GiftPage.ConnectAsync(s.H);
+        await s.PushAsync(Viewer(30003, "回来了"));
+        await s.EndRoundAsync();
+        Assert.Equal("回来了", Assert.Single((await back.NextAsync()).Names));
+    }
+
+    [Fact]
+    public async Task Only_the_first_answer_to_the_current_batch_counts()
+    {
+        await using var s = await Session.StartAsync(On);
+        using var other = await GiftPage.ConnectAsync(s.H);
+        var first = await s.EndTwoRoundsAsync();
+        Assert.Equal(first.Run, (await other.NextAsync()).Run);
+        await other.LitAsync(first);
+        Assert.Equal(first.Run, await other.NextLastAsync());
+        Assert.Equal(first.Run, await s.Page.NextLastAsync());
+        await s.Page.LitAsync(first);
+        await s.Page.ReportAsync(new { @event = "ended", run = first.Run });
+        var second = await s.Page.NextAsync();
+        Assert.Equal(second.Run, (await other.NextAsync()).Run);
+        await other.ReportAsync(new { @event = "ended", run = first.Run });
+        await s.Page.LitAsync(first);
+        await s.Page.ReportAsync(new { @event = "failed", run = first.Run, reason = "过时的失败" });
+        await s.Page.AssertNoLastAsync();
+        await s.Page.AssertNoBatchAsync();
+        await other.PlayOutAsync(second);
+        await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Completed });
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
+        Assert.DoesNotContain(s.Results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
+    }
+
+    [Fact]
+    public async Task Reports_are_checked_like_the_video_page_reports()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync();
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(h.Client.WebService.Status.Origin) };
+        Assert.Contains("background: transparent", await http.GetStringAsync("/gift-animation", h.Stop.Token));
+        foreach (var (body, status) in new (object, HttpStatusCode)[]
+        {
+            (new { }, HttpStatusCode.BadRequest), (new { @event = "lit", run = "r" }, HttpStatusCode.BadRequest),
+            (new { @event = "failed", run = "r", reason = new string('错', 301) }, HttpStatusCode.BadRequest),
+            (new { @event = "played", run = "r" }, HttpStatusCode.BadRequest), (new { @event = "ended", run = "r" }, HttpStatusCode.NoContent),
+        })
+        {
+            using var reply = await http.PostAsJsonAsync("/gift-animation/report", body, h.Stop.Token);
+            Assert.Equal(status, reply.StatusCode);
+        }
+        using var text = await http.PostAsync("/gift-animation/report", new StringContent("""{"event":"ended","run":"r"}""", Encoding.UTF8, "text/plain"), h.Stop.Token);
+        Assert.Equal(HttpStatusCode.BadRequest, text.StatusCode);
+        using var crossOrigin = new HttpRequestMessage(HttpMethod.Post, "/gift-animation/report") { Content = JsonContent.Create(new { @event = "ended", run = "r" }) };
+        crossOrigin.Headers.Add("Origin", "https://evil.example");
+        using var forbidden = await http.SendAsync(crossOrigin, h.Stop.Token);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_gift_and_an_entry_play_at_once_on_their_own_pages()
+    {
+        await using var s = await Session.StartAsync(On, ("entry_animation.enabled", "true"));
+        Directory.CreateDirectory(Settings.VideoDirectory(s.H.DataDirectory));
+        File.WriteAllText(Path.Combine(Settings.VideoDirectory(s.H.DataDirectory), "10001.mp4"), "10001");
+        await s.H.ApplySettingsAsync(("entry_animation_viewers.20002", "10001.mp4"));
+        using var video = await FakePage<JsonElement>.ConnectAsync(s.H, "video", (_, _, data, _) => Task.FromResult(data.Clone()));
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        var batch = await s.Page.NextAsync();
+        await s.PushAsync(EntryEffectFixture.Message("ENTRY_EFFECT", fanClubLevel: 39));
+        var entry = await video.NextAsync();
+        Assert.Equal("general-30", entry.GetProperty("animation").GetString());
+        await video.ReportAsync(new { id = entry.GetProperty("id").GetString(), success = true });
+        await s.H.Client.WebService.TestPlayWelcomeAsync(20002);
+        Assert.False((await video.NextAsync()).TryGetProperty("animation", out _));
+        await s.Page.AssertNoBatchAsync();
+        await s.Page.PlayOutAsync(batch);
+    }
+
+    private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
+
+    /// <summary>100 电池 from <paramref name="uid"/>, a round of 花开为你 on its own.</summary>
+    private static string Viewer(long uid, string nickname) => BlindGiftFixture.Ordinary(uid: uid, nickname: nickname, price: 10000, tid: $"t{uid}");
+
+    private static async Task AssertSceneAsync(string[] gifts, int? tier)
+    {
+        await using var s = await Session.StartAsync(On, ("entry_animation_viewers.10001", "0"));
+        await s.PushAsync(gifts);
+        await s.EndRoundAsync();
+        if (tier is null)
+        {
+            await s.Page.AssertNoBatchAsync();
+            return;
+        }
+        var batch = await s.Page.NextAsync();
+        Assert.Equal(tier, batch.Tier);
+        await s.Page.PlayOutAsync(batch);
+    }
+
+    /// <summary>Logged in with the given settings, the 送礼动画页 open, room 6 watched with its 一轮送礼, and every round's result
+    /// followed; disposed in the reverse order.</summary>
+    private sealed class Session(WatchHarness h, GiftPage page, Observations<SourcePlayback> results, IAsyncEnumerator<WatchUpdate> updates) : IAsyncDisposable
+    {
+        public WatchHarness H => h;
+        public GiftPage Page => page;
+        public Observations<SourcePlayback> Results => results;
+        public IAsyncEnumerator<WatchUpdate> Updates => updates;
+
+        public static async Task<Session> StartAsync(params (string Name, string Value)[] settings)
+        {
+            var h = new WatchHarness(enableStreamOverlay: true);
+            await h.LoginAsync();
+            await h.ApplySettingsAsync(settings);
+            var page = await GiftPage.ConnectAsync(h);
+            return new(h, page, new(h, h.Client.GiftAnimation.GetUpdatesAsync), await h.WatchConnectedAsync(includeGiftRounds: true));
+        }
+
+        public Task PushAsync(params string[] messages) => h.PushAndSyncAsync(updates, messages);
+
+        /// <summary>Three quiet seconds end the round, and the 送礼动画 region has taken it.</summary>
+        public async Task EndRoundAsync()
+        {
+            h.Time.Advance(TimeSpan.FromSeconds(3));
+            Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
+            await h.Client.IdleAsync();
+        }
+
+        /// <summary>A test play of <paramref name="tier"/>, pushed to the page and playing.</summary>
+        public async Task<GiftBatch> TestPlayAsync(GiftTier tier)
+        {
+            await h.Client.GiftAnimation.TestPlayAsync(tier, "试播昵称");
+            var batch = await page.NextAsync();
+            await results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Playing });
+            return batch;
+        }
+
+        /// <summary>先送 ends a round, then 后送; 先送's is pushed.</summary>
+        public async Task<GiftBatch> EndTwoRoundsAsync()
+        {
+            await PushAsync(Viewer(10001, "先送"));
+            await EndRoundAsync();
+            await PushAsync(Viewer(20002, "后送"));
+            await EndRoundAsync();
+            var first = await page.NextAsync();
+            Assert.Equal("先送", Assert.Single(first.Names));
+            return first;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await updates.DisposeAsync();
+            await results.DisposeAsync();
+            page.Dispose();
+            await h.DisposeAsync();
+        }
+    }
+
+    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume);
+
+    /// <summary>The 送礼动画页 as a streaming software plays it: each batch it is told in order, the runs it is told to stop or
+    /// end, and what it reports.</summary>
+    private sealed class GiftPage(FakePage<JsonElement> page) : IDisposable
+    {
+        public static async Task<GiftPage> ConnectAsync(WatchHarness h) =>
+            new(await FakePage<JsonElement>.ConnectAsync(h, "gift-animation", (_, _, data, _) => Task.FromResult(data.Clone())));
+
+        public async Task<GiftBatch> NextAsync() => Assert.IsType<GiftBatch>((await page.NextAsync()).Deserialize<GiftBatch>(WebServer.Json));
+        public Task AssertNoBatchAsync() => page.AssertNoneAsync();
+        public async Task<string?> NextStopAsync() => (await page.NextAsync("stop")).GetProperty("run").GetString();
+        public async Task<string?> NextLastAsync() => (await page.NextAsync("last")).GetProperty("run").GetString();
+        public Task AssertNoLastAsync() => page.AssertNoneAsync("last");
+        public Task LitAsync(GiftBatch batch) => page.ReportAsync(new { @event = "lit", run = batch.Run, batch = batch.Batch });
+
+        /// <summary>Lights the batch, is told nothing follows, and ends the run.</summary>
+        public async Task PlayOutAsync(GiftBatch batch)
+        {
+            await LitAsync(batch);
+            Assert.Equal(batch.Run, await NextLastAsync());
+            await page.ReportAsync(new { @event = "ended", run = batch.Run });
+        }
+
+        public Task ReportAsync(object report) => page.ReportAsync(report);
+        public void Close() => page.Close();
+        public void Dispose() => page.Dispose();
+    }
+}

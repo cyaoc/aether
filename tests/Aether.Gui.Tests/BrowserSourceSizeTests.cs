@@ -12,7 +12,7 @@ public sealed class BrowserSourceSizeTests
     private static readonly Regex Size = new(@"\d{3,4}\s*[×x]\s*\d{3,4}");
     private static readonly Dictionary<string, string> Sizes = new()
     {
-        ["Video"] = "1920 × 1080", ["Lottery"] = "横屏 1920 × 1080 · 竖屏 1080 × 1920", ["GiftBoard"] = "480 × 1000，可以等比放大", ["DesktopPet"] = "480 × 640",
+        ["Video"] = "1920 × 1080", ["GiftAnimation"] = "横屏 1920 × 1080 · 竖屏 1080 × 1920", ["Lottery"] = "横屏 1920 × 1080 · 竖屏 1080 × 1920", ["GiftBoard"] = "480 × 1000，可以等比放大", ["DesktopPet"] = "480 × 640",
     };
 
     private const string Steps = "每个页面在直播姬里各加一个浏览器素材，地址和宽高照右边填；加过了还没连着，右键素材 → 刷新";

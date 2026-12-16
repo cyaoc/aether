@@ -44,9 +44,10 @@ public sealed partial class VisualReviewTests
                 await GuiHarness.AccountReadAsync(vm);
                 vm.Apply(new Connected(1768506153, 24680));
                 window.Navigation.SelectedIndex = 3;
-                vm.WebService.Apply(new WebServiceStatus(true, 17890, 1, 0, 0));
-                vm.WebService.Apply(new SourcePlayback("gift", 12345, "40 档", false, PlaybackState.Completed, Nickname: "夜航船", Source: "送礼动画", TriggerReason: "这一轮投入 560 电池"));
-                vm.WebService.Apply(new SourcePlayback("gift2", 67890, "60 档", false, PlaybackState.Skipped, "没有推流软件连着", "柚子不酸", "送礼动画", "这一轮投入 12000 电池"));
+                vm.WebService.Apply(new WebServiceStatus(true, 17890, 0, 0, 0) { GiftAnimationConnections = 1 });
+                vm.WebService.Apply(new SourcePlayback("gift", 12345, "蝶恋星月", false, PlaybackState.Completed, Nickname: "夜航船", Source: "送礼动画", TriggerReason: "这一轮投入 560 电池"));
+                vm.WebService.Apply(new SourcePlayback("gift2", 67890, "星愿之树", false, PlaybackState.Skipped, "没有推流软件连着", "柚子不酸", "送礼动画", "这一轮投入 12000 电池"));
+                vm.WebService.Apply(new SourcePlayback("gift3", 24680, "花开为你", false, PlaybackState.Queued, Nickname: "栗子", Source: "送礼动画", TriggerReason: "这一轮投入 100 电池"));
                 GuiHarness.Flush();
                 Save(window, $"gift-animation-{(dark ? "dark" : "light")}");
                 var input = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single().GetVisualDescendants().OfType<NumericUpDown>().ElementAt(1);
@@ -561,6 +562,11 @@ public sealed partial class VisualReviewTests
                     viewModel.WebService.Apply(state);
                     Save(window, $"web-service-N{(dark ? 2 : 1)}-{name}-{width}x{height}");
                 }
+                // Against the design package's preview/gui-web-pages.webp and gui-web-pages-min-window-dark.webp.
+                viewModel.WebService.Apply(new WebServiceStatus(true, 17890, 1, 1, GiftBoardConnections: 1) { GiftAnimationConnections = 1 });
+                GeneralSettingsForm.Pick(GeneralSettingsForm.Of(window), "GiftAnimation");
+                Save(window, $"web-service-gift-animation-{(dark ? "dark" : "light")}-{width}x{height}");
+                GeneralSettingsForm.Pick(GeneralSettingsForm.Of(window), "Video");
                 viewModel.WebService.Apply(new WebServiceStatus(true, 17890, 1, 1, 0));
                 window.Navigation.SelectedIndex = 2;
             window.GetVisualDescendants().OfType<WelcomePanel>().Single().Select(1);

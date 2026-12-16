@@ -6,10 +6,12 @@ public sealed record WebServiceStatus(bool Running, int Port, int VideoConnectio
     string? Error = null) : WebServiceUpdate
 {
     public int DesktopPetConnections { get; init; }
+    public int GiftAnimationConnections { get; init; }
 
     /// <summary>What a browser source is given; ADR 0006 binds the page to localhost only.</summary>
     public string Origin => $"http://localhost:{Port}";
     public string VideoAddress => Origin + "/video";
+    public string GiftAnimationAddress => Origin + "/gift-animation";
     public string LotteryAddress => Origin + "/lottery";
     public string GiftBoardAddress => Origin + "/gift-board";
     public string DesktopPetAddress => Origin + "/desktop-pet";

@@ -7,7 +7,7 @@ namespace Aether.Gui.Tests.Support;
 /// <summary>The general settings page on its own, and its page list, as the streamer sees them.</summary>
 internal static class GeneralSettingsForm
 {
-    public static readonly string[] Pages = ["Video", "Lottery", "GiftBoard", "DesktopPet"];
+    public static readonly string[] Pages = ["Video", "GiftAnimation", "Lottery", "GiftBoard", "DesktopPet"];
 
     /// <summary>The general settings page in a window of this size, with the web service in this state.</summary>
     public static Task Open(int width, int height, WebServiceStatus status, Func<GeneralSettingsPage, GuiHarness, Task> check) =>

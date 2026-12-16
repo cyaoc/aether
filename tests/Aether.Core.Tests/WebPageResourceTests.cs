@@ -10,6 +10,7 @@ public sealed class WebPageResourceTests
 {
     [Theory]
     [InlineData("video")]
+    [InlineData("gift-animation")]
     [InlineData("lottery")]
     [InlineData("gift-board")]
     [InlineData("desktop-pet")]
@@ -69,7 +70,7 @@ public sealed class WebPageResourceTests
         await h.Client.WebService.StartAsync(WelcomeAnimationTests.FreePort());
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new(h.Client.WebService.Status.Origin) };
         var directory = Path.Combine(AppContext.BaseDirectory, "Pages", "gift-animation");
-        var scripts = Directory.GetFiles(directory);
+        var scripts = Directory.GetFiles(directory, "*.js");
         Assert.Contains(Path.Combine(directory, "instruments.js"), scripts);
         foreach (var script in scripts)
         {
@@ -82,6 +83,7 @@ public sealed class WebPageResourceTests
 
     [Theory]
     [InlineData("video")]
+    [InlineData("gift-animation")]
     [InlineData("lottery")]
     [InlineData("gift-board")]
     [InlineData("desktop-pet")]

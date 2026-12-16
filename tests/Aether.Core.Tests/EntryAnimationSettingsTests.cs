@@ -28,7 +28,7 @@ public sealed class EntryAnimationSettingsTests
     [InlineData(200001, 50)]
     [InlineData(1000000, 60)]
     public void Spend_compares_exact_coin_thresholds(long coins, int? expected) =>
-        Assert.Equal(expected, EntryTier.FromSpend(coins, [100, 500, 2000, 10000])?.Value);
+        Assert.Equal(expected, GiftTier.FromSpend(coins, [100, 500, 2000, 10000])?.Value);
 
     [Fact]
     public async Task Viewer_form_save_writes_each_row_and_drops_removed_ones()

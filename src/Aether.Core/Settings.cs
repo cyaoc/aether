@@ -114,7 +114,7 @@ public sealed partial class Settings
           # 日常小动作出事的几率，0 到 100（%），0 表示不出事
           mishap_percent: 25
 
-        # 网页服务，视频页 /video、抽奖页 /lottery、礼物榜页 /gift-board、桌宠页 /desktop-pet 都从这里打开；只在 GUI 里生效，先开 Aether 再开推流软件
+        # 网页服务，视频页 /video、送礼动画页 /gift-animation、抽奖页 /lottery、礼物榜页 /gift-board、桌宠页 /desktop-pet 都从这里打开；只在 GUI 里生效，先开 Aether 再开推流软件
         web_service:
           # 端口 1–65535；保存后立即生效，所有浏览器素材的地址都要跟着改
           port: 17890
@@ -162,7 +162,7 @@ public sealed partial class Settings
     private static readonly Definition<int> AnimationLevel = Register(Definition.Number("entry_animation.fan_club_level", 30, "必须是 0、30、40、50、60。", value => value == 0 || EntryTier.Parse(value) is not null));
     private static readonly Definition<int> AnimationVolume = Register(Definition.Percent("entry_animation.volume", 80));
     private static readonly Definition<bool> GiftOn = Register(Definition.Boolean("gift_animation.enabled", false));
-    private static readonly Definition<int>[] GiftThresholds = EntryTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
+    private static readonly Definition<int>[] GiftThresholds = GiftTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
     public Setting<bool> EntryAnimationEnabled => Get(AnimationOn);
     public Setting<int> EntryAnimationFanClubLevel => Get(AnimationLevel);
     public Setting<int> EntryAnimationVolume => Get(AnimationVolume);

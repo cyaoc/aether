@@ -49,7 +49,7 @@ public sealed class GeneralSettingsPageTests
     [Fact]
     public Task The_page_list_names_every_page_and_picking_one_shows_only_its_detail() => GeneralSettingsForm.Open(1040, 600, Running, (page, _) =>
     {
-        Assert.Equal(["视频页", "抽奖页", "礼物榜页", "桌宠页"],
+        Assert.Equal(["视频页", "送礼动画页", "抽奖页", "礼物榜页", "桌宠页"],
             GeneralSettingsForm.Pages.Select(name => GeneralSettingsForm.Item(page, name).GetVisualDescendants().OfType<TextBlock>().First().Text));
         Assert.Equal("Video", ShownDetail(page));
         foreach (var name in GeneralSettingsForm.Pages)
@@ -69,7 +69,7 @@ public sealed class GeneralSettingsPageTests
     [InlineData(true, 0, "还没有连着")]
     [InlineData(true, 2, "2 个推流软件连着")]
     public Task Each_page_in_the_list_says_whether_streaming_software_is_connected(bool running, int connections, string expected) =>
-        GeneralSettingsForm.Open(1040, 600, new WebServiceStatus(running, 17890, connections, connections, connections) { DesktopPetConnections = connections }, (page, _) =>
+        GeneralSettingsForm.Open(1040, 600, new WebServiceStatus(running, 17890, connections, connections, connections) { DesktopPetConnections = connections, GiftAnimationConnections = connections }, (page, _) =>
         {
             foreach (var name in GeneralSettingsForm.Pages)
             {
@@ -89,7 +89,7 @@ public sealed class GeneralSettingsPageTests
     public Task A_status_bar_opens_the_web_service_tab_with_its_own_page_picked() => OnMainWindow(1200, 720, (window, _, general) =>
     {
         var welcome = window.GetVisualDescendants().OfType<WelcomePanel>().Single();
-        foreach (var (navigation, picked) in new[] { (2, "Video"), (3, "Video"), (4, "GiftBoard"), (5, "DesktopPet") })
+        foreach (var (navigation, picked) in new[] { (2, "Video"), (3, "GiftAnimation"), (4, "GiftBoard"), (5, "DesktopPet") })
         {
             GeneralSettingsForm.Pick(general, "Lottery");
             GuiHarness.Tab(general, "更新和日志");
@@ -115,7 +115,7 @@ public sealed class GeneralSettingsPageTests
         var list = general.FindControl<ListBox>("PageList")!.GetVisualDescendants().OfType<ScrollViewer>().First();
         var detail = general.FindControl<ScrollViewer>("PageDetailScroll")!;
         // Every page has its steps while nobody is connected, the tallest its detail gets.
-        foreach (var status in new[] { Running, new WebServiceStatus(true, 17890, 1, 1, 1) { DesktopPetConnections = 1 } })
+        foreach (var status in new[] { Running, new WebServiceStatus(true, 17890, 1, 1, 1) { DesktopPetConnections = 1, GiftAnimationConnections = 1 } })
         {
             viewModel.WebService.Apply(status);
             foreach (var name in GeneralSettingsForm.Pages)

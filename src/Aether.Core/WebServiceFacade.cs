@@ -11,16 +11,16 @@ public sealed class WebServiceFacade
     private readonly Region<WebService> region;
     private readonly WebServer server;
 
-    internal WebServiceFacade(Regions regions, string dataDirectory, LotteryFacade lottery, GiftBoardFacade giftBoard)
+    internal WebServiceFacade(Regions regions, string dataDirectory, LotteryFacade lottery, GiftBoardFacade giftBoard, GiftAnimationFacade giftAnimation)
     {
         // shortcut: pending videos are unbounded; add a capacity if playback sources can flood the queue.
         var queue = Channel.CreateUnbounded<VideoQueue.Playback>(new UnboundedChannelOptions { SingleReader = true });
         // Her manifest is read here, as the client is built: no step reads a file (ADR 0017).
         var character = Character.Current;
-        region = regions.Create(_ => new WebService(queue.Writer, regions.Time, regions.Logger, lottery.SetExamplePage, character));
+        region = regions.Create(_ => new WebService(queue.Writer, regions.Time, regions.Logger, lottery.SetExamplePage, character, giftAnimation));
         Lottery = new(lottery);
-        server = new(region, regions.Time, web => [new VideoPage(web, queue.Reader, dataDirectory), Lottery, new GiftBoardPage(giftBoard),
-            new DesktopPetPage(web, lottery, giftBoard)]);
+        server = new(region, regions.Time, web => [new VideoPage(web, queue.Reader, dataDirectory), new GiftAnimationPage(web, giftAnimation), Lottery,
+            new GiftBoardPage(giftBoard), new DesktopPetPage(web, lottery, giftBoard)]);
     }
 
     public LotteryPage Lottery { get; }
@@ -50,8 +50,6 @@ public sealed class WebServiceFacade
 
     public Task TestPlayEntryAsync(EntryTier tier, string nickname) => region.Run(s => s.EntryAnimation.TestPlay(tier, nickname));
 
-    public Task TestPlayGiftAsync(EntryTier tier, string nickname) => region.Run(s => s.GiftAnimation.TestPlay(tier, nickname));
-
     /// <summary>Stops the test play with this id while it plays; a late click stops nothing else.</summary>
     public Task StopTestPlayAsync(string id) => region.Run(s => s.StopTestPlay(id));
 
@@ -75,9 +73,6 @@ public sealed class WebServiceFacade
     /// <summary>Posted from the room connection, which never waits for the web service (ADR 0017).</summary>
     internal void PlayEntry(Entry entry, long receivedAt, CancellationToken roomStopped) =>
         region.Post(s => s.EntryAnimation.Enqueue(entry, receivedAt, roomStopped));
-
-    /// <inheritdoc cref="PlayEntry"/>
-    internal void PlayGiftRound(GiftRoundEnded round, CancellationToken roomStopped) => region.Post(s => s.GiftAnimation.Enqueue(round, roomStopped));
 
     /// <inheritdoc cref="PlayEntry"/>
     internal void SetDesktopPetRoom(bool connected) => region.Post(s => s.DesktopPet.SetRoom(connected));

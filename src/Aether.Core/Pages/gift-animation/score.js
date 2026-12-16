@@ -229,10 +229,10 @@ function perform(ctx,output,notes,zero,speed,offset,voices){
 }
 
 // A seek rebuilds musical state, but only schedules notes still ringing at the cursor.
-function concert(ctx,groups,total,offset=0,speed=1){
+function concert(ctx,groups,total,offset=0,speed=1,destination=ctx.destination){
   const output=ctx.createGain(), voices=new Set(), enter=musician(total);
   const now=ctx.currentTime, zero=now-offset/speed, finish=zero+total/speed;
-  output.connect(ctx.destination);
+  output.connect(destination);
   output.gain.setValueAtTime(0,now);
   const fadeAt=Math.max(now,finish-.74/speed), level=Math.min(1,(finish-now)*speed/.74);
   const attackEnd=Math.min(now+.014,(now+finish)/2);

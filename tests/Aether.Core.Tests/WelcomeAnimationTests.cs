@@ -8,112 +8,6 @@ namespace Aether.Core.Tests;
 
 public sealed class WelcomeAnimationTests
 {
-    [Fact]
-    public async Task Gift_rounds_use_settings_at_completion_and_same_viewer_can_queue_twice()
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h);
-        using var page = await Page.ConnectAsync(h);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        static string Gift(string tid) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = 10000; data["tid"] = tid; });
-        await h.PushAndSyncAsync(updates, Gift("t1"));
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true", ["gift_animation.tier_30_spend"] = "50" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        var first = await page.NextAsync();
-        await h.PushAndSyncAsync(updates, Gift("t2"));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        await page.AssertNoPlayAsync();
-        await page.ReportAsync(first);
-        var second = await page.NextAsync();
-        Assert.Equal("general-30", second.Content);
-        Assert.NotEqual(first.Id, second.Id);
-        await page.ReportAsync(second);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "false" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        await h.PushAndSyncAsync(updates, Gift("t3"));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        await page.AssertNoPlayAsync();
-    }
-
-    [Theory]
-    [InlineData(30000, true)]
-    [InlineData(30001, false)]
-    public async Task Gift_queue_timeout_starts_when_round_ends(int milliseconds, bool plays)
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h, 10001);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        await h.Client.WebService.TestPlayWelcomeAsync(10001);
-        var first = await page.NextAsync();
-        await h.PushAndSyncAsync(updates, BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = 10000; }));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        h.Time.Advance(TimeSpan.FromMilliseconds(milliseconds));
-        await page.ReportAsync(first);
-        if (plays) Assert.Equal("general-30", (await page.NextAsync()).Content);
-        else
-        {
-            await observed.WaitAsync(update => update is SourcePlayback { Source: "送礼动画", Reason: "排队超过 30 秒" });
-            await page.AssertNoPlayAsync();
-        }
-    }
-
-    [Fact]
-    public async Task Gift_animation_test_play_ignores_switch_and_can_stop()
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await Start(h);
-        using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
-        await h.Client.WebService.TestPlayGiftAsync(EntryTier.All[0], "试播昵称");
-        var play = await page.NextAsync();
-        await observed.WaitAsync(update => update is SourcePlayback { Source: "送礼动画", State: PlaybackState.Playing });
-        await h.Client.WebService.StopTestPlayAsync(play.Id);
-        Assert.Equal(play.Id, await page.NextStopAsync());
-    }
-
-    [Theory]
-    [InlineData(9999, null)]
-    [InlineData(10000, "general-30")]
-    [InlineData(50000, "general-40")]
-    [InlineData(200001, "general-50")]
-    [InlineData(1000000, "general-60")]
-    public Task Gift_animation_uses_exact_spend_and_ignores_entry_list(long coins, string? expected) =>
-        AssertGiftAnimationAsync(BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; }), expected);
-
-    // 198000 金瓜子 is 1980 电池: past the default 500 of tier 40, short of the 2000 of tier 50.
-    [Fact]
-    public Task A_guard_purchase_plays_the_gift_animation_for_what_it_cost() =>
-        AssertGiftAnimationAsync(UserToastFixture.Message(), "general-40");
-
-    private static async Task AssertGiftAnimationAsync(string gift, string? expected)
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> {
-            ["gift_animation.enabled"] = "true", ["entry_animation_viewers.10001"] = "0" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        using var page = await Page.ConnectAsync(h);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        await h.PushAndSyncAsync(updates, gift);
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        if (expected is null) await page.AssertNoPlayAsync();
-        else { var play = await page.NextAsync(); Assert.Equal(expected, play.Content); await page.ReportAsync(play); }
-    }
-
-
     [Theory]
     [InlineData(29, null, null, 0)]
     [InlineData(39, null, "general-30", 0)]
@@ -402,7 +296,7 @@ public sealed class WelcomeAnimationTests
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var time = new PausedTimerProvider(() => { entered.SetResult(); release.Wait(); });
-        var service = new WebServiceFacade(new Regions(time, h.Logger), h.DataDirectory, h.Client.Lottery, h.Client.GiftBoard);
+        var service = new WebServiceFacade(new Regions(time, h.Logger), h.DataDirectory, h.Client.Lottery, h.Client.GiftBoard, h.Client.GiftAnimation);
         var ports = new HashSet<int>();
         while (ports.Count < 3) ports.Add(FreePort());
         var candidates = ports.ToArray();
