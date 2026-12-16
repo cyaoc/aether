@@ -11,17 +11,22 @@ public sealed class WebServiceFacade
     private readonly Region<WebService> region;
     private readonly WebServer server;
 
-    internal WebServiceFacade(Regions regions, string dataDirectory, LotteryFacade lottery, GiftBoardFacade giftBoard, GiftAnimationFacade giftAnimation)
+    internal WebServiceFacade(Regions regions, string dataDirectory, Neighbours neighbours)
     {
+        var (lottery, giftBoard, giftAnimation) = neighbours;
         // shortcut: pending videos are unbounded; add a capacity if playback sources can flood the queue.
         var queue = Channel.CreateUnbounded<VideoQueue.Playback>(new UnboundedChannelOptions { SingleReader = true });
         // Her manifest is read here, as the client is built: no step reads a file (ADR 0017).
         var character = Character.Current;
-        region = regions.Create(_ => new WebService(queue.Writer, regions.Time, regions.Logger, lottery.SetExamplePage, character, giftAnimation));
+        region = regions.Create(timers => new WebService(timers, regions.Logger, character, new(queue.Writer, lottery.SetExamplePage, giftAnimation)));
         Lottery = new(lottery);
         server = new(region, regions.Time, web => [new VideoPage(web, queue.Reader, dataDirectory), new GiftAnimationPage(web, giftAnimation), Lottery,
             new GiftBoardPage(giftBoard), new DesktopPetPage(web, lottery, giftBoard)]);
     }
+
+    /// <summary>The regions whose pages the web service serves, and the 送礼动画 region it tells the settings and its page's
+    /// connections.</summary>
+    internal sealed record Neighbours(LotteryFacade Lottery, GiftBoardFacade GiftBoard, GiftAnimationFacade GiftAnimation);
 
     public LotteryPage Lottery { get; }
 

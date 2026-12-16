@@ -44,7 +44,7 @@ public sealed partial class AetherClient : IDisposable
         Lottery = new(regions, () => stores.Value.Lotteries, random ?? Random.Shared);
         GiftBoard = new(regions, () => stores.Value.GiftBoards, uid => Api(credential: null).GetFaceAsync(uid, CancellationToken.None));
         GiftAnimation = new(regions);
-        WebService = new(regions, dataDirectory, Lottery, GiftBoard, GiftAnimation);
+        WebService = new(regions, dataDirectory, new(Lottery, GiftBoard, GiftAnimation));
         GuiState = new(regions, () => stores.Value.GuiStates);
         account = new(regions, () => stores.Value.Credentials);
     }

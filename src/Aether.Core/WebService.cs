@@ -13,25 +13,25 @@ internal sealed class WebService
     public const string NotRunning = "网页服务没有运行，请先在通用设置中打开网页服务。";
 
     private readonly ILogger logger;
-    private readonly Action<string?> examplePage;
-    private readonly GiftAnimationFacade giftAnimation;
+    private readonly Outlets outlets;
     private readonly HashSet<Connection> connections = [];
     private (HttpListener Listener, CancellationTokenSource Stop)? serving;
     private Task running = Task.CompletedTask;
 
-    /// <param name="examplePage">Tells the lottery region whether the 抽奖页 can show an example, and why not.</param>
     /// <param name="character">The current character, whose lines the 桌宠 says.</param>
-    public WebService(ChannelWriter<VideoQueue.Playback> queue, TimeProvider timeProvider, ILogger logger, Action<string?> examplePage, Character character,
-        GiftAnimationFacade giftAnimation)
+    public WebService(StepTimers timers, ILogger logger, Character character, Outlets outlets)
     {
         this.logger = logger;
-        this.examplePage = examplePage;
-        this.giftAnimation = giftAnimation;
-        Video = new(this, queue, timeProvider);
-        WelcomeAnimation = new(this, timeProvider, logger);
-        EntryAnimation = new(this, WelcomeAnimation, timeProvider, logger);
+        this.outlets = outlets;
+        Video = new(this, outlets.Videos, timers.Time);
+        WelcomeAnimation = new(this, timers.Time, logger);
+        EntryAnimation = new(this, WelcomeAnimation, timers.Time, logger);
         DesktopPet = new(this, character);
     }
+
+    /// <summary>Where the region hands out what it does not keep: the videos <see cref="VideoPage"/> plays, whether the lottery
+    /// region's 抽奖页 can show an example and why not, and the settings and page connections the 送礼动画 region plays by.</summary>
+    public sealed record Outlets(ChannelWriter<VideoQueue.Playback> Videos, Action<string?> ExamplePage, GiftAnimationFacade GiftAnimation);
 
     /// <summary>One streaming software's event stream to a page. Only its write lock is taken outside a step.</summary>
     public sealed class Connection(HttpListenerResponse response, WebPage page)
@@ -58,7 +58,7 @@ internal sealed class WebService
     public void Apply(Settings settings)
     {
         Settings = settings;
-        giftAnimation.Apply(settings);
+        outlets.GiftAnimation.Apply(settings);
         DesktopPet.Applied();
     }
 
@@ -170,10 +170,10 @@ internal sealed class WebService
         // Posted from the step that starts or stops the service: an example play ordered after a stop is refused, and one before it
         // is stopped, as when both ran under one lock.
         if (status.Running != Status.Running || status.Error != Status.Error)
-            examplePage(WhyNotRunning(status));
+            outlets.ExamplePage(WhyNotRunning(status));
         Status = status;
         Subscribers.Publish(status);
-        giftAnimation.SetPage(status);
+        outlets.GiftAnimation.SetPage(status);
     }
 
     /// <summary>Why nothing can be shown on a page while <paramref name="status"/> holds; null while the service runs.</summary>
