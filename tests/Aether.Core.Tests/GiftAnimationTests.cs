@@ -231,6 +231,24 @@ public sealed class GiftAnimationTests
         Assert.Equal(failed ? (PlaybackState.Failed, "模拟绘制失败") : (PlaybackState.NoReport, "等了 2 分钟"), (given.State, given.Reason));
     }
 
+    // Pages all gone midway: the lit batch has played and the batch on the page got no answer; the round not picked yet finds no
+    // page at the next pick, or has waited out its 30 seconds while the heartbeats found the page gone.
+    [Fact]
+    public async Task A_run_whose_pages_all_go_midway_keeps_the_batch_lit()
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.EndTwoRoundsAsync(10000);
+        await s.Page.LitAsync(first);
+        await s.Page.NextAsync();
+        await s.PushAsync(Viewer(30003, "下一场", 50000));
+        await s.EndRoundAsync();
+        s.Page.Close();
+        await DesktopPetEvents.BeatUntilAsync(s.H, () => s.Results.Items.Any(update => update.State == PlaybackState.NoReport));
+        await s.Results.WaitAsync(update => update is { Uid: 30003, State: PlaybackState.Skipped });
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
+        Assert.Single(s.Results.Items, update => update is { Uid: 20002, State: PlaybackState.NoReport, Reason: "推流软件已全部断开" });
+    }
+
     [Theory]
     [InlineData(30000, true)]
     [InlineData(30001, false)]
@@ -278,6 +296,26 @@ public sealed class GiftAnimationTests
         Assert.Equal(test.Run, await s.Page.NextStopAsync());
         Assert.Equal(30, (await s.Page.NextAsync()).Tier);
         await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Stopped, ContentSummary: "蝶恋星月", TriggerReason: "试播昵称" });
+    }
+
+    // The batch lit last plays on through the run's exit until the page says it ended; a test play's 停止 cuts the exit short and
+    // leaves it played, and the round ended meanwhile plays next.
+    [Fact]
+    public async Task A_run_plays_until_the_page_says_it_ended_and_stopping_its_exit_keeps_what_was_lit()
+    {
+        await using var s = await Session.StartAsync(On);
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        await s.Page.LitAsync(test);
+        Assert.Equal(test.Run, await s.Page.NextLastAsync());
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        await s.Results.WaitAsync(update => update is { IsTest: false, State: PlaybackState.Queued });
+        Assert.DoesNotContain(s.Results.Items, update => update is { IsTest: true, State: not (PlaybackState.Queued or PlaybackState.Playing) });
+        await s.Page.AssertNoBatchAsync();
+        await s.H.Client.GiftAnimation.StopTestPlayAsync(s.Results.Items.First(update => update.IsTest).Id);
+        Assert.Equal(test.Run, await s.Page.NextStopAsync());
+        Assert.Equal(30, (await s.Page.NextAsync()).Tier);
+        await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Completed });
     }
 
     // A run plays at the volume, frame rate and wording it began with; the 进场动画's volume is not the 送礼动画's.

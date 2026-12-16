@@ -71,20 +71,24 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         Admit(new(new(Ids.New(), 0, tier.Scene, true, PlaybackState.Queued, null, null, PlaybackSource.Gift, nickname),
             tier, nickname, timers.Time.GetTimestamp(), CancellationToken.None));
 
-    /// <summary>Stops the test play with this id while its name is being lit; a late click stops nothing else.</summary>
+    /// <summary>Stops the test play with this id until the page says it ended; a late click stops nothing else.</summary>
     public void StopTestPlay(string id)
     {
-        if (current is { Lit: false, Batch: [{ Playback: { IsTest: true } test }] } playing && test.Id == id) Abandon(playing, PlaybackState.Stopped, null);
+        if (current is { Batch: [{ Playback: { IsTest: true } test }] } playing && test.Id == id) Abandon(playing, PlaybackState.Stopped, null);
     }
 
-    /// <summary>The page lit the run's batch: its rounds have played, and the page is told the next batch, of any 送礼档, picked
-    /// from the rounds ended by now, or that nothing follows.</summary>
+    /// <summary>The page lit the run's batch: the page is told the next batch, of any 送礼档, picked from the rounds ended by now,
+    /// and the lit batch has played; or the page is told that nothing follows, and the lit batch plays on through the run's exit
+    /// until the page says it ended.</summary>
     public void Lit(string run, int batch)
     {
         if (current is not { Lit: false } playing || playing.Id != run || batch != playing.Number) return;
-        foreach (var round in playing.Batch) Publish(round, PlaybackState.Completed);
         Drop();
-        if (Pick(waiting, playing.Batch[0], timers.Time) is [_, ..] next) Turn(playing, next);
+        if (Pick(waiting, playing.Batch[0], timers.Time) is [_, ..] next)
+        {
+            Settle(playing, PlaybackState.Completed);
+            Turn(playing, next);
+        }
         else
         {
             playing.Lit = true;
@@ -95,7 +99,9 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
 
     public void Ended(string run)
     {
-        if (current is { Lit: true } playing && playing.Id == run) Finish(playing);
+        if (current is not { Lit: true } playing || playing.Id != run) return;
+        Settle(playing, PlaybackState.Completed);
+        Finish(playing);
     }
 
     public void Failed(string run, string reason)
@@ -180,14 +186,20 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         });
     }
 
-    /// <summary>Ends the run before the page said it ended: the batch not yet lit gets <paramref name="state"/>, every page is told
-    /// to stop, and the rounds still waiting open the next run.</summary>
+    /// <summary>Ends the run before the page said it ended: the batch on the page gets <paramref name="state"/>, every page is
+    /// told to stop, and the rounds still waiting open the next run.</summary>
     private void Abandon(Run run, PlaybackState state, string? reason)
     {
-        if (!run.Lit)
-            foreach (var round in run.Batch) Publish(round, state, reason);
+        Settle(run, state, reason);
         page.TryWrite(new("stop", new { run = run.Id }));
         Finish(run);
+    }
+
+    /// <summary>The batch on the page gets <paramref name="state"/>, unless it is lit: a lit batch has played, whatever cuts its
+    /// exit short.</summary>
+    private void Settle(Run run, PlaybackState state, string? reason = null)
+    {
+        foreach (var round in run.Batch) Publish(round, run.Lit ? PlaybackState.Completed : state, run.Lit ? null : reason);
     }
 
     private void Finish(Run run)
