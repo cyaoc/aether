@@ -62,6 +62,24 @@ public sealed class WebPageResourceTests
         }
     }
 
+    [Fact]
+    public async Task Gift_animation_scripts_are_served_whole_including_the_instrument_bank()
+    {
+        await using var h = new WatchHarness();
+        await h.Client.WebService.StartAsync(WelcomeAnimationTests.FreePort());
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new(h.Client.WebService.Status.Origin) };
+        var directory = Path.Combine(AppContext.BaseDirectory, "Pages", "gift-animation");
+        var scripts = Directory.GetFiles(directory);
+        Assert.Contains(Path.Combine(directory, "instruments.js"), scripts);
+        foreach (var script in scripts)
+        {
+            using var response = await http.GetAsync($"gift-animation/{Path.GetFileName(script)}", h.Stop.Token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("text/javascript; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+            Assert.Equal(await File.ReadAllBytesAsync(script, h.Stop.Token), await response.Content.ReadAsByteArrayAsync(h.Stop.Token));
+        }
+    }
+
     [Theory]
     [InlineData("video")]
     [InlineData("lottery")]
