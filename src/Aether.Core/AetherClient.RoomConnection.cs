@@ -124,7 +124,7 @@ public sealed partial class AetherClient
             if (enableStreamOverlay)
             {
                 features.Add(new GiftRoundFeature(timers, client.logger, realRoomId, new(
-                    round => { client.GiftAnimation.Enqueue(round, animationStop); output.TryWrite(round); },
+                    round => output.TryWrite(round), rounds => client.GiftAnimation.Enqueue(rounds, animationStop),
                     client.WebService.TellDesktopPet, Settings.BlindBoxEnabled.Value && Settings.BlindBoxAnnounce.Value ? null
                         : (BlindBoxResult boxes) => client.WebService.TellDesktopPet(DesktopPet.BlindBox, boxes))));
                 features.Add(new EntryAnimationFeature(client.WebService, animationStop));

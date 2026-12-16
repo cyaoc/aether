@@ -10,7 +10,6 @@ internal sealed class QuietTimer : IDisposable
     private readonly TimeSpan window;
     private readonly Action quiet;
     private readonly ITimer timer;
-    private long lastReceived;
     private bool disposed;
 
     public QuietTimer(StepTimers timers, Action quiet) : this(timers, RoundWindow, quiet) { }
@@ -24,9 +23,15 @@ internal sealed class QuietTimer : IDisposable
         timer = timers.Start(Timeout.InfiniteTimeSpan, Check);
     }
 
+    /// <summary>When the last was received.</summary>
+    public long LastReceived { get; private set; }
+
+    /// <summary>Whether nothing was received for the window by now.</summary>
+    public bool IsQuiet => time.GetElapsedTime(LastReceived) >= window;
+
     public void Reset(long receivedAt)
     {
-        lastReceived = receivedAt;
+        LastReceived = receivedAt;
         Check();
     }
 
@@ -34,7 +39,7 @@ internal sealed class QuietTimer : IDisposable
     {
         // A check posted before its owner disposed it still runs while the region does.
         if (disposed) return;
-        var remaining = window - time.GetElapsedTime(lastReceived);
+        var remaining = window - time.GetElapsedTime(LastReceived);
         if (remaining > TimeSpan.Zero) timer.Change(remaining, Timeout.InfiniteTimeSpan);
         else quiet();
     }

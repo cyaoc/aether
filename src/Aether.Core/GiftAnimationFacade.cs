@@ -25,8 +25,9 @@ public sealed class GiftAnimationFacade
     /// <summary>What the 送礼动画页 is to be told, in order.</summary>
     internal ChannelReader<SseEvent> Pushes => pushes.Reader;
 
-    /// <summary>Posted from the room connection, which never waits for this region (ADR 0017).</summary>
-    internal void Enqueue(GiftRoundEnded round, CancellationToken roomStopped) => region.Post(s => s.Enqueue(round, roomStopped));
+    /// <summary>Posted from the room connection, which never waits for this region (ADR 0017): the rounds it ended in one step,
+    /// as one step here.</summary>
+    internal void Enqueue(IReadOnlyList<GiftRoundEnded> rounds, CancellationToken roomStopped) => region.Post(s => s.Enqueue(rounds, roomStopped));
 
     /// <summary>Posted by the web service from the step that applies the settings.</summary>
     internal void Apply(Settings settings) => region.Post(s => s.Apply(settings));

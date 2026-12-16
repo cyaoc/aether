@@ -133,12 +133,9 @@ public sealed class GiftAnimationBrowserTests
         await using var browser = await OpenAsync(h, Probe + Recorder,
             width, height);
         await browser.EvaluateAsync(PlayRun);
-        // 花开为你's rounds end while a test play keeps the page busy, so its run picks its first batch from all of them; 蝶恋星月's
-        // end once that run has closed, and open a run of their own.
-        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
-        await results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Playing });
+        // 花开为你's rounds end at the same moment, so the run they open picks its first batch from all of them; 蝶恋星月's end once
+        // that run has closed, and open a run of their own.
         End(h, 10000, "月落星河", "星野花海", "夏夜微光", "浅梦小鹿", "北岛晴岚", "初雪听雨", "青空白鲸", "暮色飞鸟", "南风晚风", "云上流萤", "月落花海", "星野微光", "夏夜小鹿");
-        await browser.EvaluateAsync("playRun(null)");
         AssertRun(await browser.EvaluateAsync("playRun(smartLabel)"), $"{view} clear smart-13 ",
             [(0, 3.14, 10), (5.24, 5.64, 3)], 9.5);
         End(h, 50000, "初雪", "晚霞", "青禾", "听雨", "夏夜", "南风", "远山", "潮汐");
@@ -181,7 +178,7 @@ public sealed class GiftAnimationBrowserTests
         var gifts = Assert.IsType<ReplayGift[]>(design.GetProperty("gifts").Deserialize<ReplayGift[]>(WebServer.Json));
         await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
         var replay = new Replay(h, updates, browser, gifts);
-        await replay.HoldAsync(results);
+        await replay.OpenAsync();
         await replay.PlayAsync();
         var played = await browser.EvaluateAsync("({scenes:shape(test),lines:replay.lines})");
         Assert.Equal(Arranged(design.GetProperty("scenes"), 0), Arranged(played.GetProperty("scenes"), Replay.FirstRun));
@@ -472,15 +469,13 @@ public sealed class GiftAnimationBrowserTests
         private int pushed;
         private double clock, page;
 
-        /// <summary>The first 3 s while a test play holds the page, so that the rounds ending then open the first run together once it stops.</summary>
-        public async Task HoldAsync(Observations<SourcePlayback> results)
+        /// <summary>The first 3 s, to where the rounds ending then open the first run together, on a page that has loaded.</summary>
+        public async Task OpenAsync()
         {
-            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
-            // The page loads on the probe's clock too.
-            await browser.EvaluateAsync("advanceUntil(()=>playing).then(()=>true)");
+            // The page loads on the probe's clock too: it has once the last thing the player loads is there.
+            await browser.EvaluateAsync("advanceUntil(()=>trim!==undefined).then(()=>true)");
             while (gifts[pushed].At < FirstRun) await PushAsync();
             await CoreAsync(FirstRun, null);
-            await h.Client.GiftAnimation.StopTestPlayAsync(results.Items.First(update => update.IsTest).Id);
             await browser.WaitAsync("playing && test.groups[0].names.length>1");
             await browser.EvaluateAsync("reports.length=0");
             page = FirstRun;
@@ -554,12 +549,10 @@ public sealed class GiftAnimationBrowserTests
                 .. page.GetProperty("names").EnumerateArray().Select(name => name.GetString())]))]))];
     }
 
-    /// <summary>Rounds of <paramref name="coins"/> end for viewers of these names, in this order, as the room connection hands them over.</summary>
-    private static void End(WatchHarness h, long coins, params string[] names)
-    {
-        for (var i = 0; i < names.Length; i++)
-            h.Client.GiftAnimation.Enqueue(new(6, 10001 + i, names[i], coins, h.Time.GetUtcNow(), h.Time.GetTimestamp()), CancellationToken.None);
-    }
+    /// <summary>Rounds of <paramref name="coins"/> end for viewers of these names at the same moment, in this order, as the room
+    /// connection hands them over together.</summary>
+    private static void End(WatchHarness h, long coins, params string[] names) => h.Client.GiftAnimation.Enqueue(
+        [.. names.Select((name, i) => new GiftRoundEnded(6, 10001 + i, name, coins, h.Time.GetUtcNow(), h.Time.GetTimestamp()))], CancellationToken.None);
 
     /// <summary>The run's frame at each moment is the baseline's line starting with <paramref name="key"/> and the moment's label,
     /// its batches are lit at the design package's moments, each reported lit within a frame of them, and the run ended at its

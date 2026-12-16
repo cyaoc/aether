@@ -52,20 +52,25 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         if (status.GiftAnimationConnections == 0 && current is { } playing) Abandon(playing, PlaybackState.NoReport, "推流软件已全部断开");
     }
 
-    /// <summary>Plays the round's 场景 by the switch and thresholds of the settings applied last; a round short of every threshold
-    /// plays none.</summary>
-    public void Enqueue(GiftRoundEnded round, CancellationToken roomStopped)
+    /// <summary>Plays each round's 场景 by the switch and thresholds of the settings applied last; a round short of every threshold
+    /// plays none. The rounds that ended at the same moment come together, so the run they open picks from all of them.</summary>
+    public void Enqueue(IReadOnlyList<GiftRoundEnded> rounds, CancellationToken roomStopped)
     {
         if (settings is not { Enabled: true } applied) return;
-        if (GiftTier.FromSpend(round.Spend, applied.Thresholds) is not { } tier) return;
-        Admit(new(new(Ids.New(), round.Uid, tier.Scene, false, PlaybackState.Queued, null, round.Nickname, PlaybackSource.Gift,
-            $"这一轮投入 {Battery.Text(round.Spend)}"), tier, round.Nickname, round.EndedTimestamp, roomStopped));
+        foreach (var round in rounds)
+            if (GiftTier.FromSpend(round.Spend, applied.Thresholds) is { } tier)
+                Admit(new(new(Ids.New(), round.Uid, tier.Scene, false, PlaybackState.Queued, null, round.Nickname, PlaybackSource.Gift,
+                    $"这一轮投入 {Battery.Text(round.Spend)}"), tier, round.Nickname, round.EndedTimestamp, roomStopped));
+        Next();
     }
 
     /// <summary>Plays <paramref name="tier"/> once with <paramref name="nickname"/>, whatever the switch says.</summary>
-    public void TestPlay(GiftTier tier, string nickname) =>
+    public void TestPlay(GiftTier tier, string nickname)
+    {
         Admit(new(new(Ids.New(), 0, tier.Scene, true, PlaybackState.Queued, null, null, PlaybackSource.Gift, nickname),
             tier, nickname, timers.Time.GetTimestamp(), CancellationToken.None));
+        Next();
+    }
 
     /// <summary>Stops the test play with this id until the page says it ended; a late click stops nothing else.</summary>
     public void StopTestPlay(string id)
@@ -115,8 +120,6 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         }
         Publish(round, PlaybackState.Queued);
         waiting.Add(round);
-        // A step of its own, after the rounds already handed over: those ending at the same moment open a run together.
-        timers.Post(Next);
     }
 
     /// <summary>Once nothing plays, opens a run with the first batch of the rounds still worth playing.</summary>

@@ -79,18 +79,27 @@ public sealed class GiftAnimationTests
     public async Task Viewers_of_the_same_name_play_one_each()
     {
         await using var s = await Session.StartAsync(On);
-        var batch = await s.AfterTestPlayAsync(async () =>
-        {
-            await s.PushAsync(Viewer(10001, "同名"), Viewer(20002, "同名"));
-            await s.EndRoundAsync(2);
-        });
+        await s.PushAsync(Viewer(10001, "同名"), Viewer(20002, "同名"));
+        await s.EndRoundAsync(2);
+        var batch = await s.Page.NextAsync();
         Assert.Equal(["同名", "同名"], batch.Names);
         await s.Page.PlayOutAsync(batch);
         await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Completed });
         Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
     }
 
-    // A test play keeps the page busy while the rounds end, so the run after it picks from all of them.
+    // Nothing plays and nothing holds the page: the rounds end in one step of the room connection, which hands them to the 送礼动画
+    // together, so the run they open picks its first batch from all of them, in the order they gave.
+    [Fact]
+    public async Task Ten_viewers_whose_rounds_end_at_the_same_moment_open_a_run_together()
+    {
+        await using var s = await Session.StartAsync(On);
+        string[] names = [.. Enumerable.Range(1, 10).Select(i => $"观众{i}")];
+        await s.PushAsync([.. names.Select((name, i) => Viewer(10001 + i, name))]);
+        await s.EndRoundAsync(names.Length);
+        Assert.Equal(names, (await s.Page.NextAsync()).Names);
+    }
+
     [Theory]
     [InlineData(13, 10000, "10,3")]
     [InlineData(4, 200000, "3,1")]
@@ -98,16 +107,10 @@ public sealed class GiftAnimationTests
     public async Task Rounds_of_one_scene_play_in_batches_up_to_its_limit(int viewers, int price, string runs)
     {
         await using var s = await Session.StartAsync(On);
-        GiftBatch? batch = await s.AfterTestPlayAsync(async () =>
-        {
-            await s.PushAsync([.. Enumerable.Range(1, viewers).Select(i => Viewer(10000 + i, $"观众{i}", price))]);
-            await s.EndRoundAsync(viewers);
-        });
+        await s.PushAsync([.. Enumerable.Range(1, viewers).Select(i => Viewer(10000 + i, $"观众{i}", price))]);
+        await s.EndRoundAsync(viewers);
         foreach (var sizes in runs.Split('|').Select(run => run.Split(',').Select(int.Parse).ToArray()))
-        {
-            Assert.Equal(sizes, (await s.Page.PlayBatchesAsync(batch ?? await s.Page.NextAsync(), sizes.Length)).Select(each => each.Names.Length));
-            batch = null;
-        }
+            Assert.Equal(sizes, (await s.Page.PlayBatchesAsync(await s.Page.NextAsync(), sizes.Length)).Select(each => each.Names.Length));
         await s.Page.AssertNoBatchAsync();
         await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update is { IsTest: false, State: PlaybackState.Completed }) == viewers);
         Assert.Equal(viewers, s.Results.Items.Where(update => update is { IsTest: false, State: PlaybackState.Completed }).DistinctBy(update => update.Uid).Count());
@@ -174,11 +177,9 @@ public sealed class GiftAnimationTests
     public async Task A_round_behind_big_gifts_that_keep_coming_goes_next_once_it_has_waited_15_seconds(int waited, string next)
     {
         await using var s = await Session.StartAsync(On);
-        var first = await s.AfterTestPlayAsync(async () =>
-        {
-            await s.PushAsync(Viewer(10001, "小妹"), Viewer(20002, "大哥一", 1000000));
-            await s.EndRoundAsync(2);
-        });
+        await s.PushAsync(Viewer(10001, "小妹"), Viewer(20002, "大哥一", 1000000));
+        await s.EndRoundAsync(2);
+        var first = await s.Page.NextAsync();
         Assert.Equal("大哥一", Assert.Single(first.Names));
         await s.PushAsync(Viewer(30003, "大哥二", 1000000));
         await s.EndRoundAsync();
@@ -492,13 +493,11 @@ public sealed class GiftAnimationTests
 
     private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
 
-    /// <summary>Pushes the 混送基准场景's gifts at their moments, a test play holding the page until the ten rounds ending at 3 s
-    /// open the run together; the page lights each batch at the design package's lit moments and ends the run with it.
-    /// Returns the batches it was told.</summary>
+    /// <summary>Pushes the 混送基准场景's gifts at their moments, the ten rounds ending at 3 s opening the run together; the page
+    /// lights each batch at the design package's lit moments and ends the run with it. Returns the batches it was told.</summary>
     private static async Task<List<GiftBatch>> ReplayMixedGiftsAsync(Session s)
     {
         var (gifts, moments) = await MixedReplayAsync();
-        var test = await s.TestPlayAsync(GiftTier.All[0]);
         var start = s.H.Time.GetUtcNow();
         List<GiftBatch> batches = [];
         foreach (var (at, gift) in gifts.Select(gift => (Milliseconds(gift.At), (string?)gift.Message())).Concat(moments.Select(at => (at, (string?)null))).OrderBy(each => each.Item1))
@@ -507,9 +506,8 @@ public sealed class GiftAnimationTests
             await s.H.PushAndCollectAsync(s.Updates, gift is null ? [] : [gift]);
             await s.H.Client.IdleAsync();
             if (gift is not null) continue;
-            if (batches is []) await s.Page.PlayOutAsync(test);
-            else if (at == moments[^1]) await s.Page.ReportAsync(new { @event = "ended", run = batches[^1].Run });
-            else await s.Page.LitAsync(batches[^1]);
+            if (at == moments[^1]) await s.Page.ReportAsync(new { @event = "ended", run = batches[^1].Run });
+            else if (batches is [.., var lit]) await s.Page.LitAsync(lit);
             if (at == moments[^2]) Assert.Equal(batches[^1].Run, await s.Page.NextLastAsync());
             else if (at < moments[^2]) batches.Add(await s.Page.NextAsync());
         }

@@ -39,10 +39,11 @@ public sealed partial class AetherClient
         }
     }
 
-    /// <summary>Where a 一轮送礼 reports: the 送礼动画 takes its end; the 桌宠 the gifts of each message and its end, and each
-    /// 大航海; and
+    /// <summary>Where a 一轮送礼 reports: the watch takes its end, and the 送礼动画 the rounds ending in one step
+    /// <paramref name="Together"/>; the 桌宠 the gifts of each message and its end, and each 大航海; and
     /// <paramref name="BlindBoxes"/> the result of its 盲盒 as it ends, none while a 盲盒播报 reports them.</summary>
-    private sealed record GiftRoundReports(Action<GiftRoundEnded> Ended, Action<string, object> TellDesktopPet, Action<BlindBoxResult>? BlindBoxes);
+    private sealed record GiftRoundReports(Action<GiftRoundEnded> Ended, Action<IReadOnlyList<GiftRoundEnded>> Together,
+        Action<string, object> TellDesktopPet, Action<BlindBoxResult>? BlindBoxes);
 
     private sealed class GiftRoundFeature(StepTimers timers, ILogger logger, long roomId, GiftRoundReports reports) : IRoomFeature
     {
@@ -56,7 +57,8 @@ public sealed partial class AetherClient
             public readonly List<Gift> Gifts = [];
             public QuietTimer Timer = null!;
         }
-        private readonly Dictionary<long, Round> rounds = [];
+        // In the order they began.
+        private readonly OrderedDictionary<long, Round> rounds = [];
         // A push B站 repeats counts once, as the 收礼记录 writes it once, so a round's boxes are the ones its 盲盒播报 reports, and a
         // 大航海 goes into the 桌宠's chest once.
         // shortcut: the tids are kept for the whole room connection; forget old ones if a connection lasting days holds too many.
@@ -98,19 +100,32 @@ public sealed partial class AetherClient
             if (rounds.TryGetValue(uid, out var round)) return round;
             round = new(uid);
             rounds.Add(uid, round);
-            round.Timer = new QuietTimer(timers, () => End(round));
+            round.Timer = new QuietTimer(timers, EndQuiet);
             return round;
         }
 
-        private void End(Round round)
+        /// <summary>Ends every round quiet by now, the one whose timer is due and those due with it, each in turn in the order
+        /// of their last gifts, and hands them to the 送礼动画 together: viewers whose rounds end at the same moment open a run
+        /// together (#436), which rounds handed over one by one would not, the first opening it before the next arrives.</summary>
+        private void EndQuiet()
+        {
+            List<GiftRoundEnded> ended = [];
+            foreach (var round in rounds.Values.Where(round => round.Timer.IsQuiet).OrderBy(round => round.Timer.LastReceived).ToArray())
+                ended.Add(End(round));
+            reports.Together(ended);
+        }
+
+        private GiftRoundEnded End(Round round)
         {
             rounds.Remove(round.Uid);
             round.Timer.Dispose();
-            reports.Ended(new(roomId, round.Uid, round.Nickname, round.Spend, time.GetUtcNow(), time.GetTimestamp()));
-            if (round.Gifts.Count == 0) return;
+            var ended = new GiftRoundEnded(roomId, round.Uid, round.Nickname, round.Spend, time.GetUtcNow(), time.GetTimestamp());
+            reports.Ended(ended);
+            if (round.Gifts.Count == 0) return ended;
             reports.TellDesktopPet(DesktopPet.Gift, new GiftRoundProgress(round.Uid, round.Nickname, "", [], true));
             var boxes = round.Gifts.Where(gift => gift.Blind is not null).ToArray();
             if (boxes.Length > 0) reports.BlindBoxes?.Invoke(BlindBoxResult.Of(round.Uid, round.Nickname, boxes));
+            return ended;
         }
     }
 
