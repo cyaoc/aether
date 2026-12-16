@@ -40,7 +40,8 @@ public sealed partial class VisualReviewTests
             using var h = new GuiHarness();
             await h.SaveCredentialAsync();
             Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true" });
-            var vm = h.CreateViewModel();
+            // The moment the design package's screenshots show their recent playback at.
+            var vm = h.CreateViewModel(new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 23, 27, 7, TimeSpan.Zero)));
             var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = width, Height = height,
                 RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
             window.Show();
@@ -49,12 +50,15 @@ public sealed partial class VisualReviewTests
                 await GuiHarness.AccountReadAsync(vm);
                 vm.Apply(new Connected(1768506153, 24680));
                 window.Navigation.SelectedIndex = 3;
+                // The web service's own status first, or it lands on the page after the one shown.
+                await h.IdleAsync();
                 vm.WebService.Apply(new WebServiceStatus(true, 17890, 0, 0, 0) { GiftAnimationConnections = 1 });
                 vm.WebService.Apply(new SourcePlayback("gift", 12345, "蝶恋星月", false, PlaybackState.Completed, Nickname: "夜航船", Source: "送礼动画", TriggerReason: "这一轮投入 560 电池"));
                 vm.WebService.Apply(new SourcePlayback("gift2", 67890, "星愿之树", false, PlaybackState.Skipped, "没有推流软件连着", "柚子不酸", "送礼动画", "这一轮投入 12000 电池"));
-                vm.WebService.Apply(new SourcePlayback("gift3", 24680, "花开为你", false, PlaybackState.Queued, Nickname: "栗子", Source: "送礼动画", TriggerReason: "这一轮投入 100 电池"));
                 GuiHarness.Flush();
                 Save(window, $"gift-animation-{look}");
+                // A round queued greys the four 试播 from here on.
+                vm.WebService.Apply(new SourcePlayback("gift3", 24680, "花开为你", false, PlaybackState.Queued, Nickname: "栗子", Source: "送礼动画", TriggerReason: "这一轮投入 100 电池"));
                 var page = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single();
                 var inputs = page.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
                 inputs[1].Text = "50";
