@@ -74,7 +74,7 @@ function audition(lengths,reveals,mode){
         ready=gap==null?lit-.5:start+lengths[last]+turns*2.5+tail+gap;
         start=gap==null?start+lengths[last]+turns*2.5+tail:ready;
       }
-      lit=start+reveals[tier]+1.23;turns=0;
+      lit=start+reveals[tier]+titleTime;turns=0;
     }
     return {at:ready-3,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
       gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
@@ -85,12 +85,14 @@ function audition(lengths,reveals,mode){
 // with the rounds settled after it, on the same timeline. The player is giftPlayer, or in check.mjs the arrangement alone.
 function mixedShow(lengths,reveals,mode,player){
   const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice();
+  // Core's GiftTier.BatchLimit.
   const cap={30:10,40:6,50:3,60:1};
   // The next batch is chosen the moment the current one is lit, from the rounds settled by then.
   function pick(at){
     const ready=pending.filter(r=>r.ready<=at);
     if(!ready.length)return;
     const oldest=ready[0], highest=Math.max(...ready.map(r=>r.tier));
+    // 15 s is Core's GiftAnimation.LongWait.
     const aged=at-oldest.ready>=15 && oldest.tier<highest;
     const tier=aged?oldest.tier:highest;
     const batch=ready.filter(r=>r.tier===tier).slice(0,cap[tier]);

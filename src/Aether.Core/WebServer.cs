@@ -77,6 +77,9 @@ internal sealed class WebServer
     public bool FromItsPage(HttpListenerRequest request) =>
         request.Headers["Origin"] is not { } origin || origin == new Uri(Status.Origin).GetLeftPart(UriPartial.Authority);
 
+    /// <summary>The longest reason a page's report may give for a failure, in characters; the pages cut theirs to it.</summary>
+    public const int ReasonLength = 300;
+
     /// <summary>A page's JSON report, read as outside input: null, with the response's status set, when it does not come from a page
     /// of this service or is not JSON of at most 4096 bytes.</summary>
     public async Task<T?> ReadReportAsync<T>(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token) where T : class

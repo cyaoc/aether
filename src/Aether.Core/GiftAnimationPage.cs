@@ -37,7 +37,7 @@ internal sealed class GiftAnimationPage(WebServer server, GiftAnimationFacade gi
     {
         { Event: "lit", Run: { } run, Batch: { } batch } => () => giftAnimation.Lit(run, batch),
         { Event: "ended", Run: { } run } => () => giftAnimation.Ended(run),
-        { Event: "failed", Run: { } run, Reason: { Length: <= 300 } reason } => () => giftAnimation.Failed(run, reason),
+        { Event: "failed", Run: { } run, Reason: { Length: <= WebServer.ReasonLength } reason } => () => giftAnimation.Failed(run, reason),
         _ => null
     };
 }

@@ -4,10 +4,12 @@
 const lengths={30:5,40:6,50:8,60:9};
 // Seconds a linked scene holds its names before the stardust takes over.
 const extraTime={30:1.3,40:1,50:.5,60:0};
+// Seconds the opening title takes to write, from the scene's reveal.
+const titleTime=1.23;
 
 // A scene of this tier from start, before its first batch.
 function openScene(tier,start){
-  const hold=reveals[tier]+1.23;
+  const hold=reveals[tier]+titleTime;
   return {tier,start,hold,shown:start+hold,pages:[]};
 }
 

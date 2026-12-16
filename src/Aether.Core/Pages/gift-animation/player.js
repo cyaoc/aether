@@ -412,7 +412,7 @@ function paint(at) {
   ink.uTime=t-start+3.97;
   if(rotating(group) || test?.smart){
     const age=at-group.shown;
-    ink.uTime=5.20+age*(group.first && age<0 ? 1.23/.4 : 1);
+    ink.uTime=5.20+age*(group.first && age<0 ? titleTime/.4 : 1);
   }
   ink.uDepart=Math.max(0,t-departAt[tier]);
   ink.uFade=Math.min(1,dissolve*1.7);
@@ -425,7 +425,7 @@ function paint(at) {
     let era=k;
     while(era && sameBanner(run[era-1],run[era]))era--;
     const since=at-run[era].shown;
-    fixed.uTime=5.20+since*(era && since<0 ? 1.23/.4 : 1);
+    fixed.uTime=5.20+since*(era && since<0 ? titleTime/.4 : 1);
     fixed.uFade=run[k+1] && !sameBanner(group,run[k+1]) ? ink.uFade : 0;
     fixed.uSpan=615;
     fixed.uWater=ink.uWater;
@@ -595,7 +595,7 @@ const giftPlayer={
     run(false);
     activate(value);
     test=timeline;
-    parts=test?test.scenes:[{tier,start:0,shown:reveals[tier]+1.23,end:duration}];
+    parts=test?test.scenes:[{tier,start:0,shown:reveals[tier]+titleTime,end:duration}];
     if(!test) setName();
   },
   // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see

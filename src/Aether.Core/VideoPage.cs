@@ -83,7 +83,7 @@ internal sealed class VideoPage(WebServer server, ChannelReader<VideoQueue.Playb
     private async Task ReceiveReportAsync(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token)
     {
         if (await server.ReadReportAsync<PageReport>(request, response, token) is not { } result) return;
-        if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > 300) { response.StatusCode = 400; return; }
+        if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > WebServer.ReasonLength) { response.StatusCode = 400; return; }
         var (state, reason) = success ? (PlaybackState.Completed, null) : (PlaybackState.Failed, result.Reason ?? "视频页播放失败");
         server.Region.Post(s => s.Video.End(id, state, reason));
         response.StatusCode = 204;

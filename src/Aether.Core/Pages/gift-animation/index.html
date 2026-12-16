@@ -41,6 +41,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   function fail(error) {
     const failed = run;
     clear();
+    // Core's WebServer.ReasonLength.
     report({ event: 'failed', run: failed.id, reason: String(error?.message ?? error).slice(0, 300) });
   }
   const host = {
