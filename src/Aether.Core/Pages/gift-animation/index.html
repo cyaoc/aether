@@ -82,7 +82,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     ready?.then(() => giftPlayer.setPortrait(tall), () => {});
   });
   async function start(message) {
-    const current = run = { id: message.run, batch: message.batch, lit: false, playing: false };
+    const current = run = { id: message.run, batch: message.batch, lit: false, playing: false, told: [] };
     try {
       await prepare();
       if (run !== current) return;
@@ -93,6 +93,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.
       const idle = (performance.now() - ended) / 1000;
       current.page = idle <= rest ? giftPlayer.follow(message.tier, message.names, idle) : giftPlayer.begin(message.tier, message.names);
+      for (const step of current.told) step();
       giftPlayer.paint(current.page.start);
       canvas.style.visibility = 'visible';
       giftPlayer.play();
@@ -105,18 +106,21 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   events.addEventListener('stop', event => {
     if (run?.id === JSON.parse(event.data).run) clear();
   });
+  // What the run here is told after its first batch, in order; while it still loads, once it has begun.
+  function later(message, step) {
+    if (run?.id !== message.run) return;
+    if (run.page) step();
+    else run.told.push(step);
+  }
   // Nothing follows the batch lit last: the run closes after it.
-  events.addEventListener('last', event => {
-    if (run?.playing && run.id === JSON.parse(event.data).run) giftPlayer.last();
-  });
-  // A run's first batch starts it here; each later one of the run playing here is lit in turn.
+  events.addEventListener('last', event => later(JSON.parse(event.data), () => giftPlayer.last()));
+  // A run's first batch starts it here; each later one is lit in turn.
   events.onmessage = event => {
     const message = JSON.parse(event.data);
     if (message.batch === 1) {
       clear();
       start(message);
-    } else if (run?.playing && run.id === message.run)
-      Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.tier, message.names) });
+    } else later(message, () => Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.tier, message.names) }));
   };
   // The player draws in animation frames, where start cannot catch what goes wrong.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });

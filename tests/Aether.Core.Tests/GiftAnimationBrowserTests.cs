@@ -195,6 +195,28 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
+    // A page still loading as another streaming software lights the run's batches keeps those it is told meanwhile, and the last,
+    // in order, and plays them all once it starts.
+    [Fact]
+    public async Task A_page_still_loading_keeps_the_batches_told_meanwhile()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        // On the probe's clock, the page loads only as the test moves it.
+        await using var browser = await OpenAsync(h, Probe);
+        using var other = await FakePage<JsonElement>.ConnectAsync(h, "gift-animation", (_, _, data, _) => Task.FromResult(data.Clone()));
+        End(h, 10000, [.. Enumerable.Range(1, 13).Select(i => "观众" + i)]);
+        for (var batch = 1; batch <= 2; batch++)
+            await other.ReportAsync(new { @event = "lit", run = (await other.NextAsync()).GetProperty("run").GetString(), batch });
+        await other.NextAsync("last");
+        Assert.Equal("false,10,3", (await browser.EvaluateAsync(
+            "advanceUntil(()=>playing).then(()=>test.scenes.map(scene=>[scene.open,...scene.pages.map(page=>page.names.length)]).join())")).GetString());
+        await browser.EvaluateAsync("advanceClock((test.total+.1)*1000);true");
+        await results.WaitAsync(_ => results.Items.Count(update => update.State == PlaybackState.Completed) == 13);
+        Assert.Empty(browser.Errors);
+    }
+
     // The longest wording allowed, 12 字 of 感谢文字 and 20 字 of 祝福, stays inside the text area with its flourishes; a run of one
     // then several rewrites the line for one with the line for several.
     [Theory]
