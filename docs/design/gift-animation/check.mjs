@@ -175,22 +175,53 @@ assert.equal(byName('栗子').spend,100);
 assert.equal(byName('栗子').ready,5);
 assert.equal(byName('南风').spend,500);
 assert.equal(byName('云海').tier,50);
-assert.deepEqual(Array.from(mix.groups,g=>g.tier),[30,60,50,30,40]);
+// The tree settles at 7.25 s, after the first flower lit its names at 6.14 s, so the whale goes first.
+assert.deepEqual(Array.from(mix.scenes,s=>s.tier),[30,50,60,30,40]);
+assert.deepEqual(Array.from(mix.scenes,s=>+s.start.toFixed(2)),[3,9.3,17.8,26.8,33.1]);
 assert.equal(mix.groups[3].reason,'久候优先');
-assert.equal(mix.groups[1].names[0],'月落星河');
+assert.equal(mix.groups[2].names[0],'月落星河');
 assert.equal(new Set(mix.groups.flatMap(g=>g.names)).size,mix.count);
-for(const g of mix.groups){
-  assert(g.names.length<={30:10,40:6,50:3,60:1}[g.tier]);
-  assert(g.names.every(n=>byName(n).tier===g.tier && byName(n).ready<=g.start));
-  assert.equal(mixedProgress(mix,g.start).group,g);
-  assert.equal(mixedProgress(mix,g.end-.01).group,g);
-  const exit=mixedProgress(mix,g.start+g.extra+departAt[g.tier]);
-  assert.equal(exit.group,g);
-  assert(exit.phase>0 || exit.phase<-.38,'name must disperse before the spiral takes over');
+// The last six leave together: no next batch, and the reading time of the last smart page.
+assert(Math.abs(mix.total-41.1)<1e-6);
+const near=(a,b)=>Math.abs(a-b)<1e-6;
+function checkShow(show){
+  let lit=-Infinity;
+  for(const [i,scene] of show.scenes.entries()){
+    const last=scene.pages.at(-1), next=show.scenes[i+1];
+    assert.equal(scene.linked,!!next && near(next.start,scene.end) && near(next.pages[0].picked,last.shown));
+    for(const [k,g] of scene.pages.entries()){
+      assert(g.names.length<={30:10,40:6,50:3,60:1}[g.tier] && (!k || g.tier!==60));
+      // Nothing is picked before the batch in front of it is lit, or from rounds still open then.
+      assert(g.picked>=lit && g.names.every(n=>show.rounds.find(r=>r.name===n).ready<=g.picked));
+      assert(near(g.shown,scene.shown+2.5*k) && g.picked<=g.start);
+      lit=g.shown;
+      assert.equal(mixedProgress(show,g.start).group,g);
+      assert.equal(mixedProgress(show,g.shown).group,g);
+      if(k){
+        // The scene waits on the lit frame while a page turns.
+        for(const at of [g.start-.01,g.start,g.shown])assert(near(mixedProgress(show,at).local,scene.hold));
+        assert(near(mixedProgress(show,g.start-.3).until,.3) && near(mixedProgress(show,g.start+.1).turn,.1));
+      }
+    }
+    assert.equal(mixedProgress(show,scene.end-.01).group,last);
+    const exit=mixedProgress(show,scene.start+scene.extra+departAt[scene.tier]);
+    assert.equal(exit.group,last);
+    assert(near(exit.local,departAt[scene.tier]),'name departure follows the final page');
+    assert(exit.phase>0 || exit.phase<-.38,'name must disperse before the spiral takes over');
+    assert(near(mixedProgress(show,scene.start+.2).phase,show.scenes[i-1]?.linked?.2:10));
+  }
+  assert.equal(mixedProgress(show,show.total).thanked,show.count);
+  assert.equal(mixedProgress(show,show.total).waiting,0);
 }
+checkShow(mix);
+// Thirteen flowers turn one page, the tree cuts in, eight butterflies turn one, and a lone whale is joined by two.
+const relay=mixedShow({30:5,40:6,50:8,60:9},reveals,'relay');
+checkShow(relay);
+assert.deepEqual(Array.from(relay.scenes,s=>[s.tier,...s.pages.map(p=>p.names.length)]),[[30,10,3],[60,1],[40,6,2],[50,1,2]]);
+assert.deepEqual(Array.from(relay.scenes,s=>s.linked),[true,true,false,false]);
+assert.deepEqual(Array.from(relay.scenes,s=>+s.extra.toFixed(2)),[3.8,0,4.5,4.5]);
+assert(relay.scenes[3].start-relay.scenes[2].end>1,'the whale opens a new run');
 assert.equal(mixedProgress(mix,2.99).waiting,0);
-assert.equal(mixedProgress(mix,mix.total).thanked,mix.count);
-assert.equal(mixedProgress(mix,mix.total).waiting,0);
 assert.equal(mixedProgress(mix,0).thanked,0);
 const item={uid:1,name:'同名',spend:100,at:0};
 const split=settle([{...item,tid:1},{...item,tid:1,at:1},{...item,uid:2},{...item,at:3},{...item,uid:3,spend:99}]);
@@ -278,27 +309,40 @@ assert.deepEqual(Array.from(ringing,n=>n.part),['harp'],'leave only the last plu
 assert(long.some(n=>n.part==='key' && n.at>15 && n.key>=69),'missing melody during long hold');
 const butterfly=musician()(scene(40,0)).filter(n=>n.at<2.3 && n.part==='harp');
 assert(butterfly.some(n=>n.pan>.25) && butterfly.some(n=>n.pan<-.25),'butterflies cross the stereo field');
-const flowers=mix.groups.map(musician()).filter((_,i)=>mix.groups[i].tier===30);
+const flowers=mix.scenes.map(musician()).filter((_,i)=>mix.scenes[i].tier===30);
 const melody=notes=>Array.from(notes.filter(n=>n.part==='key' && n.gain>=.2 && n.key>=69),n=>n.key);
 assert.deepEqual(melody(flowers[0]),[69,74,74]);
 assert.deepEqual(melody(flowers[1]),[76,74,69]);
 const peaks=mixedShow(lengths,reveals,'peaks');
-assert.deepEqual(Array.from(peaks.groups,g=>g.tier),[60,60,60,30]);
-const repeated=peaks.groups.flatMap(musician());
+assert.deepEqual(Array.from(peaks.scenes,s=>s.tier),[60,60,60,30]);
+checkShow(peaks);
+assert(peaks.scenes.slice(0,3).every(s=>s.linked));
+const repeated=peaks.scenes.flatMap(musician());
 assert.deepEqual(finale(repeated),[['burst',3+6.57],['embers',3+6.79]]);
 const pause=mixedShow(lengths,reveals,'pause');
+checkShow(pause);
+assert.deepEqual(Array.from(pause.scenes,s=>s.linked),[false,false,true,false]);
 for(const [i,gap] of [[1,1.2],[2,5]]){
-  const prev=pause.groups[i-1], next=pause.groups[i];
+  const prev=pause.scenes[i-1], next=pause.scenes[i];
   assert(Math.abs(next.start-prev.end-gap)<1e-6);
   const waiting=mixedProgress(pause,next.start-.01);
   assert(waiting.idle && Math.abs(waiting.local-lengths[prev.tier])<1e-6);
   assert(!mixedProgress(pause,next.start).idle);
 }
-const resume=pause.groups.map(musician());
-assert(Math.abs(resume[1].find(n=>n.part==='cello' && n.key<=45).at-13.12)<1e-6);
-assert.equal(resume[2].find(n=>n.part==='cello' && n.key<=45).at,pause.groups[2].start+.12);
+const resume=pause.scenes.map(musician());
+// The first butterfly has cadenced, yet a whale 1.2 s later still enters on its beat.
+assert(resume[0].some(n=>n.part==='harp' && n.key===66 && near(n.at,3+5.12)));
+assert(near(resume[1].find(n=>n.part==='cello' && n.key<=45).at,10.62));
+assert.equal(resume[2].find(n=>n.part==='cello' && n.key<=45).at,pause.scenes[2].start+.12);
 const shuffled=mixedShow(lengths,reveals,'shuffle');
 assert.deepEqual(Array.from(shuffled.groups,g=>g.tier).sort(),[30,30,40,50,60]);
+checkShow(shuffled);
+// Two flowers in a row share one scene. Every other neighbour is joined by stardust.
+assert(shuffled.scenes.slice(0,-1).every(s=>s.linked) && shuffled.scenes.every(s=>s.pages.length===1 || s.tier===30));
+for(let i=0;i<200;i++){
+  const any=mixedShow(lengths,reveals,'shuffle');
+  assert(any.scenes.slice(0,-1).every(s=>s.linked) && any.groups.length===5);
+}
 assert.equal(mixedProgress(shuffled,shuffled.total).thanked,5);
 
 if(process.argv.includes('--browser')){
@@ -490,6 +534,20 @@ if(process.argv.includes('--browser')){
     }
     for(const part of test.groups)shot(part.shown);
     check(group===test.groups.at(-1) && test===show,'portrait mixed scene');
+    // Later batches are unknown while a page is lit: the fixed lines are rewritten only once a lone name is joined.
+    $('#scenario').value='relay';choose(30,'mix');run(false);
+    const fixed=trim.shader.resources.ink.uniforms;
+    const turn=(scene,kept)=>{
+      const [a,b]=scene.pages;
+      shot(a.shown+.3);
+      const before=trimKey;
+      shot(b.start-.05);
+      check(trim.visible && fixed.uFade===(kept?0:1),'banner fade '+scene.tier);
+      shot(b.shown+.3);
+      check((trimKey===before)===kept && fixed.uFade===0,'banner rewrite '+scene.tier);
+    };
+    turn(test.scenes[0],true);
+    turn(test.scenes[3],false);
     return 'ok';
   })().catch(e=>e.stack)`;
   assert.equal(JSON.parse(execFileSync(process.execPath,[driver,url,'4000',probe,'','--autoplay-policy=no-user-gesture-required'],{encoding:'utf8'})),'ok');

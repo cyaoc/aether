@@ -11,7 +11,8 @@ const chords=[
 function musician(total=Infinity){
   let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0;
   return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
-    const fresh=start-end>3, closing=until===total;
+    // Only a scene with nothing picked behind it cadences.
+    const fresh=start-end>3, closing=!linked;
     if(fresh){
       origin=start+.12;
       lastTheme=-Infinity;
@@ -243,7 +244,7 @@ function concert(ctx,groups,total,offset=0,speed=1){
   function advance(at){
     while(next<groups.length && groups[next].start<=at+.15*speed){
       const group=groups[next++];
-      const notes=enter({...group,linked:groups[next]?.start-group.end<.001});
+      const notes=enter({...group,linked:group.linked??groups[next]?.start-group.end<.001});
       perform(ctx,output,notes,zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
     }
   }

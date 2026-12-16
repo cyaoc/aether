@@ -17,7 +17,18 @@ let paper=widePaper;
 const draft=paper.cloneNode();
 const trimPaper=tallPaper.cloneNode();
 let upcoming, trim, trimKey;
-const rotating=()=>test?.smart && test.groups.length>1;
+// The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
+const pagesOf=page=>page?.scene?.pages ?? (test?.smart ? test.groups : null);
+const rotating=page=>pagesOf(page)?.length>1;
+// Later batches are unknown while a page is lit, so the fixed lines follow the pages shown so far.
+function banner(page){
+  const run=pagesOf(page), seen=run.slice(0,run.indexOf(page)+1);
+  return {joint:seen.some(p=>p.names.length>1),rows:Math.max(...seen.map(p=>rowSpace(p.names.length)))};
+}
+function sameBanner(a,b){
+  const x=banner(a), y=banner(b);
+  return x.joint===y.joint && x.rows===y.rows;
+}
 
 function drawTrim(g,tier,joint,extra) {
   function jewel(x,y,r) {
@@ -62,7 +73,7 @@ function drawTrim(g,tier,joint,extra) {
   jewel(0,303,19);
 }
 
-function* lettering({tier,names,nib,perch,columns,extra,rowExtra}) {
+function* lettering({page,tier,names,nib,perch,columns,extra,rowExtra}) {
   const g=draft.getContext('2d',{willReadFrequently:true});
   g.reset();
   const n=names.length, joint=n>1;
@@ -74,7 +85,7 @@ function* lettering({tier,names,nib,perch,columns,extra,rowExtra}) {
   g.lineJoin='round';
   g.shadowColor=pale?'#ffffff':'#0b1234';
   g.shadowBlur=13;
-  if(!rotating()){
+  if(!rotating(page)){
     g.save();
     drawTrim(g,tier,joint,extra);
     g.restore();
@@ -153,8 +164,8 @@ function draftTitle(page){
   const names=page?.names??[nickname()], n=names.length;
   const columns=portrait?(n<=3?1:2):n<=3?n:Math.ceil(n/2);
   const rowExtra=rowSpace(n);
-  // Reserve the tallest batch for the whole run, including a short final page.
-  const extra=portrait && rotating()?Math.max(...test.groups.map(g=>rowSpace(g.names.length))):rowExtra;
+  // Keep the tallest batch so far, including under a short final page.
+  const extra=portrait && rotating(page)?banner(page).rows:rowExtra;
   const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
     nib:new Float32Array(4),perch:new Float32Array(2)};
   title.steps=lettering(title);
@@ -167,14 +178,15 @@ function setName() {
   while(title.span===undefined)title.span=title.steps.next().value;
   nib.set(title.nib);perch.set(title.perch);
   pageBox.set([portrait?1090-title.extra*.29:515,title.extra]);
-  trim.visible=!!rotating();
+  trim.visible=!!rotating(group);
   if(trim.visible){
-    const key=[tier,portrait,title.extra,screenBox.className].join();
+    const {joint}=banner(group);
+    const key=[tier,portrait,title.extra,joint,screenBox.className].join();
     if(trimKey!==key){
       const border=trimPaper.getContext('2d');
       border.reset();border.translate(740,0);
       border.textAlign='center';border.textBaseline='middle';
-      drawTrim(border,tier,true,title.extra);
+      drawTrim(border,tier,joint,title.extra);
       trim.texture.source.update();
       trimKey=key;
     }
@@ -361,8 +373,7 @@ function paint(at) {
   // Finish the gesture before the next scene gathers into the spiral.
   const transition=phase<0 ? .38 : .48;
   const bridge=mix ? 1-ease(.08,transition,Math.abs(phase)) : 0;
-  const intro=mix && at<group.start;
-  const weight=intro ? ease(0,.9,at) : bridge;
+  const weight=bridge;
   for(const frame of frames) frame(t,screenBox.className==='light',state?.drift??0,state?.turn??10,dissolve,weight,phase);
   bg.alpha=ease(0,.67,t)*(1-ease(duration-.87,duration,t))*(1-weight);
   sharedSky.visible=!!mix && bg.visible && weight>0;
@@ -371,7 +382,7 @@ function paint(at) {
   // Keep the handwritten reveal and glint at the same speed for every hold length.
   const ink=caption.shader.resources.ink.uniforms;
   ink.uTime=t-start+3.97;
-  if(test?.smart){
+  if(rotating(group) || test?.smart){
     const age=at-group.shown;
     ink.uTime=5.20+age*(group.first && age<0 ? 1.23/.4 : 1);
   }
@@ -381,7 +392,13 @@ function paint(at) {
   ink.uGlint=trim.visible?0:1;
   if(trim.visible){
     const fixed=trim.shader.resources.ink.uniforms;
-    fixed.uTime=5.20+at-test.hold;
+    const run=pagesOf(group), k=run.indexOf(group);
+    // The fixed lines are rewritten with the names only when their wording or height changes.
+    let era=k;
+    while(era && sameBanner(run[era-1],run[era]))era--;
+    const since=at-run[era].shown;
+    fixed.uTime=5.20+since*(era && since<0 ? 1.23/.4 : 1);
+    fixed.uFade=run[k+1] && !sameBanner(group,run[k+1]) ? ink.uFade : 0;
     fixed.uSpan=615;
     fixed.uWater=ink.uWater;
     fixed.uDepart=ink.uDepart;
@@ -502,7 +519,7 @@ function choose(value,count=test?.mixed ? 0 : test?.count) {
   $('main').classList.toggle('mixing',mix);
   $('#mix').ariaPressed=String(mix);
   if(mix){
-    parts=test.groups;
+    parts=test.scenes;
     $('#shuffle').hidden=$('#scenario').value!=='shuffle';
     setupMixed(test);
   }else if(test && !test.smart){
