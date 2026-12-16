@@ -12,6 +12,7 @@ function flowers(add) {
     vec2 trail=vec2(id*(172.+150.*f)*cos(arc),488.-920.*f);
     float spread=smoothstep(1.07,2.35,t);
     vec2 silk=vec2(id*(32.+895.*f),257.+193.*sin(f*6.1-1.25+live*.42)+69.*cos(f*10.));
+    if(tall)silk=vec2(id*(52.+344.*f),170.+672.*f+109.*sin(f*6.1+live*.42));
     silk.y+=sin(f*6.+live)*63.*(z-.5);
     p=vec2(960.,385.)+mix(trail,silk,spread)+p*(4.+116.*s*s*s);
     distanceZ=id*(172.+150.*f)*sin(arc)*(1.-spread);
@@ -111,18 +112,23 @@ function flowers(add) {
     float side=mod(id,2.)*2.-1., row=floor(id*.5);
     float age=live-2.37-.16*row-.064*side;
     vec2 centre=vec2(960.+side*(398.+235.*sin(row*1.25)),131.+136.*row-21.*side);
-    float angle=p.x+.35*side+.24*id;
-    float u=sat((age-.07*z-f*.39)*2.43);
-    float sweep=sin(1.92*u), width=sin(3.14159*u);
-    vec2 rim=vec2(sweep,p.y*width*(.18+.26*z));
-    p=centre+spin(angle+.22*u)*rim*(69.+38.*sin(row*1.48))*(.78+.27*z);
-    p+=vec2(cos(s*51.),sin(s*51.))*(1.+f*3.+24.*u*u*u*s);
-    p+=spin(angle)*vec2(147.,0.)*max(0.,age-.39-f*.4);
-    p.y+=78.*u*u+115.*max(0.,age-.46)*max(0.,age-.46)-49.*u;
-    color=mix(vec3(1.,.18,.41),vec3(1.,.86,.49),.76*z+.21*(1.-f));
-    a=smoothstep(0.,.14,u)*(1.-smoothstep(.43,.92+.19*s,age))*(.34+.8*wave(28.*live+71.*s))*(1.-.8*f);
-    size=4.5+2.8*s;
-    if(f==0.){star=1.;size=17.+23.*s;a*=2.;}
+    if(tall)centre=vec2(960.+side*(182.+82.*row),-62.+126.*row-17.*side);
+    float angle=p.x+.35*side+.24*id, seed=wave(7.*angle+id);
+    float dt=max(0.,age-.034*z-.026*seed);
+    float u=(1.-exp(-10.*dt))*(1.-.94*f);
+    float fall=max(0.,dt-.26-.12*seed);
+    vec2 rim=vec2(u,p.y*sin(3.14159*u)*(.13+.23*z)*sqrt(u));
+    rim*=(73.+38.*sin(row*1.48))*(.76+.22*z+.12*seed);
+    rim.x+=fall*(117.+44.*z)*u;
+    p=centre+spin(angle+.18*u+side*.65*fall)*rim;
+    p+=vec2(cos(s*51.),sin(s*51.))*(.94+f*2.+fall*fall*86.*s);
+    p.y+=fall*fall*(220.+104.*s);
+    color=mix(vec3(1.,.13,.38),vec3(1.,.87,.46),.57*z+.43*u);
+    color=mix(color,vec3(1.,.96,.81),1.-smoothstep(.025,.17,dt));
+    a=smoothstep(0.,.056,dt)*(1.-smoothstep(.32,.68+.32*s+.09*seed,dt));
+    a*=(.34+.84*wave(24.*live+71.*s))*(1.-.83*f);
+    size=4.8+2.6*s;
+    if(f==0. && z>.74){star=1.;size=15.+19.*s;a*=2.;}
     if(age<0.){
       float rise=sat(1.+(age-.21*f)/(.3+.08*row));
       p=mix(vec2(960.,263.),centre,rise)+vec2(0.,-94.*sin(3.14159*rise));
@@ -142,6 +148,7 @@ function driftingPetals(add,count,end) {
     float age=sat((q-.22-.42*wave(id*3.1))*2.5);
     if(uFlow.x>0.) age=mod(age+uFlow.x*(.13+.12*d),1.24);
     vec2 centre=vec2(960.+(411.+d*483.)*cos(a0),290.+295.*sin(a0));
+    if(tall)centre=vec2(960.+(242.+d*139.)*cos(a0),-160.+228.*sin(a0)+516.*age);
     centre+=vec2(129.*sin(live*.94+a0),645.*age);
     distanceZ=255.*sin(a0);
     p=centre+spin(a0+live*1.53)*vec2(p.x-.5,p.y*.54*sin(live*2.+a0))*(13.+47.*d*d);
@@ -195,6 +202,7 @@ function moonlight(add) {
   const escape=`
     float away=smoothstep(5.31,6.06,u);
     vec2 pair=vec2(764.+878.*away,302.+108.*sin(5.95*away)-131.*away);
+    if(tall)pair=vec2(936.+520.*away,222.-483.*away+108.*sin(5.95*away));
     pair+=side*vec2(112.-48.*away,(64.-24.*away)*sin(6.28*away-.76));
   `;
   const chase=flight+escape+'centre=mix(centre,pair,join);';
@@ -208,7 +216,7 @@ function moonlight(add) {
     return [x*k,y*k,r,i%5,u];
   },`
     p=spin(-.43+.07*sin(live))*p*(286.+9.*sin(.83*live));
-    p+=vec2(582.,344.);
+    p+=tall?vec2(865.,266.):vec2(582.,344.);
     color=mix(vec3(.055,.47,.81),vec3(.51,1.,.91),z);
     if(id==0.)color=vec3(.91,.98,1.);
     a=.16+.31*z+.34*wave(3.*live+s*171.);
@@ -240,6 +248,7 @@ function moonlight(add) {
     float h=340.+sqrt(max(0.,282.*282.-(x-582.)*(x-582.)));
     float q=smoothstep(2.18,3.24,t)*length;
     p=vec2(x+f*10.*sin(2.*live+id),h+f*q);
+    if(tall)p+=vec2(283.,-78.);
     distanceZ=-260.;
     size=2.1;a=.35*smoothstep(2.25,3.,t)*(1.-smoothstep(4.64,5.11,t));
     color=mix(ice,gold,z);
@@ -247,7 +256,7 @@ function moonlight(add) {
     else if(fract(f*4.)<.03) size=6.;
     ${shedInk(40,`
       float lift=smoothstep(0.,.35-.09*f,age);
-      p=mix(from,vec2(770.,316.),lift);
+      p=mix(from,tall?vec2(963.,229.):vec2(770.,316.),lift);
       p+=sin(3.14159*lift)*vec2(193.*sin(f*4.+lift)+37.*sin(s*62.),-127.*f);
       color=mix(ice,gold,z);
       a*=1.-smoothstep(.61,1.,lift);
@@ -293,33 +302,42 @@ function moonlight(add) {
     float right=step(6.,id), side=right*2.-1., k=mod(id,6.);
     float age=live-3.04-.35*right;
     vec2 origin=mix(vec2(160.,297.),vec2(782.,203.),right);
+    if(tall)origin=mix(vec2(710.,-93.),vec2(1180.,89.),right);
     vec2 point=p;
-    float dt=max(0.,age-(z<0.?.29*f:.052*s));
-    float spread=1.-exp(-6.2*dt);
+    float dt=max(0.,age-(z<0.?.21*f:.042*s));
+    float spread=1.-exp(-8.6*dt);
     float split=smoothstep(.47+.026*k,1.04+.026*k,age);
     float u=max(0.,age-.51);
-    float angle=1.0472*k+.83*right;
-    vec2 drift=vec2((64.+98.*u)*cos(angle)+54.*u,(69.+64.*u)*sin(angle)-43.*u);
-    vec2 shell=origin+spin(side*.34+.17*spread)*point*(124.+23.*right)*spread;
+    float angle=1.0472*k+.29*right;
+    vec2 drift=vec2((66.+112.*u)*cos(angle)+54.*u,(72.+71.*u)*sin(angle)-43.*u);
+    vec2 wing=point;
+    if(z>=0.)wing.x=abs(wing.x)*sign(cos(angle));
+    wing.x*=.67+.33*smoothstep(.02,.27,age)-.18*sin(12.*dt)*smoothstep(.23,.48,age);
+    wing.y+=abs(point.x)*.13*sin(13.*dt);
+    vec2 shell=origin+spin(side*.34+.17*spread)*wing*(124.+23.*right)*spread;
     shell.y+=69.*spread*spread*dt;
     vec2 centre=origin+drift+vec2(28.*sin(k+5.*u),16.*cos(k*3.+7.*u));
     float span=18.+16.*wave(k*13.), tilt=.64*cos(angle+4.*u), wingId=k;
     ${flapMotion}
-    p=mix(shell,p,split)+sin(3.14159*split)*vec2(24.*cos(42.*s),25.*sin(49.*s));
+    // Three butterflies peel off each wing before drifting away.
+    vec2 patch=origin+spin(side*.34+.17)*vec2(79.*cos(angle),65.*sin(angle));
+    p=mix(mix(shell,patch+point*26.,smoothstep(0.,.58,split)),p,split);
+    p+=sin(3.14159*split)*vec2(6.*cos(42.*s),7.*sin(49.*s)-38.);
     color=mix(mix(ice,vec3(.85,.54,1.),right),gold,step(.95,z));
     size=3.+s*2.6;
     a=(.22+.83*z)*(.38+.86*wave(58.*s+live*14.))*(1.-smoothstep(1.24,1.79,age));
-    a*=smoothstep(0.,.17,age)*(1.-.58*sin(3.14159*split));
+    a*=smoothstep(0.,.12,age)*(1.42-.23*sin(3.14159*split));
     if(s>.985){size=32.;star=1.;a*=1.6;}
     if(z<0.){
       p=shell+(shell-origin)*.37*dt+vec2(sin(57.*s),cos(61.*s))*(1.+4.*f);
-      a=smoothstep(0.,.1,dt)*(1.-smoothstep(.23,.69,age))*(1.-f)*.85;
-      star=step(f,.01);size=4.5+star*24.;
+      a=smoothstep(0.,.09,dt)*(1.-smoothstep(.19,.62,age))*(1.-f)*.85;
+      color=mix(color,vec3(1.,.94,.73),1.-smoothstep(.08,.36,age));
+      star=step(f,.01)*step(.7,s);size=4.5+star*24.;
     }
     if(age<.1){
       float rise=sat(1.+(age-.17*f)/.48);
       float theta=-side*${tip};
-      vec2 tip=vec2(582.,344.)+spin(theta-.43+.07*sin(live))[0]*(286.+9.*sin(.83*live));
+      vec2 tip=(tall?vec2(865.,266.):vec2(582.,344.))+spin(theta-.43+.07*sin(live))[0]*(286.+9.*sin(.83*live));
       vec2 path=mix(tip,origin,rise)+vec2(-31.,side*123.)*sin(3.14159*rise)+point*(3.+27.*f*f);
       float flare=smoothstep(-.01,.1,age);
       p=mix(path,p,flare);
@@ -341,7 +359,8 @@ const flight=`
   float arc=1.-smoothstep(1.52,1.94,u)*(1.-smoothstep(2.06,2.4,u));
   vec2 centre=vec2(960.+side*(723.-406.*sweep*id)*cos(2.42*u-.3),445.+mix(166.-55.*id,231.,arc)*sin(4.26*u+id*2.9));
   centre=mix(centre,vec2(1237.+141.*sin(clock*1.75+id*2.9)-id*443.,310.+70.*cos(clock*2.09+id*3.)),settle);
-  centre=mix(centre,uPerch+vec2(1.,-16.),land);
+  if(tall)centre=mix(centre,vec2(1138.+89.*sin(clock*1.75+id*2.9)-id*338.,336.+134.*cos(clock*2.09+id*3.)),settle);
+  centre=mix(centre,titlePoint(uPerch)+vec2(1.,-16.),land);
   float flutter=smoothstep(0.,.47,dust)+(1.-smoothstep(.03,1.35,beat));
   centre=mix(centre,vec2(781.+258.*sin(clock*3.7),315.+87.*cos(4.*clock)),flutter*id);
   float join=smoothstep(4.76+.08*id,5.31,u);

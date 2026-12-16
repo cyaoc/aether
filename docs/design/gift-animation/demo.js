@@ -7,20 +7,19 @@ let tier, duration, frames, test, group, elapsed=0;
 let time = 0, playing = false, then, bg, caption, sound, band, parts;
 const nickname = () => $('#name').value.trim() || '月落星河';
 
-const paper=document.createElement('canvas');
-paper.width=1480;paper.height=360;
+let portrait=false;
+const view=new Float32Array(4), pageBox=new Float32Array(2), inkShaders=[];
+const widePaper=document.createElement('canvas');
+widePaper.width=1480;widePaper.height=360;
+const tallPaper=widePaper.cloneNode();
+tallPaper.height=720;
+let paper=widePaper;
 const draft=paper.cloneNode();
-let upcoming;
-function* lettering({tier,names,nib,perch}) {
-  const g=draft.getContext('2d',{willReadFrequently:true});
-  g.reset();
-  const n=names.length, joint=n>1;
-  const columns=n<=3?n:Math.ceil(n/2);
-  const spacing=Math.min(550,1325/columns);
-  g.translate(740,0);
-  g.textAlign='center';
-  g.textBaseline='middle';
-  g.lineJoin='round';
+const trimPaper=tallPaper.cloneNode();
+let upcoming, trim, trimKey;
+const rotating=()=>test?.smart && test.groups.length>1;
+
+function drawTrim(g,tier,joint,extra) {
   function jewel(x,y,r) {
     g.save();g.translate(x,y);
     g.beginPath();
@@ -43,13 +42,54 @@ function* lettering({tier,names,nib,perch}) {
     g.fillStyle=line;g.fillRect(197,64,171,1.6);
     jewel(247,65,13);jewel(225,65,6);g.restore();
   }
+  g.translate(0,extra);
+  if(tier===60){
+    g.fillStyle=pale?'#684422':'#ffe4bb';
+    g.font='34px WenKai, KaiTi, serif';
+    Array.from('愿世间所有的美好，都向你奔赴').forEach((ch,i)=>g.fillText(ch,(i-6.5)*46,310));
+    jewel(-360,310,14);jewel(360,310,14);
+    return;
+  }
+  g.shadowBlur=5;
+  g.fillStyle=g.strokeStyle=pale?'#996935':'#ffe4a7';
+  g.lineWidth=1.5;
+  for(const dir of [-1,1]) {
+    g.save();g.scale(dir,1);
+    g.beginPath();g.moveTo(22,307);g.bezierCurveTo(73,263,117,330,200,291);
+    g.bezierCurveTo(146,303,186,323,260,283);g.stroke();
+    jewel(73,294,6);jewel(143,306,4);g.restore();
+  }
+  jewel(0,303,19);
+}
+
+function* lettering({tier,names,nib,perch,columns,extra,rowExtra}) {
+  const g=draft.getContext('2d',{willReadFrequently:true});
+  g.reset();
+  const n=names.length, joint=n>1;
+  const spacing=portrait?472:Math.min(550,1325/columns);
+  const pale=screenBox.className==='light';
+  g.translate(740,0);
+  g.textAlign='center';
+  g.textBaseline='middle';
+  g.lineJoin='round';
+  g.shadowColor=pale?'#ffffff':'#0b1234';
+  g.shadowBlur=13;
+  if(!rotating()){
+    g.save();
+    drawTrim(g,tier,joint,extra);
+    g.restore();
+  }
   yield;
   g.save();
-  const font=n===1?154:n===2?110:n===3?92:n<=6?64:n<=8?59:53;
+  const font=n===1?154:portrait?(columns===1?92:72):n===2?110:n===3?92:n<=6?64:n<=8?59:53;
   g.font=font+'px WenKai, KaiTi, serif';
   if ('letterSpacing' in g) g.letterSpacing=joint?'2px':'9px';
-  const w=joint?spacing*(columns-1)+font*4+8:g.measureText(names[0]).width, scale=Math.min(1,1320/w);
-  g.translate(0,190);g.scale(scale,scale);
+  const limit=columns===1?910:spacing-30;
+  const widths=portrait && joint?names.map(name=>g.measureText(name).width):null;
+  const cell=widths?Math.min(limit,Math.max(...widths)):font*4+8;
+  const w=joint?spacing*(columns-1)+cell:g.measureText(names[0]).width;
+  const scale=Math.min(1,(portrait?924:1320)/w);
+  g.translate(0,190+extra/2);g.scale(scale,scale);
   if(!joint) g.transform(1,-.024,-.12,1,0,0);
   const ink=g.createLinearGradient(0,-85,0,87);
   const colors=pale?['#654929','#9f5731','#32275a','#72484b']:
@@ -60,8 +100,12 @@ function* lettering({tier,names,nib,perch}) {
   for(const [i,name] of names.entries()){
     g.save();
     if(joint){
-      const row=Math.floor(i/columns), width=row?n-columns:columns;
-      g.translate((i%columns-(width-1)/2)*spacing,n<=3?0:row?40:-39);
+      const row=Math.floor(i/columns), width=Math.min(columns,n-row*columns);
+      g.translate((i%columns-(width-1)/2)*spacing,portrait?row*90-rowExtra/2:n<=3?0:row?40:-39);
+      if(portrait){
+        const fit=Math.min(1,limit/widths[i]);
+        g.scale(fit,fit);
+      }
     }
     g.lineWidth=7;g.strokeText(name,0,0);
     g.fillStyle=g.strokeStyle=ink;g.lineWidth=joint?1:2.3;
@@ -74,48 +118,44 @@ function* lettering({tier,names,nib,perch}) {
   nib[0]=960-w*scale/2;nib[2]=960+w*scale/2;
   if(tier===40){
     // Perch on the topmost stroke in the last glyph instead of its bounding box.
-    const right=Math.round(740+w*scale/2);
+    const end=widths?spacing*(columns-1)+Math.min(limit,widths[columns-1]):w;
+    const right=Math.round(740+end*scale/2);
     const span=Math.round(Math.min(w,144)*scale);
-    const ink=g.getImageData(right-span,81,span+14,212);
+    const y=81+(extra-rowExtra)/2;
+    const ink=g.getImageData(right-span,y,span+14,212);
     const top=ink.data.findIndex((v,i)=>i%4===3 && v>210)>>2;
     perch[0]=960+right-span-740+top%ink.width;
-    perch[1]=515+81+Math.floor(top/ink.width);
+    perch[1]=515+y+Math.floor(top/ink.width);
   }
   if(tier===60){
     // Find real ink at both edges, including short names, slant and fallback glyphs.
-    const row=g.getImageData(0,103,1480,174).data;
+    const row=g.getImageData(0,103,1480,174+extra).data;
     for(const dir of [1,-1]){
       const slot=dir===1?0:2;
       nib[slot+1]=705;
       outer:for(let x=dir===1?0:1479;x>=0 && x<1480;x+=dir){
-        for(let y=0;y<174;y++)if(row[4*(1480*y+x)+3]>220){
+        for(let y=0;y<174+extra;y++)if(row[4*(1480*y+x)+3]>220){
           nib[slot]=220+x;nib[slot+1]=618+y;break outer;
         }
       }
     }
     perch[0]=w*scale;
-    g.fillStyle=pale?'#684422':'#ffe4bb';
-    g.font='34px WenKai, KaiTi, serif';
-    Array.from('愿世间所有的美好，都向你奔赴').forEach((ch,i)=>g.fillText(ch,(i-6.5)*46,310));
-    jewel(-360,310,14);jewel(360,310,14);
-    return w*scale;
   }
-  g.shadowBlur=5;
-  g.fillStyle=g.strokeStyle=pale?'#996935':'#ffe4a7';
-  g.lineWidth=1.5;
-  for(const dir of [-1,1]) {
-    g.save();g.scale(dir,1);
-    g.beginPath();g.moveTo(22,307);g.bezierCurveTo(73,263,117,330,200,291);
-    g.bezierCurveTo(146,303,186,323,260,283);g.stroke();
-    jewel(73,294,6);jewel(143,306,4);g.restore();
-  }
-  jewel(0,303,19);
   return w*scale;
+}
+
+function rowSpace(count){
+  return portrait?((count<=3?count:Math.ceil(count/2))-1)*90:0;
 }
 
 // Only one page ahead. Drawing the next name must not move the current butterfly or pen.
 function draftTitle(page){
-  const title={page,tier:page?.tier??tier,names:page?.names??[nickname()],
+  const names=page?.names??[nickname()], n=names.length;
+  const columns=portrait?(n<=3?1:2):n<=3?n:Math.ceil(n/2);
+  const rowExtra=rowSpace(n);
+  // Reserve the tallest batch for the whole run, including a short final page.
+  const extra=portrait && rotating()?Math.max(...test.groups.map(g=>rowSpace(g.names.length))):rowExtra;
+  const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
     nib:new Float32Array(4),perch:new Float32Array(2)};
   title.steps=lettering(title);
   return title;
@@ -126,6 +166,19 @@ function setName() {
   // A seek can skip a page or reach it before its last stroke has been drawn.
   while(title.span===undefined)title.span=title.steps.next().value;
   nib.set(title.nib);perch.set(title.perch);
+  pageBox.set([portrait?1090-title.extra*.29:515,title.extra]);
+  trim.visible=!!rotating();
+  if(trim.visible){
+    const key=[tier,portrait,title.extra,screenBox.className].join();
+    if(trimKey!==key){
+      const border=trimPaper.getContext('2d');
+      border.reset();border.translate(740,0);
+      border.textAlign='center';border.textBaseline='middle';
+      drawTrim(border,tier,true,title.extra);
+      trim.texture.source.update();
+      trimKey=key;
+    }
+  }
   const g=paper.getContext('2d');
   g.globalCompositeOperation='copy';
   g.drawImage(draft,0,0);
@@ -142,20 +195,27 @@ function makeTitle() {
   const shader=PIXI.Shader.from({gl:{vertex:`
     attribute vec2 aPosition;
     varying vec2 vUV;
+    uniform vec2 uPage;
     void main(){
       vUV=aPosition;
+      if(uPage.x>515.){
+        gl_Position=vec4((aPosition.x-.5)*1480./540.,1.-(uPage.x+(650.+uPage.y)*aPosition.y)/960.,0.,1.);
+        return;
+      }
       gl_Position=vec4((aPosition.x-.5)*1480./960.,1.-(515.+650.*aPosition.y)/540.,0.,1.);
     }`,fragment:`
     precision highp float;
     varying vec2 vUV;
     uniform sampler2D uInk;
-    uniform float uTime, uSpan, uFade, uWater, uDepart;
+    uniform vec2 uPage;
+    uniform float uTime, uSpan, uFade, uWater, uDepart, uGlint, uInkScale;
     void main(){
-      vec2 uv=vec2(vUV.x,vUV.y*650./360.);
-      float mirror=uv.y-.93;
+      float extra=uPage.y/360.;
+      vec2 uv=vec2(vUV.x,vUV.y*(650.+uPage.y)/360.);
+      float mirror=uv.y-.93-extra;
       if(mirror>0.){
         float ripples=sin(146.*mirror+3.9*uTime)+.41*sin(357.*mirror+uTime);
-        uv.y=.93-.9*mirror+.019*ripples;
+        uv.y=.93+extra-.9*mirror+.019*ripples;
         uv.x+=.019*ripples*(.25+mirror)+.013*sin(430.*mirror-uTime*4.1);
       }
       float fade=uFade;
@@ -163,10 +223,10 @@ function makeTitle() {
       uv.y+=.12*fade-.06*(1.-travel);
       float x=(uv.x-.5)*1480.;
       float field=uv.y<.315?630.:uSpan;
-      if(uWater>1.5 && uv.y>.74)field=767.;
+      if(uWater>1.5 && uv.y>.74+extra)field=767.;
       float head=uv.y<.315?smoothstep(3.99,4.65,uTime):travel;
       float pen=(head-.5)*(field+270.)-x+25.*sin(10.*uv.y);
-      vec4 ink=texture2D(uInk,uv);
+      vec4 ink=texture2D(uInk,vec2(uv.x,uv.y*uInkScale));
       if(uDepart>0.){
         vec2 grain=floor(uv*vec2(493.,120.));
         float start=.09*clamp(x/uSpan+.5,0.,1.)+.065*fract(sin(dot(grain,vec2(13.1,71.7)))*43758.);
@@ -179,17 +239,15 @@ function makeTitle() {
       ink.rgb+=ink.a*vec3(.9,.64,.42)*(shine+.86*exp(-abs(pen)*.016));
       if(mirror>0.) ink*=min(1.,uWater)*.24*(1.-smoothstep(.0,.76,mirror))*(.6+.4*sin(245.*mirror+uTime*4.));
       // A moving glint catches the lower flourish as the final letter settles.
-      vec2 flare=vec2(x,(uv.y-.81)*360.);
+      vec2 flare=vec2(x,(uv.y-.81-extra)*360.);
       flare.x-=165.*sin((uTime-5.42)*3.6);
       flare.y+=6.*sin(flare.x*.05+uTime*11.);
       float light=exp(-length(flare)*.072)*.47+exp(-abs(flare.x)*.84-abs(flare.y)*.053)
         +exp(-abs(flare.y)*.78-abs(flare.x)*.039);
       light*=smoothstep(4.9,5.38,uTime)*(1.-smoothstep(5.51,5.97,uTime))*step(mirror,0.);
-      gl_FragColor=ink+vec4(1.,.85,.54,1.)*light;
-    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'}}}});
-  caption=app.stage.addChild(new PIXI.Mesh({geometry,shader}));
-  caption.texture=PIXI.Texture.from(paper);
-  caption.shader.resources.uInk=caption.texture.source;
+      gl_FragColor=ink+vec4(1.,.85,.54,1.)*light*uGlint;
+    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'}}}});
+  return app.stage.addChild(new PIXI.Mesh({geometry,shader}));
 }
 
 // Low-frequency light behind the point clouds also gives the transparent version contrast.
@@ -206,7 +264,7 @@ function lightPass(layer) {
   const colors=[0x101935,0x0a1030,0x126aff,0x5936e2,0x27dcfc,0x1b0b3b];
   const bursts=tier===60?shells:tier===50?seaShells:[];
   colors.push(...bursts.map(shell=>shell[3]));
-  if(tier===60)colors.push(0xffdc94);
+  if(tier===60)colors.push(0xffdc94,0xffdd97,0xffbb5e);
   const lights=colors.map(tint=>{
     const sprite=layer.addChild(new PIXI.Sprite(tex));sprite.anchor.set(.5);sprite.tint=tint;
     return sprite;
@@ -217,11 +275,18 @@ function lightPass(layer) {
     const x=153+643*rise+237*glide+49*t,y=930-571*rise-65*glide;
     function glow(i,x,y,w,h,a,r=0) {
       const sprite=lights[i];
+      if(portrait){
+        x=540+(x-960)*view[0];y=960+(y-540)*view[1]+view[2];
+        if(i<2)h*=1.75;
+      }
       sprite.position.set(x,y);sprite.width=w;sprite.height=h;sprite.rotation=r;sprite.alpha=stage*a;
     }
     const overlay=screenBox.className==='clear'?1:0;
     for(let i=0;i<bursts.length;i++){
-      const [start,cx,cy]=bursts[i], age=t+drift-start;
+      let [start,cx,cy]=bursts[i];
+      if(portrait && tier===60)cx=960+(cx-960)*.57;
+      if(portrait && tier===50){cx=657+i*245;cy=68-i*137;}
+      const age=t+drift-start;
       const d=(i===4?1230:690)*(.32+.68*ease(0,.6,age));
       glow(i+6,cx,cy,d,d*.89,ease(-.08,.04,age)*(.48-.31*ease(.04,.33,age))*(1-ease(.34,1.48,age)));
     }
@@ -236,12 +301,19 @@ function lightPass(layer) {
       glow(2,moon?780:960,350,1550,890,.41*bloom);
       glow(3,moon?1240:980,390,930,690,.26*bloom);
       if(tier===60) {
+        const age=t+drift-6.54;
+        const hold=ease(-.32,-.055,age)*(1-ease(0,.08,age));
+        lights[2].alpha*=1-.8*hold;
+        lights[3].alpha*=1-.8*hold;
         const zoom=eye[3]/forward[3], starY=540-404*ease(4.13,4.85,t);
-        const flash=.26+.52*Math.exp(-32*(t-4.12)**2)+1.4*Math.exp(-283*(t-8.56)**2);
+        const flash=.26+.72*Math.exp(-128*(t-4.18)**2)+1.4*Math.exp(-283*(t-8.56)**2);
         glow(4,960,starY,370*zoom,296*zoom,ease(3.4,3.99,t)*flash*(1-ease(8.57,8.68,t)));
-        const impact=t<1;
+        const impact=t<1, j=6+shells.length;
+        const burst=ease(-.02,.024,age)*(1-ease(.03,.22,age));
         const glint=.95*Math.exp(-16*Math.abs(t-(impact?.54:4.15)))+2*Math.exp(-710*(t-8.57)**2);
-        glow(6+shells.length,960,impact?887:starY,impact?850:2210,impact?113:34,glint);
+        glow(j,960,impact?887:burst>0?316:starY,impact?850:2210,impact?113:34,glint+burst);
+        glow(j+1,960,316,1930,1040,.57*burst);
+        glow(j+2,960,953,1930,189,.52*burst+.22*ease(0,.24,age)*(1-ease(.3,1.26,age)));
       }
       else glow(4,moon?744:960,moon?407:366,540,340,.32*bloom);
       glow(5,960,675,1800,580,.68*bloom);
@@ -273,9 +345,17 @@ function paint(at) {
   if(changed){group=state?.group;setName();}
   const t=time;
   aimShot(tier,t);
+  // Project the close-up around the camera, then open up space below the subject for names.
+  if(portrait){
+    const wide=1-right[3];
+    if(tier===30)view.set([.88+.36*wide,.88+.36*wide,0,1]);
+    if(tier===40)view.set([.84+.26*wide,.84+.26*wide,-65*wide,1]);
+    if(tier===50)view.set([.8+.16*wide,.8+.16*wide,-94*wide,1]);
+    if(tier===60)view.set([.94,1+.52*(1-ease(1.68,2.33,t)+ease(4.13,4.85,t)),0,1]);
+  }
   const pad=tier===60 ? .055*ease(.54,2.1,t)*(1-ease(4.13,4.85,t))+.045*(eye[3]/forward[3]-1) : .19*right[3];
-  bg.scale.set(1+pad);
-  bg.position.set(-pad*(960+640*forward[0]),-pad*(540+450*forward[1]));
+  bg.scale.set(1+pad,(1+pad)*(portrait?1920/1080:1));
+  bg.position.set((portrait?-420:0)-pad*(960+640*forward[0]),-pad*(540+450*forward[1])*(portrait?1920/1080:1));
   const dissolve=state ? ease(0,.55,.55-state.until) : 0;
   const phase=state?.phase??10;
   // Finish the gesture before the next scene gathers into the spiral.
@@ -298,6 +378,14 @@ function paint(at) {
   ink.uDepart=Math.max(0,t-departAt[tier]);
   ink.uFade=Math.min(1,dissolve*1.7);
   ink.uWater=tier===60?2:tier===50?1:0;
+  ink.uGlint=trim.visible?0:1;
+  if(trim.visible){
+    const fixed=trim.shader.resources.ink.uniforms;
+    fixed.uTime=5.20+at-test.hold;
+    fixed.uSpan=615;
+    fixed.uWater=ink.uWater;
+    fixed.uDepart=ink.uDepart;
+  }
   app.render();
   if(playing && upcoming && upcoming.span===undefined && at>group.start+.6)
     upcoming.span=upcoming.steps.next().value;
@@ -321,15 +409,30 @@ function paint(at) {
   }
 }
 
+let suspendAudio;
 function resync() {
+  if(!sound)return;
+  clearTimeout(suspendAudio);
   band?.stop();band=null;
   const total=test?.total??duration;
-  if(playing && sound && $('#sound').ariaPressed==='true' && elapsed<total)
+  if(playing && $('#sound').ariaPressed==='true' && elapsed<total){
+    sound.resume();
     band=concert(sound,parts,total,elapsed,Number($('#speed').value));
+  }else{
+    // Let the 15 ms fade finish before suspending the audio clock.
+    suspendAudio=setTimeout(()=>sound.suspend(),50);
+  }
 }
+let playbackFrame;
 function run(on) {
   if(on && elapsed>=(test?.total??duration)) paint(0);
+  if(playing)cancelAnimationFrame(playbackFrame);
   playing=on;then=performance.now();nextFrame=sampleAt=samples=cpu=0;
+  // This page owns its Pixi instance. autoStart:false still leaves the system ticker running.
+  if(on){
+    PIXI.Ticker.system.start();
+    playbackFrame=requestAnimationFrame(tick);
+  }else PIXI.Ticker.system.stop();
   $('#fps').textContent=$('#cost').textContent='—';
   $('#play').textContent=on?'暂停':'播放';
   resync();
@@ -350,15 +453,16 @@ function tick(now) {
     }else if(next>=duration){paint(next%duration);resync();}
     else paint(next);
   }
-  requestAnimationFrame(tick);
+  if(playing)playbackFrame=requestAnimationFrame(tick);
 }
 
 function preload(value) {
-  tier=value;duration=lengths[tier];seed=6199;
+  tier=value;duration=lengths[tier];rand=seeded(6199);
   const layer=app.stage.addChild(new PIXI.Container());
   layer.visible=false;
   const bg=layer.addChild(new PIXI.Sprite(PIXI.Texture.from(night())));
   const frames=[lightPass(layer)];
+  if(tier===60)frames.push(aurora(layer));
   let points=0;
   const add=(count,sample,motion,from,until)=>{
     points+=count;
@@ -424,6 +528,24 @@ function choose(value,count=test?.mixed ? 0 : test?.count) {
   paint(0);run(true);
 }
 
+function setView(tall) {
+  portrait=tall;
+  $('main').classList.toggle('portrait',tall);
+  for(const b of document.querySelectorAll('[data-view]'))b.ariaPressed=String((b.dataset.view==='tall')===tall);
+  app.renderer.resize(tall?1080:1920,tall?1920:1080);
+  view.fill(0);
+  sharedSky.position.x=tall?-420:0;
+  sharedSky.height=canvas.height;
+  paper=tall?tallPaper:widePaper;
+  draft.height=paper.height;
+  caption.texture=PIXI.Texture.from(paper);
+  caption.shader.resources.uInk=caption.texture.source;
+  caption.shader.resources.ink.uniforms.uInkScale=360/paper.height;
+  for(const shader of inkShaders)shader.resources.uNames=caption.texture.source;
+  upcoming=undefined;
+  if(bg){setName();paint(elapsed);}
+}
+
 async function init() {
   await app.init({canvas,width:1920,height:1080,preference:'webgl',backgroundAlpha:0,autoStart:false,resolution:1});
   await document.fonts.load('154px WenKai').catch(()=>{});
@@ -436,10 +558,17 @@ async function init() {
   $('#status').textContent='正在准备乐器…';
   await loadInstruments();
   sharedSky=app.stage.addChildAt(new PIXI.Sprite(scenes[50].bg.texture),0);
-  makeTitle();
+  caption=makeTitle();
+  trim=makeTitle();
+  trim.texture=PIXI.Texture.from(trimPaper);
+  trim.shader.resources.uInk=trim.texture.source;
+  const orientation=matchMedia('(orientation: portrait)');
+  setView(location.search==='?portrait' || orientation.matches);
   // Draw under the loading cover so shader compilation and uploads happen before the first gift.
   for(const value of tiers){
-    activate(value);setName();paint(duration*.67);
+    activate(value);setName();
+    if(tier===60)paint(4.32); // The crown wave ends before the first firework.
+    paint(tier===60?5.25:duration*.67);
   }
   document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
     if(b.ariaPressed==='true')return;
@@ -453,6 +582,11 @@ async function init() {
   $('#mix').onclick=$('#scenario').onchange=$('#shuffle').onclick=()=>choose(30,'mix');
   if(location.hash==='#mix') choose(30,'mix');
   else choose(Number(location.hash.slice(1)) in lengths ? Number(location.hash.slice(1)) : 60);
+  orientation.onchange=()=>setView(orientation.matches);
+  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{
+    orientation.onchange=null;
+    setView(b.dataset.view==='tall');
+  };
   $('#status').remove();
   $('#play').onclick=canvas.onclick=()=>run(!playing);
   $('#replay').onclick=()=>{run(false);paint(0);run(true);};
@@ -472,7 +606,6 @@ async function init() {
     if(!sound){
       sound=new AudioContext();
     }
-    sound.resume();
     const on=$('#sound').ariaPressed!=='true';
     $('#sound').ariaPressed=String(on);$('#sound').textContent=on?'声音开':'声音关';
     resync();
@@ -488,6 +621,5 @@ async function init() {
     if(e.code==='Space'){e.preventDefault();run(!playing);}
     if(['ArrowLeft','ArrowRight'].includes(e.code)){run(false);paint(Math.max(0,Math.min(test?.total??duration,elapsed+(e.code==='ArrowLeft'?-1:1)/fps)));}
   });
-  requestAnimationFrame(tick);
 }
 init().catch(e=>{$('#status').textContent='渲染失败 · '+e.message;console.error(e);});

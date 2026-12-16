@@ -102,6 +102,18 @@ for(const [tier,duration,scene] of [[30,5,'flowers(add)'],[40,6,'moonlight(add)'
     'fireworks must play in the wide shot '+tier);
 }
 
+// Each secondary burst starts on a distinct outer ray, never on the delayed inner crown.
+const rays=new Set(), tips=new Set();
+runInNewContext(source+'\nfireworks(add)',{add(count,sample,motion,from){
+  for(let i=0;i<count;i++){
+    const [x,y,at,id]=sample(i);
+    if(from!=null && (id!==4 || at>=6.7))continue;
+    (from==null?tips:rays).add([x,y,at].join());
+  }
+}});
+assert.equal(tips.size,16);
+for(const tip of tips)assert(rays.has(tip),'detached burst');
+
 const {simulation,progress}=runInNewContext(readFileSync(new URL('crowds.js',import.meta.url),'utf8')+'\n({simulation,progress})');
 for(const [seconds,reveal] of [[5,1.91],[6,2.54],[8,3.97],[9,4.85]]) {
   for(const count of [10,50,100]) for(const joint of [false,true]){
@@ -215,6 +227,21 @@ function sequenceOf(tiers){
   for(const tier of tiers)groups.push(scene(tier,groups.at(-1)?.end??0,extraTime[tier]));
   return groups;
 }
+// The whale, tree and last flower used to put a pluck 70–105 ms from the piano.
+for(const order of [[30,60,50,40,30],[50,60,30,40,30]]){
+  const groups=sequenceOf(order), enter=musician(groups.at(-1).end);
+  for(const group of groups){
+    const notes=enter(group);
+    for(const n of notes){
+      if(n.part!=='harp' && n.part!=='bell')continue;
+      const t=n.at-group.start;
+      if(group.tier===60 && (t<1.25 || t>3))continue;
+      const halfBeats=(n.at-.12)/.3125;
+      assert(Math.abs(halfBeats-Math.round(halfBeats))<1e-6,
+        'off-beat '+group.tier+' '+n.part+' at '+t+' in '+order);
+    }
+  }
+}
 const moonTree=sequenceOf([40,60,30,30,50]);
 const treeStart=moonTree.map(musician(moonTree.at(-1).end))[1];
 const pluck=treeStart.find(n=>n.part==='harp' && n.key===62);
@@ -236,13 +263,14 @@ for(const [tier,part,key] of [[30,'key',74],[40,'harp',76],[50,'key',69],[60,'ke
   assert(notes.some(n=>n.part===part && n.key===key && Math.abs(n.at-one.shown)<.16 && n.gain>.25));
 }
 // Holding the page extends accompaniment alone, including when the fireworks have already fired.
-for(const [tier,part,key,times] of [[30,'harp',81,[2.34]],[40,'silk',66,[2.68]],[40,'silk',64,[2.98]],[50,'bell',81,[4.59]]]){
+for(const [tier,part,key,times] of [[30,'harp',81,[2.3075]],[40,'silk',66,[2.68]],[40,'silk',64,[2.98]],[50,'bell',81,[4.495]]]){
   const notes=musician()(scene(tier,0,23.75));
   assert.deepEqual(Array.from(notes.filter(n=>n.part===part && n.key===key),n=>n.at),times);
-  assert(!notes.some(n=>n.part==='burst'),'reserve the boom for the tree');
+  assert(!notes.some(n=>n.part==='burst' || n.part==='embers'),'reserve the boom for the tree');
 }
 const long=musician()(scene(60,0,23.75));
-assert.deepEqual(Array.from(long.filter(n=>n.part==='burst'),n=>n.at),[6.61]);
+const finale=notes=>Array.from(notes.filter(n=>n.part==='burst' || n.part==='embers'),n=>[n.part,n.at]);
+assert.deepEqual(finale(long),[['burst',6.57],['embers',6.79]]);
 assert.deepEqual(Array.from(long.filter(n=>n.part==='bell'),n=>n.at),[4.15,8.56+23.75]);
 assert.equal(long.filter(n=>n.part==='key' && n.gain>.3).length,1);
 const ringing=long.filter(n=>n.at<=4 && n.at+n.length>4);
@@ -257,7 +285,7 @@ assert.deepEqual(melody(flowers[1]),[76,74,69]);
 const peaks=mixedShow(lengths,reveals,'peaks');
 assert.deepEqual(Array.from(peaks.groups,g=>g.tier),[60,60,60,30]);
 const repeated=peaks.groups.flatMap(musician());
-assert.equal(repeated.filter(n=>n.part==='burst').length,1);
+assert.deepEqual(finale(repeated),[['burst',3+6.57],['embers',3+6.79]]);
 const pause=mixedShow(lengths,reveals,'pause');
 for(const [i,gap] of [[1,1.2],[2,5]]){
   const prev=pause.groups[i-1], next=pause.groups[i];
@@ -280,6 +308,12 @@ if(process.argv.includes('--browser')){
   const probe=`(async()=>{
     run(false);
     const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+    const tail=instruments.embers[0].bank;
+    for(let side=0;side<2;side++){
+      const samples=tail.getChannelData(side);
+      check(samples.every(Number.isFinite) && samples.subarray(tail.sampleRate).some(v=>Math.abs(v)>.01),
+        'missing crackle tail '+side);
+    }
     // Two flowers after whale, butterflies and tree used to dip below -49 dBFS.
     const groups=${JSON.stringify(sequence)};
     const rateHz=24000, cut=groups.at(-1).start;
@@ -293,6 +327,39 @@ if(process.argv.includes('--browser')){
     }
     const rate=$('#frameRate');
     check(rate.value==='30','default fps');
+    // Pausing, seeking and reaching the last frame must leave both loops asleep.
+    const queued=new Map();
+    let id=0;
+    window.requestAnimationFrame=f=>{queued.set(++id,f);return id};
+    window.cancelAnimationFrame=i=>queued.delete(i);
+    const idle=()=>!playing && !queued.size && !PIXI.Ticker.system.started;
+    check(idle(),'initial pause');
+    run(true);run(true);
+    check(PIXI.Ticker.system.started && [...queued.values()].filter(f=>f===tick).length===1,'duplicate playback loop');
+    $('#seek').value=test.total-.1;
+    $('#seek').oninput({target:$('#seek')});
+    check(idle(),'seek while playing');
+    run(true);
+    tick(then+200);
+    check(idle() && elapsed===test.total,'mixed completion');
+    $('#replay').click();
+    check(playing && elapsed===0 && [...queued.values()].includes(tick),'replay after completion');
+    run(false);
+    check(idle(),'manual pause');
+    // A quick replay must cancel the pending suspension from the previous fade.
+    const settleAudio=()=>new Promise(resolve=>setTimeout(resolve,150));
+    $('#sound').click();
+    run(true);run(false);run(true);
+    await settleAudio();
+    check(sound.state==='running' && band.time()>0,'audio lost on replay');
+    run(false);
+    await settleAudio();
+    check(sound.state==='suspended' && !band,'audio clock still running');
+    run(true);
+    await settleAudio();
+    check(sound.state==='running' && band.time()>0,'audio did not resume');
+    $('#sound').click();
+    run(false);
     // Drive a second at 120 Hz, counting actual renders and checking the playhead.
     window.requestAnimationFrame=()=>{};
     const render=paint;
@@ -313,6 +380,43 @@ if(process.argv.includes('--browser')){
     for(let i=0;i<1800;i++)tick(1000+Math.round(i*10000/60.002)/10);
     run(false);
     paint=render;
+    const thumb=document.createElement('canvas');
+    thumb.width=192;thumb.height=108;
+    const g=thumb.getContext('2d',{willReadFrequently:true});
+    const shot=at=>{
+      paint(at);
+      g.drawImage(canvas,0,0,192,108);
+      check(!app.renderer.gl.getError(),'WebGL error at '+at);
+      return thumb.toDataURL();
+    };
+    for(const [value,at] of [[30,2.84],[40,3.76],[50,5.33],[60,4.24],[60,4.96],[60,6.62],[60,7.23]]){
+      choose(value,0);run(false);
+      const first=shot(at);
+      check(shot(at+.42)!==first && shot(at)===first,'frozen or stale effect '+value+' at '+at);
+    }
+    // The second page of names must not relight the lake or replay the explosion.
+    const lake=at=>{
+      shot(at);
+      const pixels=g.getImageData(46,91,100,8).data;
+      let red=0;
+      for(let i=0;i<pixels.length;i+=4)red+=pixels[i];
+      return red;
+    };
+    choose(60,100);run(false);
+    const flash=lake(6.62);
+    check(flash>1.5*lake(6.44) && flash>1.5*lake(9.12),'missing or repeated reflection');
+    const curtain=scenes[60].layer.children.find(c=>c.shader?.resources?.sky);
+    const glow=at=>{
+      paint(at);
+      return curtain.visible?curtain.shader.resources.sky.uniforms.uGlow:0;
+    };
+    const full=glow(4.85);
+    check(full>0 && glow(6.3)===full,'aurora faded before the main burst');
+    for(const at of [6.54,7.5])check(Math.abs(glow(at)/full-.3)<.001,'aurora during burst '+at);
+    check(glow(8)===full && glow(test.total-1)===full && glow(test.total-.4)===0,
+      'aurora must stay until the last page departs');
+    choose(60,0);run(false);
+    check(glow(8)===full && glow(8.3)<full && glow(8.3)>0 && glow(8.6)===0,'solo aurora exit');
     const snapshot=()=>[paper.toDataURL(),...nib,...perch].join();
     for(const value of [30,40,50,60]){
       choose(value,100);
@@ -325,7 +429,68 @@ if(process.argv.includes('--browser')){
       paint(0);paint(next);
       check(snapshot()===second,'seek differs from prepared page '+value);
     }
+    for(const value of [30,40,50,60]){
+      choose(value,0);run(false);
+      const at=reveals[value]+1.3, wide=shot(at);
+      $('[data-view=tall]').click();
+      check(canvas.width===1080 && canvas.height===1920 && elapsed===at && !playing,'portrait switch '+value);
+      const tall=shot(at);
+      check(tall!==wide && shot(at+.26)!==tall && shot(at)===tall,'portrait seek '+value);
+      $('[data-view=wide]').click();
+      check(canvas.width===1920 && canvas.height===1080 && shot(at)===wide,'landscape restore '+value);
+    }
+    // Isolate the two caption layers from the moving sky, including the blank between names.
+    for(const tall of [false,true]){
+      setView(tall);
+      for(const value of [30,40,50,60])for(const count of [11,13]){
+        choose(value,count);run(false);
+        const next=test.groups[1], top=Math.round(pageBox[0]), height=pageBox[1];
+        const bands=at=>{
+          paint(at);
+          scenes[value].layer.visible=false;
+          caption.visible=false;
+          app.render();
+          const strip=(y,h)=>{
+            g.clearRect(0,0,192,108);
+            g.drawImage(canvas,0,top+y,canvas.width,h,0,0,192,54);
+            // Compare glyph coverage independently of the travelling highlight.
+            const pixels=g.getImageData(0,0,192,54).data;
+            return pixels.filter((_,i)=>i%4===3).join();
+          };
+          const above=strip(39,50), below=strip(282+height,47);
+          caption.visible=true;
+          trim.visible=false;
+          app.render();
+          trim.visible=true;
+          scenes[value].layer.visible=true;
+          return [above,below,strip(110,154+height)];
+        };
+        const blank=bands(0), first=bands(next.start-.6);
+        check(first.every((v,i)=>v!==blank[i]),'missing first caption '+value);
+        for(const at of [next.start-.1,next.start,next.shown+.6]){
+          const [above,below,names]=bands(at);
+          check(above===first[0] && below===first[1],'trim changed '+[tall,value,count,at]);
+          if(at===next.start)check(names===blank[2],'old names remained');
+          if(at>next.shown)check(names!==first[2] && names!==blank[2],'missing replacement names');
+        }
+        check(bands(test.total).every((v,i)=>v===blank[i]),'caption remained at exit');
+      }
+    }
+    choose(30,'mix');run(false);
+    const show=test;
+    paint(test.groups[0].shown+.15);
+    $('[data-view=tall]').click();
+    check(test===show && pageBox[1]===360,'lost mixed playback or five-row layout');
+    const pixels=paper.getContext('2d').getImageData(0,0,paper.width,paper.height).data;
+    for(let row=0;row<5;row++)for(const x of [504,976]){
+      let visible=0;
+      for(let y=157+90*row;y<223+90*row;y++)for(let col=x-160;col<x+160;col++)
+        if(pixels[4*(y*paper.width+col)+3]>200)visible++;
+      check(visible>300,'missing name '+row+' '+x);
+    }
+    for(const part of test.groups)shot(part.shown);
+    check(group===test.groups.at(-1) && test===show,'portrait mixed scene');
     return 'ok';
-  })()`;
-  assert.equal(JSON.parse(execFileSync(process.execPath,[driver,url,'4000',probe],{encoding:'utf8'})),'ok');
+  })().catch(e=>e.stack)`;
+  assert.equal(JSON.parse(execFileSync(process.execPath,[driver,url,'4000',probe,'','--autoplay-policy=no-user-gesture-required'],{encoding:'utf8'})),'ok');
 }

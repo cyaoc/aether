@@ -1,26 +1,94 @@
+diff --git a/src/Aether.Gui/GeneralSettingsPage.axaml b/src/Aether.Gui/GeneralSettingsPage.axaml
+index 5034fd0..42c36a1 100644
+--- a/src/Aether.Gui/GeneralSettingsPage.axaml
++++ b/src/Aether.Gui/GeneralSettingsPage.axaml
+@@ -75,6 +75,7 @@
+         <!-- Each item's Tag names its page: the bound status is not there until the list is first shown. -->
+         <ListBox x:Name="PageList" Classes="nav sideList" SelectionMode="AlwaysSelected" SelectedIndex="0" AutomationProperties.Name="页面">
+           <ListBoxItem x:Name="VideoItem" Tag="{x:Static local:WebPageTexts.Video}" DataContext="{Binding WebService.Video}"><local:WebPageSummary /></ListBoxItem>
++          <ListBoxItem x:Name="GiftAnimationItem" Tag="{x:Static local:WebPageTexts.GiftAnimation}" DataContext="{Binding WebService.GiftAnimation}"><local:WebPageSummary /></ListBoxItem>
+           <ListBoxItem x:Name="LotteryItem" Tag="{x:Static local:WebPageTexts.Lottery}" DataContext="{Binding WebService.Lottery}"><local:WebPageSummary /></ListBoxItem>
+           <ListBoxItem x:Name="GiftBoardItem" Tag="{x:Static local:WebPageTexts.GiftBoard}" DataContext="{Binding WebService.GiftBoard}"><local:WebPageSummary /></ListBoxItem>
+           <ListBoxItem x:Name="DesktopPetItem" Tag="{x:Static local:WebPageTexts.DesktopPet}" DataContext="{Binding WebService.DesktopPet}"><local:WebPageSummary /></ListBoxItem>
+@@ -83,6 +84,7 @@
+       <ScrollViewer Grid.Column="1" x:Name="PageDetailScroll" HorizontalScrollBarVisibility="Disabled">
+         <Panel Button.Click="CopyPageAddress">
+           <local:WebPageDetail x:Name="VideoDetail" IsVisible="{Binding #VideoItem.IsSelected}" DataContext="{Binding WebService.Video}" />
++          <local:WebPageDetail x:Name="GiftAnimationDetail" IsVisible="{Binding #GiftAnimationItem.IsSelected}" DataContext="{Binding WebService.GiftAnimation}" />
+           <local:WebPageDetail x:Name="LotteryDetail" IsVisible="{Binding #LotteryItem.IsSelected}" DataContext="{Binding WebService.Lottery}" />
+           <local:WebPageDetail x:Name="GiftBoardDetail" IsVisible="{Binding #GiftBoardItem.IsSelected}" DataContext="{Binding WebService.GiftBoard}" />
+           <local:WebPageDetail x:Name="DesktopPetDetail" IsVisible="{Binding #DesktopPetItem.IsSelected}" DataContext="{Binding WebService.DesktopPet}" />
 diff --git a/src/Aether.Gui/GiftAnimationSettingsPage.axaml b/src/Aether.Gui/GiftAnimationSettingsPage.axaml
-index 052cc5b..f164135 100644
+index 052cc5b..c407cf3 100644
 --- a/src/Aether.Gui/GiftAnimationSettingsPage.axaml
 +++ b/src/Aether.Gui/GiftAnimationSettingsPage.axaml
-@@ -9,10 +9,29 @@
-    <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.Video}" />
+@@ -1,19 +1,76 @@
+ <local:SettingsPage xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:local="using:Aether.Gui" xmlns:core="using:Aether.Core" x:Class="Aether.Gui.GiftAnimationSettingsPage" x:DataType="local:MainWindowViewModel">
++ <local:SettingsPage.HeaderTabs>
++  <ListBox x:Name="Tabs" Classes="viewTabs" SelectedIndex="0" AutomationProperties.Name="送礼动画设置">
++   <ListBoxItem Content="场景" />
++   <ListBoxItem Content="文字和帧率" />
++  </ListBox>
++ </local:SettingsPage.HeaderTabs>
+  <local:SettingsPage.HeaderContent>
+   <ToggleSwitch x:Name="EnabledInput" Classes="plain" AutomationProperties.Name="送礼动画" />
+  </local:SettingsPage.HeaderContent>
+  <local:SettingsPage.BodyContent>
+   <StackPanel Spacing="12">
+    <TextBlock x:Name="EnabledReadOnly" Classes="hint" Text="{StaticResource SettingsReadOnlyHint}" />
+-   <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.Video}" />
++   <StackPanel x:Name="SceneTab" Spacing="12">
++   <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.GiftAnimation}" />
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
-     <TextBlock Classes="section" Text="投入门槛" />
+-    <TextBlock Classes="section" Text="投入门槛" />
 -    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入够到哪档，当场播一次；停手 3 秒算送完，不需要粉丝团" />
-+    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入的电池够到哪档就播哪档；停手 3 秒算送完" />
++    <TextBlock Classes="section" Text="场景和门槛" />
++    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入够到哪个门槛就播哪个场景；停手 3 秒算送完" />
     </Grid>
 -   <WrapPanel x:Name="ThresholdRows" />
 +   <Grid x:Name="ThresholdRows" ColumnDefinitions="Auto,Auto,150,Auto,Auto,*" ColumnSpacing="12" RowSpacing="12" />
     <TextBlock x:Name="ThresholdError" Classes="hint" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" IsVisible="False" />
-+   <StackPanel x:Name="NicknameRow" Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
++   <Grid x:Name="NicknameRow" ColumnDefinitions="Auto,170,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12" Margin="0,4,0,0">
 +    <TextBlock Text="试播昵称" VerticalAlignment="Center" />
-+    <TextBox Text="柚子不酸" Width="170" AutomationProperties.Name="试播昵称" />
-+    <TextBlock Classes="hint" Text="在直播画面上播一次，不发弹幕" VerticalAlignment="Center" />
++    <TextBox Grid.Column="1" Text="柚子不酸" AutomationProperties.Name="试播昵称" />
++    <TextBlock Grid.Column="2" x:Name="NicknameHint" Classes="hint" Text="在直播画面上播一次，不发弹幕" VerticalAlignment="Center" />
++    <TextBlock Grid.Row="1" Text="音量" VerticalAlignment="Center" />
++    <Slider Grid.Row="1" Grid.Column="1" x:Name="VolumeInput" Classes="volume" Width="NaN" Value="70" AutomationProperties.Name="送礼动画音量" />
++    <TextBlock Grid.Row="1" Grid.Column="2" Classes="hint" Text="只管送礼动画" VerticalAlignment="Center" />
++   </Grid>
+    <local:AnimationTestBar x:Name="TestBar" Source="{x:Static core:PlaybackSource.Gift}" Margin="0,12,0,0" />
 +   </StackPanel>
++   <StackPanel x:Name="TextTab" Spacing="12" IsVisible="False" Grid.IsSharedSizeScope="True">
++    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
++     <TextBlock Classes="section" Text="感谢文字" />
++     <TextBlock Grid.Column="1" Classes="hint" Text="亮在送礼人名字上面，最多 12 个字" />
++    </Grid>
++    <Grid RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
++     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="Label" /><ColumnDefinition Width="240" /></Grid.ColumnDefinitions>
++     <TextBlock Text="一个人送" VerticalAlignment="Center" />
++     <TextBox Grid.Column="1" Text="谢谢你的礼物" AutomationProperties.Name="一个人送的感谢文字" />
++     <TextBlock Grid.Row="1" Text="几个人一起送" VerticalAlignment="Center" />
++     <TextBox Grid.Row="1" Grid.Column="1" x:Name="JointThanks" Text="谢谢你们的礼物" AutomationProperties.Name="几个人一起送的感谢文字" />
++    </Grid>
++    <TextBlock x:Name="JointError" Classes="hint" Foreground="{DynamicResource Danger}" Text="最多 12 个字" IsVisible="False" Margin="144,-8,0,0" />
++    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
++     <TextBlock Classes="section" Text="祝福" />
++     <TextBlock Grid.Column="1" Classes="hint" Text="只有星愿之树有，亮在名字下面，最多 20 个字" />
++    </Grid>
++    <Grid ColumnSpacing="12">
++     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="Label" /><ColumnDefinition Width="320" /></Grid.ColumnDefinitions>
++     <StackPanel Orientation="Horizontal" Spacing="12">
++      <Border x:Name="TreeThumb" Width="64" Height="36" CornerRadius="6" ClipToBounds="True" />
++      <TextBlock Text="星愿之树" VerticalAlignment="Center" />
++     </StackPanel>
++     <TextBox Grid.Column="1" Text="愿世间所有的美好，都向你奔赴" AutomationProperties.Name="星愿之树的祝福" />
++    </Grid>
++    <TextBlock Classes="hint" Text="保存后，到「场景」里试播看效果" Margin="0,4,0,0" />
 +   <StackPanel x:Name="FpsB" Spacing="0">
 +   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
 +    <TextBlock Classes="section" Text="帧率" />
-+    <TextBlock Grid.Column="1" Classes="hint" Text="只管送礼动画；两档的时长、亮名和声音都一样，只差流畅度" />
++    <TextBlock Grid.Column="1" Classes="hint" Text="只管送礼动画；两种帧率的画面、时长和声音都一样，只差流畅度" />
 +   </Grid>
 +   <StackPanel Orientation="Horizontal" Spacing="32" Margin="0,4,0,0">
 +    <RadioButton x:Name="B30" Classes="choice" GroupName="FpsB" IsChecked="True" AutomationProperties.Name="30 FPS">
@@ -31,11 +99,12 @@ index 052cc5b..f164135 100644
 +    </RadioButton>
 +   </StackPanel>
 +   </StackPanel>
-    <local:AnimationTestBar x:Name="TestBar" Source="{x:Static core:PlaybackSource.Gift}" Margin="0,12,0,0" />
++   </StackPanel>
    </StackPanel>
   </local:SettingsPage.BodyContent>
+  <local:SettingsPage.ActivityContent>
 diff --git a/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs b/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
-index 540e481..d00241e 100644
+index 540e481..3ace3e2 100644
 --- a/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
 +++ b/src/Aether.Gui/GiftAnimationSettingsPage.axaml.cs
 @@ -8,6 +8,7 @@ public partial class GiftAnimationSettingsPage : SettingsPage
@@ -46,29 +115,32 @@ index 540e481..d00241e 100644
      public GiftAnimationSettingsPage() : this(DataDirectory.Locate()) { }
      public GiftAnimationSettingsPage(string dataDirectory) : base(dataDirectory)
      {
-@@ -17,21 +18,20 @@ public partial class GiftAnimationSettingsPage : SettingsPage
+@@ -17,23 +18,26 @@ public partial class GiftAnimationSettingsPage : SettingsPage
          Bind(EnabledInput, EnabledReadOnly, null, settings => settings.GiftAnimationEnabled);
          var inputs = new List<NumericUpDown>();
          thresholds = new(inputs, ThresholdError, Settings.NumberOrder.Rising, new("门槛要填正整数", "每一档的门槛要比上一档高", "门槛要一档比一档高，改好后才能保存"));
 +        string[] scenes = ["花开为你", "蝶恋星月", "星海鲸梦", "星愿之树"];
++        string[] thumbs = ["30", "40", "50", "60"]; // prototype: the design package's gui-thumbs, copied next to the app
          foreach (var (tier, index) in EntryTier.All.Select((tier, index) => (tier, index)))
          {
 -            var column = new StackPanel { Width = 150, Spacing = 8, Margin = new Thickness(0, 0, 8, 8) };
 -            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
 -            column.Children.Add(new TextBlock { Text = $"{tier} 档" });
 -            var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################" };
-+            ThresholdRows.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-+            Control Cell(Control c, int column) { Grid.SetRow(c, index); Grid.SetColumn(c, column); c.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; ThresholdRows.Children.Add(c); return c; }
-+            Cell(new TextBlock { Text = $"{tier} 档" }, 0);
-+            var scene = new TextBlock { Text = scenes[index] }; scene.Classes.Add("muted"); Cell(scene, 1);
-+            var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################", Width = double.NaN, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-             Avalonia.Automation.AutomationProperties.SetName(input, $"{tier} 档投入门槛");
+-            Avalonia.Automation.AutomationProperties.SetName(input, $"{tier} 档投入门槛");
 -            inputs.Add(input);
 -            row.Children.Add(input);
 -            row.Children.Add(new TextBlock { Text = "电池", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
++            ThresholdRows.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
++            Control Cell(Control c, int column) { Grid.SetRow(c, index); Grid.SetColumn(c, column); c.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; ThresholdRows.Children.Add(c); return c; }
++            Cell(new Border { Width = 64, Height = 36, CornerRadius = new CornerRadius(6), ClipToBounds = true,
++                Child = new Image { Source = new Avalonia.Media.Imaging.Bitmap($"gui-thumbs/{thumbs[index]}.webp"), Stretch = Avalonia.Media.Stretch.UniformToFill } }, 0);
++            Cell(new TextBlock { Text = scenes[index] }, 1);
++            var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################", Width = double.NaN, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
++            Avalonia.Automation.AutomationProperties.SetName(input, $"{scenes[index]}的门槛");
 +            inputs.Add(input); Cell(input, 2);
 +            Cell(new TextBlock { Text = "电池" }, 3);
-+            var play = new Button { Content = "▷ 试播", Tag = tier }; Avalonia.Automation.AutomationProperties.SetName(play, $"试播 {tier} 档"); Plays.Add(play); Cell(play, 4);
++            var play = new Button { Content = "▷ 试播", Tag = tier }; Avalonia.Automation.AutomationProperties.SetName(play, $"试播{scenes[index]}"); Plays.Add(play); Cell(play, 4);
              var readOnly = new TextBlock { Text = "这项不能逐行编辑，请在设置文件里改" };
 -            readOnly.Classes.Add("hint");
 -            column.Children.Add(row);
@@ -77,13 +149,55 @@ index 540e481..d00241e 100644
 +            readOnly.Classes.Add("hint"); Cell(readOnly, 5);
              Bind(input, readOnly, null, settings => settings.GiftAnimationThresholds[index]);
          }
++        TreeThumb.Child = new Image { Source = new Avalonia.Media.Imaging.Bitmap("gui-thumbs/60.webp"), Stretch = Avalonia.Media.Stretch.UniformToFill };
++        Tabs.SelectionChanged += (_, _) => { SceneTab.IsVisible = Tabs.SelectedIndex == 0; TextTab.IsVisible = Tabs.SelectedIndex == 1; };
          LoadSettings();
+     }
+     protected override bool AppliesToWebService => true;
+diff --git a/src/Aether.Gui/WebPageStatus.cs b/src/Aether.Gui/WebPageStatus.cs
+index cb947d7..b25f9ee 100644
+--- a/src/Aether.Gui/WebPageStatus.cs
++++ b/src/Aether.Gui/WebPageStatus.cs
+@@ -25,8 +25,10 @@ public sealed record WebPageStatus(WebServiceStatus Service, int Connections, We
+ /// <param name="OffEffect">What the streamer cannot do while the service is off.</param>
+ public sealed record WebPageTexts(string Name, string IconKey, string Purpose, string Size, string WaitingText, string OffEffect)
+ {
+-    public static readonly WebPageTexts Video = new("视频页", "Icon.Animation", "欢迎动画、进场动画和送礼动画在这里播放", "1920 × 1080",
++    public static readonly WebPageTexts Video = new("视频页", "Icon.Animation", "欢迎动画和进场动画在这里播放", "1920 × 1080",
+         "视频页还没有推流软件连着，先在直播姬里加好再试播", "试播和进场都播不了");
++    public static readonly WebPageTexts GiftAnimation = new("送礼动画页", "Icon.Gift", "送礼动画在这里播放", "横屏 1920 × 1080 · 竖屏 1080 × 1920",
++        "送礼动画页：还没有推流软件连着", "试播和送礼动画都播不了");
+     public static readonly WebPageTexts Lottery = new("抽奖页", "Icon.Lottery", "报名、开奖和中奖名单", "横屏 1920 × 1080 · 竖屏 1080 × 1920",
+         "抽奖页：还没有推流软件连着", "抽奖页显示不了");
+     public static readonly WebPageTexts GiftBoard = new("礼物榜页", "Icon.Trophy", "送礼观众的排行", "480 × 1000，可以等比放大",
+diff --git a/src/Aether.Gui/WebServiceViewModel.cs b/src/Aether.Gui/WebServiceViewModel.cs
+index 4a6217f..bb375b3 100644
+--- a/src/Aether.Gui/WebServiceViewModel.cs
++++ b/src/Aether.Gui/WebServiceViewModel.cs
+@@ -82,7 +82,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
+     }
+ 
+     [ObservableProperty]
+-    [NotifyPropertyChangedFor(nameof(Video), nameof(Lottery), nameof(GiftBoard), nameof(DesktopPet), nameof(HasVideoConnections))]
++    [NotifyPropertyChangedFor(nameof(Video), nameof(GiftAnimation), nameof(Lottery), nameof(GiftBoard), nameof(DesktopPet), nameof(HasVideoConnections))]
+     [NotifyPropertyChangedFor(nameof(HasWebServiceError), nameof(IsWebServiceOff), nameof(ServiceStatusText), nameof(ServiceHelpText))]
+     private WebServiceStatus webServiceStatus = client.WebService.Status;
+ 
+@@ -90,6 +90,8 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
+     [ObservableProperty] private PranksterSummon? summon;
+ 
+     public WebPageStatus Video => new(WebServiceStatus, WebServiceStatus.VideoConnections, WebPageTexts.Video) { Address = WebServiceStatus.VideoAddress };
++    // Prototype only: borrows the video page's count.
++    public WebPageStatus GiftAnimation => new(WebServiceStatus, WebServiceStatus.VideoConnections, WebPageTexts.GiftAnimation) { Address = WebServiceStatus.Origin + "/gift-animation" };
+     public WebPageStatus Lottery => new(WebServiceStatus, WebServiceStatus.LotteryConnections, WebPageTexts.Lottery) { Address = WebServiceStatus.LotteryAddress };
+     public WebPageStatus GiftBoard => new(WebServiceStatus, WebServiceStatus.GiftBoardConnections, WebPageTexts.GiftBoard) { Address = WebServiceStatus.GiftBoardAddress };
+     public WebPageStatus DesktopPet => new(WebServiceStatus, WebServiceStatus.DesktopPetConnections, WebPageTexts.DesktopPet) { Address = WebServiceStatus.DesktopPetAddress };
 diff --git a/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs b/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs
 new file mode 100644
-index 0000000..d25da1d
+index 0000000..6a365ae
 --- /dev/null
 +++ b/tests/Aether.Gui.Tests/VisualReviewTests.GiftFps.cs
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,108 @@
 +using Aether.Core;
 +using Aether.Gui.Tests.Support;
 +using Avalonia.Controls;
@@ -96,9 +210,13 @@ index 0000000..d25da1d
 +public sealed partial class VisualReviewTests
 +{
 +    [Theory]
-+    [InlineData("R1", false, 1200, 720, false)]
-+    [InlineData("R1", true, 1040, 600, true)]
-+    public Task Screenshots_gift_fps(string variant, bool dark, int width, int height, bool stress)
++    [InlineData("scene", false, 1200, 720, false, 1)]
++    [InlineData("scene", true, 1040, 600, true, 1)]
++    [InlineData("scene", false, 1040, 600, false, 0)]
++    [InlineData("text", false, 1200, 720, false, 1)]
++    [InlineData("text", true, 1040, 600, false, 1)]
++    [InlineData("texterror", false, 1040, 600, false, 1)]
++    public Task Screenshots_gift_fps(string variant, bool dark, int width, int height, bool stress, int connections)
 +    {
 +        Assert.SkipWhen(HeadlessApp.ScreenshotDirectory is null, "Set AETHER_SCREENSHOT_DIR to render screenshots.");
 +        return HeadlessApp.Session.Dispatch(async () =>
@@ -123,22 +241,65 @@ index 0000000..d25da1d
 +                    ("星眠", 1005, 30, 120, PlaybackState.Skipped, "排队超过 30 秒"),
 +                    ("月落星河", 1006, 60, 10000, PlaybackState.Completed, null), ("南风", 1007, 40, 500, PlaybackState.Completed, null)];
 +                foreach (var r in rows)
-+                    vm.WebService.Apply(new SourcePlayback($"gift{r.uid}", r.uid, $"{r.tier} 档", false, r.state, r.reason, r.name, "送礼动画", $"这一轮投入 {r.spend} 电池"));
++                    vm.WebService.Apply(new SourcePlayback($"gift{r.uid}", r.uid, new Dictionary<int, string> { [30] = "花开为你", [40] = "蝶恋星月", [50] = "星海鲸梦", [60] = "星愿之树" }[r.tier], false, r.state, r.reason, r.name, "送礼动画", $"这一轮投入 {r.spend} 电池"));
 +                var page = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single();
-+                var perRow = variant == "R1";
++                var perRow = true;
 +                foreach (var play in page.Plays) play.IsVisible = perRow;
-+                page.FindControl<StackPanel>("NicknameRow")!.IsVisible = perRow;
++                page.FindControl<Grid>("NicknameRow")!.IsVisible = perRow;
 +                page.FindControl<AnimationTestBar>("TestBar")!.IsVisible = !perRow;
 +                if (stress && perRow)
 +                {
 +                    page.Plays[3].Content = "停止";
 +                    foreach (var play in page.Plays.Take(3)) play.IsEnabled = false;
 +                }
++                if (connections == 0) foreach (var play in page.Plays) play.IsEnabled = false;
 +                GuiHarness.Flush();
 +                await Task.Delay(300);
-+                vm.WebService.Apply(new WebServiceStatus(true, 17890, 1, 0, 0));
++                vm.WebService.Apply(new WebServiceStatus(true, 17890, connections, 0, 0));
++                if (variant != "scene") page.FindControl<ListBox>("Tabs")!.SelectedIndex = 1;
++                if (variant == "texterror")
++                {
++                    page.FindControl<TextBox>("JointThanks")!.Text = "谢谢你们送来的这么多好礼物";
++                    page.FindControl<TextBox>("JointThanks")!.Classes.Add("invalid");
++                    page.FindControl<TextBlock>("JointError")!.IsVisible = true;
++                }
 +                GuiHarness.Flush();
-+                Save(window, $"gift-fps-{variant}-{width}-{(dark ? "dark" : "light")}");
++                var scroll = page.FindControl<StackPanel>(variant == "scene" ? "SceneTab" : "TextTab")!.FindAncestorOfType<ScrollViewer>()!;
++                File.AppendAllText(Path.Combine(HeadlessApp.ScreenshotDirectory!, "scroll.txt"), $"{variant} {width}x{height}: extent {scroll.Extent.Height} viewport {scroll.Viewport.Height}\n");
++                GuiHarness.Flush();
++                Save(window, $"gift-{variant}-{width}-{(dark ? "dark" : "light")}-{connections}");
++            }
++            finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
++            return true;
++        }, TestContext.Current.CancellationToken);
++    }
++
++    [Theory]
++    [InlineData(false, 1200, 720)]
++    [InlineData(true, 1040, 600)]
++    public Task Screenshots_gift_web_page(bool dark, int width, int height)
++    {
++        Assert.SkipWhen(HeadlessApp.ScreenshotDirectory is null, "Set AETHER_SCREENSHOT_DIR to render screenshots.");
++        return HeadlessApp.Session.Dispatch(async () =>
++        {
++            using var h = new GuiHarness();
++            await h.SaveCredentialAsync();
++            var vm = h.CreateViewModel();
++            var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = width, Height = height,
++                RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
++            window.Show();
++            try
++            {
++                await GuiHarness.AccountReadAsync(vm);
++                window.Navigation.SelectedIndex = 8;
++                GuiHarness.Flush();
++                vm.WebService.Apply(new WebServiceStatus(true, 17890, 1, 1, GiftBoardConnections: 1));
++                var page = window.GetVisualDescendants().OfType<GeneralSettingsPage>().Single();
++                page.FindControl<ListBox>("PageList")!.SelectedIndex = 1;
++                GuiHarness.Flush();
++                await Task.Delay(300);
++                GuiHarness.Flush();
++                Save(window, $"gift-web-{width}-{(dark ? "dark" : "light")}");
 +            }
 +            finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
 +            return true;
