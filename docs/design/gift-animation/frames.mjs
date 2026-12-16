@@ -11,17 +11,13 @@ const page=new URL('index.html',import.meta.url).href;
 const baseline=new URL('frames.txt',import.meta.url);
 const clock=readFileSync(new URL('frames-probe.js',import.meta.url),'utf8');
 const probe=`(async()=>{
-  while(document.getElementById('status')){advanceClock(16);await new Promise(r=>setTimeout(r,10));}
+  await advanceUntil(()=>!document.getElementById('status'));
   const canvas=document.querySelector('canvas');
   const click=selector=>document.querySelector(selector).click();
   const pick=(selector,value)=>{
     const control=document.querySelector(selector);
     control.value=value;
     control.dispatchEvent(new Event('change'));
-  };
-  const smart=()=>{
-    const [first,second]=test.groups;
-    return [['lit',first.shown+.1],['turn',second.start+.2],['lit-2',second.shown+.1],['exit',departAt[30]+test.scenes[0].extra+.3]];
   };
   const lines=[];
   // Choosing a show starts it at 0; one tick then lands on each moment, in order.
@@ -43,7 +39,7 @@ const probe=`(async()=>{
     }
     click('[data-tier="30"]');
     pick('#small','13');
-    record(key+' smart-13',smart());
+    record(key+' smart-13',sceneMoments(test.scenes[0],smartLabel));
     for(const scenario of ['original','relay']){
       pick('#scenario',scenario);
       record(key+' '+scenario,mixedMoments());

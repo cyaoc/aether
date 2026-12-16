@@ -55,7 +55,7 @@ public sealed class GiftAnimationBrowserTests
             await h.Client.GiftAnimation.TestPlayAsync(tier, "月落星河");
             var run = await browser.EvaluateAsync($$"""
                 (async()=>{
-                  while(!playing){advanceClock(16);await new Promise(r=>setTimeout(r,10));}
+                  await advanceUntil(()=>playing);
                   const canvas=document.querySelector('canvas'), blank=()=>readFrame(canvas).every((v,i)=>i%4!==3 || v===0);
                   advanceClock(0);
                   const first=blank(), lines=[], drawn=[];
@@ -98,15 +98,15 @@ public sealed class GiftAnimationBrowserTests
         await results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Playing });
         End(h, 10000, "月落星河", "星野花海", "夏夜微光", "浅梦小鹿", "北岛晴岚", "初雪听雨", "青空白鲸", "暮色飞鸟", "南风晚风", "云上流萤", "月落花海", "星野微光", "夏夜小鹿");
         await browser.EvaluateAsync("playRun(null)");
-        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='lit'?(k?'lit-2':'lit'):kind)"), $"{view} clear smart-13 ",
+        AssertRun(await browser.EvaluateAsync("playRun(smartLabel)"), $"{view} clear smart-13 ",
             [(0, 3.14, 10), (5.24, 5.64, 3)], 9.5);
         End(h, 50000, "初雪", "晚霞", "青禾", "听雨", "夏夜", "南风", "远山", "潮汐");
-        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='exit'?'2-exit':'2.'+k+'-'+kind)"), $"{view} clear relay 2",
+        AssertRun(await browser.EvaluateAsync("playRun(mixedLabel(2))"), $"{view} clear relay 2",
             [(0, 3.77, 6), (5.87, 6.27, 2)], 10.5);
         End(h, 200000, "云海");
         await results.WaitAsync(update => update is { Nickname: "云海", State: PlaybackState.Playing });
         End(h, 200000, "北岛", "浅梦");
-        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='exit'?'3-exit':'3.'+k+'-'+kind)"), $"{view} clear relay 3",
+        AssertRun(await browser.EvaluateAsync("playRun(mixedLabel(3))"), $"{view} clear relay 3",
             [(0, 5.2, 1), (7.3, 7.7, 2)], 12.5);
         Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport or PlaybackState.Skipped);
         Assert.Empty(browser.Errors);
@@ -242,7 +242,7 @@ public sealed class GiftAnimationBrowserTests
             runs[fps] = await browser.EvaluateAsync("""
                 (async()=>{
                   reports.length=0;
-                  while(!playing){advanceClock(16);await new Promise(r=>setTimeout(r,10));}
+                  await advanceUntil(()=>playing);
                   // The second test play goes on with the first one's timeline: its moments count from its own scene.
                   const render=app.render, drawn=[], start=performance.now(), scene=test.scenes.at(-1);
                   app.render=()=>drawn.push(elapsed-scene.start);
@@ -343,31 +343,25 @@ public sealed class GiftAnimationBrowserTests
         """;
 
     // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, hashes
-    // the frame at each moment name(batch, kind) labels (null for none), and returns the hashes, the batches as the page arranged
-    // them, the run's length and the reports, their moments counted from the run's scene, as a run soon after another goes on
-    // with its timeline.
+    // the frame at each of the scene's moments under the probe's label(kind, batch) (null for none), and returns the hashes, the
+    // batches as the page arranged them, the run's length and the reports, their moments counted from the run's scene, as a run
+    // soon after another goes on with its timeline.
     private const string PlayRun = """
-        window.playRun=async name=>{
-          const sleep=()=>new Promise(r=>setTimeout(r,10));
-          while(!playing){advanceClock(16);await sleep();}
+        window.playRun=async label=>{
+          await advanceUntil(()=>playing);
           advanceClock(0);
           reports.length=0;
-          const canvas=document.querySelector('canvas'), scene=test.scenes.at(-1), lines=[], due=[];
-          let head=scene.start, known=0;
-          const mark=(kind,k,at)=>{ const label=name?.(k,kind); if(label)due.push([label,at]); };
-          const learn=()=>{ for(;known<scene.pages.length;known++){ const page=scene.pages[known]; if(known)mark('turn',known,page.start+.2); mark('lit',known,page.shown+.1); } };
+          const canvas=document.querySelector('canvas'), scene=test.scenes.at(-1), lines=[];
+          let head=scene.start;
           const to=until=>{
-            due.sort((a,b)=>a[1]-b[1]);
-            while(due.length && due[0][1]<until){ const [label,at]=due.shift(); advanceClock((at-head)*1000); head=at; lines.push([label,frameHash(canvas)]); }
+            const due=(label?sceneMoments(scene,label):[]).filter(([name,at])=>at<until && !lines.some(line=>line[0]===name));
+            for(const [name,at] of due.sort((a,b)=>a[1]-b[1])){ advanceClock((at-head)*1000); head=at; lines.push([name,frameHash(canvas)]); }
             advanceClock((until-head)*1000); head=until;
           };
-          learn();
           for(let k=0;scene.open;k++){
             to(scene.pages[k].shown+1/60);
-            while(scene.pages.length===k+1 && scene.open)await sleep();
-            learn();
+            while(scene.pages.length===k+1 && scene.open)await new Promise(r=>setTimeout(r,10));
           }
-          mark('exit',0,scene.start+scene.extra+departAt[scene.tier]+.3);
           to(scene.end+1/30);
           return {lines,reports:reports.map(report=>({...report,at:report.at-scene.start})),groups:scene.pages.map(g=>[g.start-scene.start,g.shown-scene.start,g.names.length]),
             total:scene.end-scene.start,still:!playing && pendingFrames()===0};
@@ -419,7 +413,7 @@ public sealed class GiftAnimationBrowserTests
         {
             await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
             // The page loads on the probe's clock too.
-            await browser.EvaluateAsync("(async()=>{while(!playing){advanceClock(16);await new Promise(r=>setTimeout(r,10));}return true;})()");
+            await browser.EvaluateAsync("advanceUntil(()=>playing).then(()=>true)");
             while (gifts[pushed].At < FirstRun) await PushAsync();
             await CoreAsync(FirstRun, null);
             await h.Client.GiftAnimation.StopTestPlayAsync(results.Items.First(update => update.IsTest).Id);
