@@ -128,7 +128,7 @@ public sealed class GiftAnimationTests
     [Fact]
     public async Task A_test_play_ignores_the_switch_stops_midway_and_rounds_ending_meanwhile_wait_for_it()
     {
-        await using var s = await Session.StartAsync(("entry_animation.volume", "37"));
+        await using var s = await Session.StartAsync(("gift_animation.volume", "37"));
         var test = await s.TestPlayAsync(GiftTier.All[1]);
         Assert.Equal((40, "试播昵称", 37), (test.Tier, Assert.Single(test.Names), test.Volume));
         await s.H.ApplySettingsAsync(On);
@@ -139,6 +139,22 @@ public sealed class GiftAnimationTests
         Assert.Equal(test.Run, await s.Page.NextStopAsync());
         Assert.Equal(30, (await s.Page.NextAsync()).Tier);
         await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Stopped, ContentSummary: "蝶恋星月", TriggerReason: "试播昵称" });
+    }
+
+    // A run plays at the volume and frame rate it began with; the 进场动画's volume is not the 送礼动画's.
+    [Fact]
+    public async Task A_run_takes_the_volume_and_frame_rate_saved_before_it_and_newer_ones_wait_for_the_next()
+    {
+        await using var s = await Session.StartAsync(On, ("entry_animation.volume", "90"));
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        Assert.Equal((80, 30), (test.Volume, test.Fps));
+        await s.H.ApplySettingsAsync(("gift_animation.volume", "25"), ("gift_animation.fps", "60"));
+        await s.PushAsync(Gift("t1", 10000));
+        await s.EndRoundAsync();
+        await s.Page.AssertNoBatchAsync();
+        await s.Page.PlayOutAsync(test);
+        var next = await s.Page.NextAsync();
+        Assert.Equal((25, 60), (next.Volume, next.Fps));
     }
 
     [Fact]
@@ -366,7 +382,7 @@ public sealed class GiftAnimationTests
         }
     }
 
-    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume);
+    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume, int? Fps);
 
     /// <summary>The 送礼动画页 as a streaming software plays it: each batch it is told in order, the runs it is told to stop or
     /// end, and what it reports.</summary>

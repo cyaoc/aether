@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using Aether.Core.Tests.Support;
 
 namespace Aether.Core.Tests;
@@ -12,7 +14,8 @@ public sealed class GiftAnimationBrowserTests
     public async Task Each_scene_lights_the_whole_name_reports_and_leaves_the_page_silent_and_still(int width, int height, string nickname)
     {
         await using var h = new WatchHarness();
-        await h.ApplySettingsAsync(("entry_animation.volume", "40"));
+        // The 进场动画's volume is not the 送礼动画's.
+        await h.ApplySettingsAsync(("gift_animation.volume", "40"), ("entry_animation.volume", "90"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         await using var browser = new ChromeBrowser();
         await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress, width, height);
@@ -48,7 +51,7 @@ public sealed class GiftAnimationBrowserTests
         var baseline = File.ReadAllLines(FixtureFile.InRepository("docs/design/gift-animation/frames.txt"));
         await using var h = new WatchHarness();
         // Silent, the page runs on the clock the probe moves rather than on the audio clock.
-        await h.ApplySettingsAsync(("entry_animation.volume", "0"));
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")), width, height);
         foreach (var tier in GiftTier.All)
@@ -86,7 +89,7 @@ public sealed class GiftAnimationBrowserTests
     public async Task A_failed_load_or_frame_fails_only_that_run(bool frameFailure)
     {
         await using var h = new WatchHarness();
-        await h.ApplySettingsAsync(("entry_animation.volume", "0"));
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         await using var browser = await OpenAsync(h, $$"""
             window.failWebGL={{(frameFailure ? "false" : "true")}};
@@ -112,6 +115,102 @@ public sealed class GiftAnimationBrowserTests
         await browser.EvaluateAsync("failWebGL=false;true");
         await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "下一场");
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "下一场" });
+    }
+
+    // On a clock faster than any screen, each frame rate the streamer saves reaches the next test play without the page
+    // reconnecting: on a steady 60 Hz screen 30 FPS draws every other refresh and 60 FPS every one, a 144 Hz screen gets no more,
+    // and a 20 Hz screen and a long frame jump to the moment due. Both light the name and end at the same moments, silently.
+    [Fact]
+    public async Task Each_frame_rate_caps_the_frames_drawn_and_jumps_to_the_moment_due_on_one_timeline()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")) + """
+            window.reports=[];
+            window.fetch=(original=>(url,init)=>{
+              const sent=original(url,init);
+              reports.push({...JSON.parse(init.body),at:elapsed,sent});
+              return sent;
+            })(fetch);
+            """);
+        var runs = new Dictionary<int, JsonElement>();
+        foreach (var fps in new[] { 30, 60 })
+        {
+            await h.ApplySettingsAsync(("gift_animation.fps", fps.ToString(CultureInfo.InvariantCulture)));
+            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+            // Each refresh's frame is counted where the player hands it to the GPU, which is left out to keep the run quick. A refresh
+            // waits for what the page reported to reach Core, so the run's lit and ended, moments apart on this clock, arrive in order.
+            runs[fps] = await browser.EvaluateAsync("""
+                (async()=>{
+                  reports.length=0;
+                  while(!playing){advanceClock(16);await new Promise(r=>setTimeout(r,10));}
+                  const render=app.render, drawn=[], start=performance.now();
+                  app.render=()=>drawn.push(elapsed);
+                  const refresh=async(hz,count)=>{
+                    const from=drawn.length;
+                    for(let i=0;i<count && playing;i++){advanceClock(1000/hz);await Promise.all(reports.map(report=>report.sent));}
+                    return drawn.slice(from);
+                  };
+                  const steady=(await refresh(60,60)).length, fast=(await refresh(144,144)).length, slow=await refresh(20,10);
+                  const before=drawn.at(-1), long=await refresh(1000/400,1);
+                  const due=(performance.now()-start)/1000-drawn.at(-1);
+                  await refresh(60,600);
+                  app.render=render;
+                  return {steady,fast,slow:slow.length,steps:slow.slice(1).map((at,i)=>at-slow[i]),long:long.length===1?long[0]-before:-1,due,
+                    end:(performance.now()-start)/1000,
+                    lit:reports.find(report=>report.event==='lit')?.at,litAt:giftPlayer.litAt(),silent:!audible && !band};
+                })()
+                """);
+        }
+        await Eventually.TrueAsync(() => results.Items.Count(update => update.State == PlaybackState.Completed) == 2);
+        foreach (var (fps, run) in runs)
+        {
+            Assert.InRange(run.GetProperty("steady").GetInt32(), fps - 1, fps + 1);
+            Assert.InRange(run.GetProperty("fast").GetInt32(), fps - 1, fps + 1);
+            Assert.Equal(10, run.GetProperty("slow").GetInt32());
+            Assert.All(run.GetProperty("steps").EnumerateArray(), step => Assert.Equal(.05, step.GetDouble(), .001));
+            Assert.Equal(.4, run.GetProperty("long").GetDouble(), .001);
+            Assert.Equal(0, run.GetProperty("due").GetDouble(), .001);
+            Assert.InRange(run.GetProperty("lit").GetDouble(), run.GetProperty("litAt").GetDouble(), run.GetProperty("litAt").GetDouble() + 1.0 / fps);
+            Assert.InRange(run.GetProperty("end").GetDouble(), 5, 5 + 1.0 / fps);
+            Assert.True(run.GetProperty("silent").GetBoolean());
+        }
+        Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
+        Assert.Empty(browser.Errors);
+    }
+
+    // The same notes at either frame rate, the saved volume of 100 at full gain.
+    [Fact]
+    public async Task Both_frame_rates_play_the_same_notes_at_the_volume_saved()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "100"), ("entry_animation.volume", "10"));
+        await using var browser = new ChromeBrowser();
+        await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress);
+        await Eventually.TrueAsync(() => h.Client.WebService.Status.GiftAnimationConnections == 1);
+        foreach (var type in new[] { "mousePressed", "mouseReleased" })
+            await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
+        await browser.EvaluateAsync("""
+            (()=>{
+              window.notes=[];
+              const original=perform;
+              perform=(...args)=>{notes.push(...args[2].map(note=>[note.at.toFixed(3),note.part,note.key].join(' ')));return original(...args);};
+              return true;
+            })()
+            """);
+        var played = new List<string?[]>();
+        foreach (var fps in new[] { "30", "60" })
+        {
+            await h.ApplySettingsAsync(("gift_animation.fps", fps));
+            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+            await browser.WaitAsync("playing && sound.state==='running' && master.gain.value===1", 15);
+            await browser.WaitAsync("!playing && sound.state==='suspended' && !band", 15);
+            played.Add([.. (await browser.EvaluateAsync("notes.splice(0)")).EnumerateArray().Select(note => note.GetString())]);
+        }
+        Assert.NotEmpty(played[0]);
+        Assert.Equal(played[0], played[1]);
+        Assert.Empty(browser.Errors);
     }
 
     /// <summary>The 送礼动画页 opened with <paramref name="script"/> run before its own scripts.</summary>
