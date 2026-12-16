@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
-const source=['whale','ocean','garden','tree','score'].map(name=>
+const source=['whale','ocean','garden','tree','score','timeline'].map(name=>
   readFileSync(new URL('../../../src/Aether.Core/Pages/gift-animation/'+name+'.js',import.meta.url),'utf8')).join('\n');
 const {departAt,reveals,viewAt}=runInNewContext(source+`
   function viewAt(t,tier=60){aimShot(tier,t);return [eye,right,down,forward,goldAt(t)]}
@@ -168,7 +168,7 @@ for(const [tier,seconds,reveal] of [[30,5,1.91],[40,6,2.54],[50,8,3.97],[60,9,4.
   }
 }
 
-const {settle,mixedShow,mixedProgress,extraTime}=runInNewContext(readFileSync(new URL('mixed.js',import.meta.url),'utf8')+
+const {settle,mixedShow,mixedProgress,extraTime}=runInNewContext(source+readFileSync(new URL('mixed.js',import.meta.url),'utf8')+
   '\n({settle,mixedShow,mixedProgress,extraTime})');
 const mix=mixedShow({30:5,40:6,50:8,60:9},reveals);
 const byName=name=>mix.rounds.find(r=>r.name===name);
@@ -363,7 +363,7 @@ if(process.argv.includes('--browser')){
     const groups=${JSON.stringify(sequence)};
     const rateHz=24000, cut=groups.at(-1).start;
     const ctx=new OfflineAudioContext(2,rateHz*2,rateHz);
-    concert(ctx,groups,groups.at(-1).end,cut-1).advance(cut+1);
+    concert(ctx,groups,cut-1).advance(cut+1);
     const audio=await ctx.startRendering();
     for(let i=rateHz/2;i<rateHz*1.5;i+=rateHz/10){
       let power=0;

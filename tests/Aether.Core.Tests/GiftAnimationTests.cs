@@ -6,7 +6,7 @@ using Aether.Core.Tests.Support;
 
 namespace Aether.Core.Tests;
 
-/// <summary>一轮送礼 replayed from room messages on a fake clock, played on a fake 送礼动画页 (#449).</summary>
+/// <summary>一轮送礼 replayed from room messages on a fake clock, played on a fake 送礼动画页 (#449, #450).</summary>
 public sealed class GiftAnimationTests
 {
     private static readonly (string, string) On = ("gift_animation.enabled", "true");
@@ -22,11 +22,11 @@ public sealed class GiftAnimationTests
         await s.PushAsync(Gift("t2", 10000));
         await s.EndRoundAsync();
         await s.Page.AssertNoBatchAsync();
-        await s.Page.PlayOutAsync(first);
+        await s.Page.LitAsync(first);
         var second = await s.Page.NextAsync();
-        Assert.Equal((30, "测试观众"), (second.Tier, Assert.Single(second.Names)));
-        Assert.NotEqual(first.Run, second.Run);
+        Assert.Equal((first.Run, 2, 30, "测试观众"), (second.Run, second.Batch, second.Tier, Assert.Single(second.Names)));
         await s.Page.PlayOutAsync(second);
+        await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update.State == PlaybackState.Completed) == 2);
         await s.H.ApplySettingsAsync(("gift_animation.enabled", "false"));
         await s.PushAsync(Gift("t3", 10000));
         await s.EndRoundAsync();
@@ -79,17 +79,118 @@ public sealed class GiftAnimationTests
     public async Task Viewers_of_the_same_name_play_one_each()
     {
         await using var s = await Session.StartAsync(On);
-        await s.PushAsync(Viewer(10001, "同名"), Viewer(20002, "同名"));
-        s.H.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
-        Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
-        var first = await s.Page.NextAsync();
-        await s.Page.PlayOutAsync(first);
-        var second = await s.Page.NextAsync();
-        await s.Page.PlayOutAsync(second);
-        Assert.Equal(["同名", "同名"], [.. first.Names, .. second.Names]);
+        var batch = await s.AfterTestPlayAsync(async () =>
+        {
+            await s.PushAsync(Viewer(10001, "同名"), Viewer(20002, "同名"));
+            await s.EndRoundAsync(2);
+        });
+        Assert.Equal(["同名", "同名"], batch.Names);
+        await s.Page.PlayOutAsync(batch);
         await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Completed });
         Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
+    }
+
+    // A test play keeps the page busy while the rounds end, so the run after it picks from all of them.
+    [Theory]
+    [InlineData(13, 10000, "10,3")]
+    [InlineData(4, 200000, "3,1")]
+    [InlineData(2, 1000000, "1|1")]
+    public async Task Rounds_of_one_scene_play_in_batches_up_to_its_limit(int viewers, int price, string runs)
+    {
+        await using var s = await Session.StartAsync(On);
+        GiftBatch? batch = await s.AfterTestPlayAsync(async () =>
+        {
+            await s.PushAsync([.. Enumerable.Range(1, viewers).Select(i => Viewer(10000 + i, $"观众{i}", price))]);
+            await s.EndRoundAsync(viewers);
+        });
+        foreach (var sizes in runs.Split('|').Select(run => run.Split(',').Select(int.Parse).ToArray()))
+        {
+            Assert.Equal(sizes, (await s.Page.PlayBatchesAsync(batch ?? await s.Page.NextAsync(), sizes.Length)).Select(each => each.Names.Length));
+            batch = null;
+        }
+        await s.Page.AssertNoBatchAsync();
+        await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update is { IsTest: false, State: PlaybackState.Completed }) == viewers);
+        Assert.Equal(viewers, s.Results.Items.Where(update => update is { IsTest: false, State: PlaybackState.Completed }).DistinctBy(update => update.Uid).Count());
+    }
+
+    [Fact]
+    public async Task Rounds_ending_while_a_batch_waits_to_be_lit_are_the_next_batch()
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.EndTwoRoundsAsync(10000);
+        await s.Page.LitAsync(first);
+        var second = await s.Page.NextAsync();
+        await s.PushAsync(Viewer(30003, "再送"));
+        await s.EndRoundAsync();
+        await s.Page.LitAsync(second);
+        var third = await s.Page.NextAsync();
+        await s.Page.PlayOutAsync(third);
+        Assert.Equal([(first.Run, 2, "后送"), (first.Run, 3, "再送")],
+            [(second.Run, second.Batch, Assert.Single(second.Names)), (third.Run, third.Batch, Assert.Single(third.Names))]);
+    }
+
+    // The 30 seconds count from the round's end, however long the batch in front of it takes.
+    [Theory]
+    [InlineData(30000, true)]
+    [InlineData(30001, false)]
+    public async Task A_round_joins_a_batch_only_within_30_seconds_of_its_end(int milliseconds, bool joins)
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.EndTwoRoundsAsync(10000);
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(milliseconds));
+        await s.Page.LitAsync(first);
+        if (joins) Assert.Equal("后送", Assert.Single((await s.Page.NextAsync()).Names));
+        else
+        {
+            Assert.Equal(first.Run, await s.Page.NextLastAsync());
+            await s.Results.WaitAsync(update => update is { Uid: 20002, State: PlaybackState.Skipped, Reason: "排队超过 30 秒" });
+        }
+    }
+
+    [Fact]
+    public async Task Each_scene_opens_a_run_of_its_own_the_earliest_ended_first()
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.AfterTestPlayAsync(async () =>
+        {
+            await s.PushAsync(Viewer(10001, "月光", 50000));
+            await s.EndRoundAsync();
+            await s.PushAsync(Viewer(20002, "玫瑰"), Viewer(30003, "又一朵"));
+            await s.EndRoundAsync(2);
+            await s.PushAsync(Viewer(40004, "又一束", 50000));
+            await s.EndRoundAsync();
+        });
+        Assert.Equal((40, "月光,又一束"), (first.Tier, string.Join(',', first.Names)));
+        await s.Page.PlayOutAsync(first);
+        var second = await s.Page.NextAsync();
+        Assert.Equal((30, 2), (second.Tier, second.Names.Length));
+        Assert.NotEqual(first.Run, second.Run);
+        await s.Page.PlayOutAsync(second);
+    }
+
+    // The lit batch has played and the batch on the page gets what ended the run; a round not picked yet opens the next run.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_given_up_midway_keeps_the_batches_lit_and_the_rest_play_next(bool failed)
+    {
+        await using var s = await Session.StartAsync(On);
+        var first = await s.EndTwoRoundsAsync(10000);
+        await s.Page.LitAsync(first);
+        var second = await s.Page.NextAsync();
+        Assert.Equal((first.Run, 2), (second.Run, second.Batch));
+        // Late enough to be within its 30 seconds when the batch in front of it waits out its 2 minutes.
+        if (!failed) await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(100));
+        await s.PushAsync(Viewer(30003, "下一场", 50000));
+        await s.EndRoundAsync();
+        if (failed) await s.Page.ReportAsync(new { @event = "failed", run = first.Run, reason = "模拟绘制失败" });
+        else await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(17));
+        Assert.Equal(first.Run, await s.Page.NextStopAsync());
+        var next = await s.Page.NextAsync();
+        Assert.Equal((40, "下一场"), (next.Tier, Assert.Single(next.Names)));
+        Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
+        var given = s.Results.Items.Last(update => update.Uid == 20002);
+        Assert.Equal(failed ? (PlaybackState.Failed, "模拟绘制失败") : (PlaybackState.NoReport, "等了 2 分钟"), (given.State, given.Reason));
     }
 
     [Theory]
@@ -306,8 +407,8 @@ public sealed class GiftAnimationTests
 
     private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
 
-    /// <summary>100 电池 from <paramref name="uid"/>, a round of 花开为你 on its own.</summary>
-    private static string Viewer(long uid, string nickname) => BlindGiftFixture.Ordinary(uid: uid, nickname: nickname, price: 10000, tid: $"t{uid}");
+    /// <summary>A round from <paramref name="uid"/>: 100 电池, 花开为你 on its own, unless <paramref name="price"/> says otherwise.</summary>
+    private static string Viewer(long uid, string nickname, long price = 10000) => BlindGiftFixture.Ordinary(uid: uid, nickname: nickname, price: price, tid: $"t{uid}");
 
     private static async Task AssertSceneAsync(string[] gifts, int? tier)
     {
@@ -344,11 +445,11 @@ public sealed class GiftAnimationTests
 
         public Task PushAsync(params string[] messages) => h.PushAndSyncAsync(updates, messages);
 
-        /// <summary>Three quiet seconds end the round, and the 送礼动画 region has taken it.</summary>
-        public async Task EndRoundAsync()
+        /// <summary>Three quiet seconds end <paramref name="rounds"/> rounds, and the 送礼动画 region has taken them.</summary>
+        public async Task EndRoundAsync(int rounds = 1)
         {
             h.Time.Advance(TimeSpan.FromSeconds(3));
-            Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
+            for (var i = 0; i < rounds; i++) Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
             await h.Client.IdleAsync();
         }
 
@@ -361,12 +462,22 @@ public sealed class GiftAnimationTests
             return batch;
         }
 
-        /// <summary>先送 ends a round, then 后送; 先送's is pushed.</summary>
-        public async Task<GiftBatch> EndTwoRoundsAsync()
+        /// <summary>The rounds <paramref name="end"/> ends wait for a test play; returns the first batch of the run after it.</summary>
+        public async Task<GiftBatch> AfterTestPlayAsync(Func<Task> end)
+        {
+            var test = await TestPlayAsync(GiftTier.All[0]);
+            await end();
+            await page.PlayOutAsync(test);
+            return await page.NextAsync();
+        }
+
+        /// <summary>先送 ends a round of 花开为你, then 后送 one of <paramref name="later"/> 金瓜子, by default 蝶恋星月's, which plays
+        /// a run of its own; 先送's is pushed.</summary>
+        public async Task<GiftBatch> EndTwoRoundsAsync(long later = 50000)
         {
             await PushAsync(Viewer(10001, "先送"));
             await EndRoundAsync();
-            await PushAsync(Viewer(20002, "后送"));
+            await PushAsync(Viewer(20002, "后送", later));
             await EndRoundAsync();
             var first = await page.NextAsync();
             Assert.Equal("先送", Assert.Single(first.Names));
@@ -397,6 +508,22 @@ public sealed class GiftAnimationTests
         public async Task<string?> NextLastAsync() => (await page.NextAsync("last")).GetProperty("run").GetString();
         public Task AssertNoLastAsync() => page.AssertNoneAsync("last");
         public Task LitAsync(GiftBatch batch) => page.ReportAsync(new { @event = "lit", run = batch.Run, batch = batch.Batch });
+
+        /// <summary>Lights <paramref name="first"/> and each batch told after it, <paramref name="count"/> in all, and plays the
+        /// run out after the last.</summary>
+        public async Task<List<GiftBatch>> PlayBatchesAsync(GiftBatch first, int count)
+        {
+            List<GiftBatch> batches = [first];
+            while (batches.Count < count)
+            {
+                await LitAsync(batches[^1]);
+                var next = await NextAsync();
+                Assert.Equal((first.Run, batches.Count + 1), (next.Run, next.Batch));
+                batches.Add(next);
+            }
+            await PlayOutAsync(batches[^1]);
+            return batches;
+        }
 
         /// <summary>Lights the batch, is told nothing follows, and ends the run.</summary>
         public async Task PlayOutAsync(GiftBatch batch)

@@ -1,0 +1,54 @@
+// A run's timeline: its scenes, the 一批 each one lights, and where the run is at a moment. The design package's mixed show
+// arranges a whole timeline ahead; the gift animation page adds each batch as Core picks it. Loaded after ocean.js and before
+// player.js; it touches no page, so check.mjs runs it in Node.
+const lengths={30:5,40:6,50:8,60:9};
+// Seconds a linked scene holds its names before the stardust takes over.
+const extraTime={30:1.3,40:1,50:.5,60:0};
+
+// A scene of this tier from start, before its first batch.
+function openScene(tier,start){
+  const hold=reveals[tier]+1.23;
+  return {tier,start,hold,shown:start+hold,pages:[]};
+}
+
+// The scene's next batch: the first is lit with the scene's title, each later one 2.5 s after the one before.
+function addPage(scene,names,picked,reason){
+  const first=scene.pages.reduce((n,p)=>n+p.names.length,0), before=scene.pages.at(-1);
+  const shown=before?before.shown+2.5:scene.shown;
+  const page={tier:scene.tier,scene,first,shown,start:first?shown-.4:scene.start,picked,
+    reason:first?'同档换批':reason,names};
+  scene.pages.push(page);
+  return page;
+}
+
+// Ends the scene after its last batch, linked into the next scene's stardust or left to finish on its own.
+function closeScene(scene,linked){
+  const last=scene.pages.at(-1), people=last.first+last.names.length;
+  scene.linked=linked;
+  // A lone name leaves as in the solo. Several names stay as long as the last smart page.
+  const tail=linked?extraTime[scene.tier]:people===1?0:last.names.length<=6?2:1.25;
+  scene.extra=last.shown-scene.shown+tail;
+  scene.end=scene.start+lengths[scene.tier]+scene.extra;
+}
+
+function mixedProgress(test,at){
+  const {scenes,rounds}=test;
+  const i=Math.max(0,scenes.findLastIndex(s=>s.start<=at));
+  const scene=scenes[i], age=at-scene.start;
+  const k=Math.max(0,scene.pages.findLastIndex(p=>p.start<=at));
+  const group=scene.pages[k], later=scene.pages[k+1];
+  const drift=Math.min(scene.extra,Math.max(0,age-scene.hold));
+  const local=Math.min(scene.end-scene.start,Math.max(0,age))-drift;
+  let thanked=0,waiting=0,longest=0;
+  for(const r of rounds){
+    if(r.first>at) continue;
+    if(at>=r.shown) thanked++;
+    else if(at>=r.ready) waiting++;
+    longest=Math.max(longest,Math.min(at,r.shown)-r.first);
+  }
+  // Only a scene picked while the last one was lit gathers from its stardust. Any other opens on its own.
+  const phase=scene.linked && scene.end-at<1.7 ? at-scene.end : scenes[i-1]?.linked?age:10;
+  const idle=at<scene.start || at>=scene.end && i+1<scenes.length;
+  return {group,local,drift,phase,idle,thanked,waiting,longest,
+    turn:k?at-group.start:10,until:later?later.start-at:Infinity};
+}

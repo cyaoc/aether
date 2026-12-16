@@ -9,8 +9,11 @@ const chords=[
 ];
 
 function musician(total=Infinity){
-  let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0;
+  let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0, before;
   return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
+    // A scene played again as it grows starts from where the scene before it left the music.
+    if(before?.start===start)[origin,end,lastPeak,lastTheme,warmth]=before.state;
+    else before={start,state:[origin,end,lastPeak,lastTheme,warmth]};
     // Only a scene with nothing picked behind it cadences.
     const fresh=start-end>3, closing=!linked;
     if(fresh){
@@ -228,24 +231,42 @@ function perform(ctx,output,notes,zero,speed,offset,voices){
   }
 }
 
-// A seek rebuilds musical state, but only schedules notes still ringing at the cursor.
-function concert(ctx,groups,total,offset=0,speed=1,destination=ctx.destination){
-  const output=ctx.createGain(), voices=new Set(), enter=musician(total);
-  const now=ctx.currentTime, zero=now-offset/speed, finish=zero+total/speed;
+// A seek rebuilds musical state, but only schedules notes still ringing at the cursor. A scene still open, its last batch
+// not known to be the last, is played up to where that batch is lit and again from there as it grows (#450).
+function concert(ctx,groups,offset=0,speed=1,destination=ctx.destination){
+  const output=ctx.createGain(), voices=new Set(), enter=musician();
+  const now=ctx.currentTime, zero=now-offset/speed;
+  let finish=zero+groups.at(-1).end/speed, fadeAt;
   output.connect(destination);
   output.gain.setValueAtTime(0,now);
-  const fadeAt=Math.max(now,finish-.74/speed), level=Math.min(1,(finish-now)*speed/.74);
-  const attackEnd=Math.min(now+.014,(now+finish)/2);
+  const level=Math.min(1,(finish-now)*speed/.74), attackEnd=Math.min(now+.014,(now+finish)/2);
   output.gain.linearRampToValueAtTime(level,attackEnd);
-  if(fadeAt>attackEnd)output.gain.setValueAtTime(1,fadeAt);
-  output.gain.linearRampToValueAtTime(0,finish);
-  let next=0;
+  // shortcut: a run growing in its last .74 s keeps its fade; Core answers each lit batch long before that.
+  function fadeOut(){
+    finish=zero+groups.at(-1).end/speed;
+    fadeAt=Math.max(now,finish-.74/speed);
+    if(fadeAt>attackEnd)output.gain.setValueAtTime(1,fadeAt);
+    output.gain.linearRampToValueAtTime(0,finish);
+  }
+  fadeOut();
+  let index=-1, notes, shape, heard;
   // Queue attacks just ahead of the next frame, still on the original audio clock.
   function advance(at){
-    while(next<groups.length && groups[next].start<=at+.15*speed){
-      const group=groups[next++];
-      const notes=enter({...group,linked:group.linked??groups[next]?.start-group.end<.001});
-      perform(ctx,output,notes,zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
+    if(zero+groups.at(-1).end/speed!==finish){
+      output.gain.cancelScheduledValues(fadeAt);
+      fadeOut();
+    }
+    const ahead=at+.15*speed;
+    for(let i=Math.max(index,0);i<groups.length && groups[i].start<=ahead;i++){
+      const group=groups[i];
+      if(i!==index || group.end!==shape){
+        if(i!==index)heard=-Infinity;
+        index=i;shape=group.end;
+        notes=enter({...group,linked:group.linked??groups[i+1]?.start-group.end<.001});
+      }
+      const until=group.open?Math.max(ahead,group.pages.at(-1).shown):Infinity;
+      perform(ctx,output,notes.filter(n=>n.at>=heard && n.at<until),zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
+      heard=until;
     }
   }
   advance(offset);

@@ -8,6 +8,8 @@ namespace Aether.Core.Tests;
 [Collection("Animation in Chrome")]
 public sealed class GiftAnimationBrowserTests
 {
+    private static readonly string[] Baseline = File.ReadAllLines(FixtureFile.InRepository("docs/design/gift-animation/frames.txt"));
+
     [Theory]
     [InlineData(1920, 1080, "月落星河")]
     [InlineData(1080, 1920, "长昵称中文Englishかな𰻞繁體測試🌙")]
@@ -27,7 +29,7 @@ public sealed class GiftAnimationBrowserTests
             Assert.True((await browser.EvaluateAsync($$"""
                 (()=>{
                   const g=paper.getContext('2d'), edge=x=>g.getImageData(x,0,1,paper.height).data.every((v,i)=>i%4!==3 || v===0);
-                  return soloName==='{{nickname}}' && portrait==={{(height > width ? "true" : "false")}} && edge(0) && edge(paper.width-1);
+                  return test.groups[0].names[0]==='{{nickname}}' && portrait==={{(height > width ? "true" : "false")}} && edge(0) && edge(paper.width-1);
                 })()
                 """)).GetBoolean());
             await browser.WaitAsync("sound.state==='suspended' && !band");
@@ -42,7 +44,6 @@ public sealed class GiftAnimationBrowserTests
     [InlineData("tall", 1080, 1920)]
     public async Task Each_scene_draws_the_frames_of_the_design_package_and_starts_and_ends_transparent(string view, int width, int height)
     {
-        var baseline = File.ReadAllLines(FixtureFile.InRepository("docs/design/gift-animation/frames.txt"));
         await using var h = new WatchHarness();
         // Silent, the page runs on the clock the probe moves rather than on the audio clock.
         await h.ApplySettingsAsync(("gift_animation.volume", "0"));
@@ -68,12 +69,44 @@ public sealed class GiftAnimationBrowserTests
                   return {lines,first,drawn:drawn.every(Boolean),last:blank(),still:!playing && pendingFrames()===0};
                 })()
                 """);
-            Assert.All(run.GetProperty("lines").EnumerateArray(), line => Assert.Contains(line.GetString(), baseline));
+            Assert.All(run.GetProperty("lines").EnumerateArray(), line => Assert.Contains(line.GetString(), Baseline));
             Assert.True(run.GetProperty("first").GetBoolean() && run.GetProperty("drawn").GetBoolean() && run.GetProperty("last").GetBoolean()
                 && run.GetProperty("still").GetBoolean(), run.ToString());
             await results.WaitAsync(update => update.ContentSummary == tier.Scene && update.State == PlaybackState.Completed);
         }
         Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
+        Assert.Empty(browser.Errors);
+    }
+
+    // Each run as the design package arranges the same batches: 花开为你's 13 as its smart thanks, 蝶恋星月's 6 then 2 and
+    // 星海鲸梦's 1 then 2 as in its relay, where the thanks are kept and then rewritten with the names.
+    [Theory]
+    [InlineData("wide", 1920, 1080)]
+    [InlineData("tall", 1080, 1920)]
+    public async Task A_scene_turns_to_each_batch_core_picks_as_the_design_package_does(string view, int width, int height)
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")) + Recorder,
+            width, height);
+        await browser.EvaluateAsync(PlayRun);
+        // The rounds end while a test play keeps the page busy, so each run picks its first batch from all of them.
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
+        await results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Playing });
+        End(h, 10000, "月落星河", "星野花海", "夏夜微光", "浅梦小鹿", "北岛晴岚", "初雪听雨", "青空白鲸", "暮色飞鸟", "南风晚风", "云上流萤", "月落花海", "星野微光", "夏夜小鹿");
+        End(h, 50000, "初雪", "晚霞", "青禾", "听雨", "夏夜", "南风", "远山", "潮汐");
+        await browser.EvaluateAsync("playRun(null)");
+        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='lit'?(k?'lit-2':'lit'):kind)"), $"{view} clear smart-13 ",
+            [(0, 3.14, 10), (5.24, 5.64, 3)], 9.5);
+        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='exit'?'2-exit':'2.'+k+'-'+kind)"), $"{view} clear relay 2",
+            [(0, 3.77, 6), (5.87, 6.27, 2)], 10.5);
+        End(h, 200000, "云海");
+        await results.WaitAsync(update => update is { Nickname: "云海", State: PlaybackState.Playing });
+        End(h, 200000, "北岛", "浅梦");
+        AssertRun(await browser.EvaluateAsync("playRun((k,kind)=>kind==='exit'?'3-exit':'3.'+k+'-'+kind)"), $"{view} clear relay 3",
+            [(0, 5.2, 1), (7.3, 7.7, 2)], 12.5);
+        Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport or PlaybackState.Skipped);
         Assert.Empty(browser.Errors);
     }
 
@@ -120,21 +153,14 @@ public sealed class GiftAnimationBrowserTests
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
-        await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")) + """
-            window.reports=[];
-            window.fetch=(original=>(url,init)=>{
-              const sent=original(url,init);
-              reports.push({...JSON.parse(init.body),at:elapsed,sent});
-              return sent;
-            })(fetch);
-            """);
+        await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")) + Recorder);
         var runs = new Dictionary<int, JsonElement>();
         foreach (var fps in new[] { 30, 60 })
         {
             await h.ApplySettingsAsync(("gift_animation.fps", fps.ToString(CultureInfo.InvariantCulture)));
             await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
-            // Each refresh's frame is counted where the player hands it to the GPU, which is left out to keep the run quick. A refresh
-            // waits for what the page reported to reach Core, so the run's lit and ended, moments apart on this clock, arrive in order.
+            // Each refresh's frame is counted where the player hands it to the GPU, which is left out to keep the run quick. Once the
+            // name is lit the clock holds until Core's last closes the scene, as a streaming software's would not.
             runs[fps] = await browser.EvaluateAsync("""
                 (async()=>{
                   reports.length=0;
@@ -143,7 +169,10 @@ public sealed class GiftAnimationBrowserTests
                   app.render=()=>drawn.push(elapsed);
                   const refresh=async(hz,count)=>{
                     const from=drawn.length;
-                    for(let i=0;i<count && playing;i++){advanceClock(1000/hz);await Promise.all(reports.map(report=>report.sent));}
+                    for(let i=0;i<count && playing;i++){
+                      advanceClock(1000/hz);
+                      while(reports.length && test.scenes[0].open)await new Promise(r=>setTimeout(r,10));
+                    }
                     return drawn.slice(from);
                   };
                   const steady=(await refresh(60,60)).length, fast=(await refresh(144,144)).length, slow=await refresh(20,10);
@@ -153,7 +182,7 @@ public sealed class GiftAnimationBrowserTests
                   app.render=render;
                   return {steady,fast,slow:slow.length,steps:slow.slice(1).map((at,i)=>at-slow[i]),long:long.length===1?long[0]-before:-1,due,
                     end:(performance.now()-start)/1000,
-                    lit:reports.find(report=>report.event==='lit')?.at,litAt:giftPlayer.litAt(),silent:!audible && !band};
+                    lit:reports.find(report=>report.event==='lit')?.at,litAt:test.scenes[0].pages[0].shown,total:test.total,silent:!audible && !band};
                 })()
                 """);
         }
@@ -167,9 +196,11 @@ public sealed class GiftAnimationBrowserTests
             Assert.Equal(.4, run.GetProperty("long").GetDouble(), .001);
             Assert.Equal(0, run.GetProperty("due").GetDouble(), .001);
             Assert.InRange(run.GetProperty("lit").GetDouble(), run.GetProperty("litAt").GetDouble(), run.GetProperty("litAt").GetDouble() + 1.0 / fps);
-            Assert.InRange(run.GetProperty("end").GetDouble(), 5, 5 + 1.0 / fps);
+            Assert.InRange(run.GetProperty("end").GetDouble(), run.GetProperty("total").GetDouble(), run.GetProperty("total").GetDouble() + 1.0 / fps);
             Assert.True(run.GetProperty("silent").GetBoolean());
         }
+        Assert.Equal(runs[30].GetProperty("total").GetDouble(), runs[60].GetProperty("total").GetDouble());
+        Assert.Equal(runs[30].GetProperty("litAt").GetDouble(), runs[60].GetProperty("litAt").GetDouble());
         Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport);
         Assert.Empty(browser.Errors);
     }
@@ -213,6 +244,67 @@ public sealed class GiftAnimationBrowserTests
         foreach (var type in new[] { "mousePressed", "mouseReleased" })
             await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
         return browser;
+    }
+
+    // What the page reports, with the moment of the run it reports it at.
+    private const string Recorder = """
+
+        window.reports=[];
+        const send=fetch.bind(window);
+        window.fetch=(url,init)=>{ reports.push({...JSON.parse(init.body),at:elapsed}); return send(url,init); };
+        """;
+
+    // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, hashes
+    // the frame at each moment name(batch, kind) labels (null for none), and returns the hashes, the batches as the page arranged
+    // them, the run's length and the reports.
+    private const string PlayRun = """
+        window.playRun=async name=>{
+          const sleep=()=>new Promise(r=>setTimeout(r,10));
+          while(!playing){advanceClock(16);await sleep();}
+          advanceClock(0);
+          reports.length=0;
+          const canvas=document.querySelector('canvas'), scene=test.scenes[0], lines=[], due=[];
+          let head=0, known=0;
+          const mark=(kind,k,at)=>{ const label=name?.(k,kind); if(label)due.push([label,at]); };
+          const learn=()=>{ for(;known<scene.pages.length;known++){ const page=scene.pages[known]; if(known)mark('turn',known,page.start+.2); mark('lit',known,page.shown+.1); } };
+          const to=until=>{
+            due.sort((a,b)=>a[1]-b[1]);
+            while(due.length && due[0][1]<until){ const [label,at]=due.shift(); advanceClock((at-head)*1000); head=at; lines.push([label,frameHash(canvas)]); }
+            advanceClock((until-head)*1000); head=until;
+          };
+          learn();
+          for(let k=0;scene.open;k++){
+            to(scene.pages[k].shown+1/60);
+            while(scene.pages.length===k+1 && scene.open)await sleep();
+            learn();
+          }
+          mark('exit',0,scene.start+scene.extra+departAt[scene.tier]+.3);
+          to(scene.end+1/30);
+          return {lines,reports:[...reports],groups:test.groups.map(g=>[g.start,g.shown,g.names.length]),total:test.total,still:!playing && pendingFrames()===0};
+        };
+        """;
+
+    /// <summary>Rounds of <paramref name="coins"/> end for viewers of these names, in this order, as the room connection hands them over.</summary>
+    private static void End(WatchHarness h, long coins, params string[] names)
+    {
+        for (var i = 0; i < names.Length; i++)
+            h.Client.GiftAnimation.Enqueue(new(6, 10001 + i, names[i], coins, h.Time.GetUtcNow(), h.Time.GetTimestamp()), CancellationToken.None);
+    }
+
+    /// <summary>The run's frame at each moment is the baseline's line starting with <paramref name="key"/> and the moment's label,
+    /// its batches are lit at the design package's moments, each reported lit within a frame of them, and the run ended at its
+    /// end, leaving the page still.</summary>
+    private static void AssertRun(JsonElement run, string key, (double Start, double Shown, int Names)[] batches, double total)
+    {
+        Assert.Equal(Baseline.Where(saved => saved.StartsWith(key)).Select(saved => saved.Split(' ')).ToDictionary(saved => saved[3], saved => saved[5]),
+            run.GetProperty("lines").EnumerateArray().ToDictionary(line => line[0].ToString(), line => line[1].ToString()));
+        Assert.Equal(batches, run.GetProperty("groups").EnumerateArray().Select(group => (Math.Round(group[0].GetDouble(), 2), Math.Round(group[1].GetDouble(), 2), group[2].GetInt32())));
+        Assert.Equal(total, run.GetProperty("total").GetDouble(), 6);
+        var reports = run.GetProperty("reports").EnumerateArray().Select(report => (Event: report.GetProperty("event").GetString(), At: report.GetProperty("at").GetDouble())).ToArray();
+        Assert.Equal([.. batches.Select(_ => "lit"), "ended"], reports.Select(report => report.Event));
+        Assert.All(batches.Zip(reports), pair => Assert.InRange(pair.Second.At, pair.First.Shown, pair.First.Shown + 1 / 30.0));
+        Assert.Equal(total, reports[^1].At, 6);
+        Assert.True(run.GetProperty("still").GetBoolean());
     }
 
     /// <summary>The 送礼动画页 opened with <paramref name="script"/> run before its own scripts.</summary>
