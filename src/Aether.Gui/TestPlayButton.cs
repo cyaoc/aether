@@ -15,6 +15,15 @@ internal sealed class TestPlayButton(Button button, string source, Func<SourcePl
         button.IsEnabled = playing is not null || !string.IsNullOrWhiteSpace(nickname) && service?.CanTestPlay(source) == true;
     }
 
+    /// <summary>Moves <paramref name="refresh"/> of a page's 试播 from the animation rows of <paramref name="before"/> to those of
+    /// <paramref name="after"/>, as the page's data context changes, and runs it.</summary>
+    public static void Follow(WebServiceViewModel? before, WebServiceViewModel? after, Action refresh)
+    {
+        if (before is not null) before.AnimationRowsChanged -= refresh;
+        if (after is not null) after.AnimationRowsChanged += refresh;
+        refresh();
+    }
+
     /// <summary>Stops the test play the button shows, or has <paramref name="start"/> start one.</summary>
     public void Press(WebServiceViewModel? service, Action<WebServiceViewModel> start)
     {

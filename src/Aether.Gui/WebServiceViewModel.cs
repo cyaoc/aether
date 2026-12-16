@@ -23,7 +23,8 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     internal SourcePlayback? PlayingForSource(string source) => PageOf(source).Playing is { } playing && playing.Source == source ? playing : null;
     private readonly HashSet<(long Uid, string FileName)> failedAnimationVideos = [];
     // The video page plays the 欢迎动画 and 进场动画 in one queue, and the 送礼动画页 the 送礼动画 on its own (ADR 0019).
-    private readonly PagePlayback videoPlayback = new(), giftAnimationPlayback = new();
+    private readonly PagePlayback videoPlayback = new(service => service.HasVideoConnections, client.WebService.StopTestPlayAsync),
+        giftAnimationPlayback = new(service => service.GiftAnimation.Connected, client.GiftAnimation.StopTestPlayAsync);
     internal bool AnimationBusy => videoPlayback.Busy;
 
     internal Task RefreshWebServiceAsync(Settings snapshot)
@@ -151,7 +152,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
         var position = 0;
         for (var index = RecentAnimations.Count - 1; index >= 0; index--)
         {
-            if (RecentAnimations[index] is not { Playback.State: PlaybackState.Queued } queued || queued.Playback.Source == PlaybackSource.Gift) continue;
+            if (RecentAnimations[index] is not { Playback.State: PlaybackState.Queued } queued || PageOf(queued.Playback.Source) != videoPlayback) continue;
             position++;
             if (queued.Position != position) RecentAnimations[index] = queued with { Position = position };
         }
@@ -186,11 +187,10 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
 
     /// <summary>Whether a test play of <paramref name="source"/> can start: its page is open in a streaming software and has
     /// nothing to play, and the settings are not being applied.</summary>
-    internal bool CanTestPlay(string source) => !AnimationReloading && !shutdown.IsCancellationRequested && !PageOf(source).Busy
-        && (source == PlaybackSource.Gift ? GiftAnimation.Connected : HasVideoConnections);
+    internal bool CanTestPlay(string source) => !AnimationReloading && !shutdown.IsCancellationRequested && PageOf(source) is { Busy: false } page
+        && page.Connected(this);
 
-    internal void StopAnimation(SourcePlayback playing) =>
-        (playing.Source == PlaybackSource.Gift ? client.GiftAnimation.StopTestPlayAsync(playing.Id) : client.WebService.StopTestPlayAsync(playing.Id)).RaiseFailure();
+    internal void StopAnimation(SourcePlayback playing) => PageOf(playing.Source).Stop(playing.Id).RaiseFailure();
 
     internal void TestShow(string show, string? variant, string nickname) => client.WebService.TestShowAsync(show, variant, nickname).RaiseFailure();
 
@@ -209,13 +209,16 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
 
     private PagePlayback PageOf(string source) => source == PlaybackSource.Gift ? giftAnimationPlayback : videoPlayback;
 
-    /// <summary>What one page plays as the GUI follows it: the playback now, what is still to play, and a test play asked for.</summary>
-    private sealed class PagePlayback
+    /// <summary>What one page plays as the GUI follows it: the playback now, what is still to play and a test play asked for;
+    /// whether a streaming software has it open, and how a test play on it stops.</summary>
+    private sealed class PagePlayback(Func<WebServiceViewModel, bool> connected, Func<string, Task> stop)
     {
         public HashSet<string> Pending { get; } = [];
         public SourcePlayback? Playing { get; set; }
         public bool TestPending { get; set; }
         public bool Busy => TestPending || Pending.Count > 0;
+        public bool Connected(WebServiceViewModel service) => connected(service);
+        public Task Stop(string id) => stop(id);
 
         public void Clear()
         {

@@ -17,11 +17,10 @@ public partial class AnimationTestBar : UserControl
     }
     protected override void OnDataContextChanged(EventArgs e)
     {
-        if (viewModel is not null) viewModel.WebService.AnimationRowsChanged -= Refresh;
+        var before = viewModel?.WebService;
         base.OnDataContextChanged(e);
         viewModel = DataContext as MainWindowViewModel;
-        if (viewModel is not null) viewModel.WebService.AnimationRowsChanged += Refresh;
-        Refresh();
+        TestPlayButton.Follow(before, viewModel?.WebService, Refresh);
     }
     private void Refresh() => play.Refresh(viewModel?.WebService, NicknameInput.Text);
     private void Play(object? sender, RoutedEventArgs e) => play.Press(viewModel?.WebService, service =>

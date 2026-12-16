@@ -44,10 +44,9 @@ public partial class GiftAnimationSettingsPage : SettingsPage
 
     protected override void OnDataContextChanged(EventArgs e)
     {
-        if (viewModel is not null) viewModel.WebService.AnimationRowsChanged -= RefreshPlays;
+        var before = viewModel?.WebService;
         base.OnDataContextChanged(e);
-        if (viewModel is not null) viewModel.WebService.AnimationRowsChanged += RefreshPlays;
-        RefreshPlays();
+        TestPlayButton.Follow(before, viewModel?.WebService, RefreshPlays);
     }
 
     /// <summary>Adds the row of the <paramref name="row"/>th 送礼档, known by its 场景's thumbnail and name, with its threshold and a
