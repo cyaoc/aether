@@ -13,6 +13,7 @@ public sealed class GiftAnimationBrowserTests
 
     [Theory]
     [InlineData(1920, 1080, "月落星河")]
+    [InlineData(1920, 1080, "长昵称中文Englishかな𰻞繁體測試🌙")]
     [InlineData(1080, 1920, "长昵称中文Englishかな𰻞繁體測試🌙")]
     public async Task Each_scene_lights_the_whole_name_reports_and_leaves_the_page_silent_and_still(int width, int height, string nickname)
     {
@@ -459,8 +460,6 @@ public sealed class GiftAnimationBrowserTests
         true
         """;
 
-    private sealed record ReplayGift(double At, long Uid, string Name, int Qty, long Spend);
-
     /// <summary>A replay's gifts pushed into the room on Core's clock while its page plays on the probe's clock, both counted from
     /// the replay's start, the page's runs 3 s behind as the first opens at 3 s. Each step brings Core to the next gift, or to the
     /// next moment the page has to be at and the page after it; while nothing plays, both move on to the next gift or to the end of
@@ -533,8 +532,7 @@ public sealed class GiftAnimationBrowserTests
         private Task PushAsync()
         {
             var gift = gifts[pushed++];
-            return CoreAsync(gift.At, BlindGiftFixture.Ordinary(uid: gift.Uid, nickname: gift.Name, price: gift.Spend * 100 / gift.Qty, num: gift.Qty,
-                tid: $"t{gift.Uid}-{gift.At}"));
+            return CoreAsync(gift.At, gift.Message());
         }
 
         private async Task CoreAsync(double at, string? message)

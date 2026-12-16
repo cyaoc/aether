@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Aether.Core.Tests.Support;
@@ -645,11 +644,11 @@ public sealed class DesktopPetBrowserTests
             Assert.Skip("Set AETHER_TEST_CHROME for real 桌宠页 browser acceptance.");
         var port = WelcomeAnimationTests.FreePort().ToString(CultureInfo.InvariantCulture);
         var differences = Path.Combine(Path.GetTempPath(), "desktop-pet-compare-" + Guid.NewGuid());
-        using var server = Node(FixtureFile.InRepository("docs/design/desktop-pet/tools/server.mjs"), port);
+        using var server = Node.Start(FixtureFile.InRepository("docs/design/desktop-pet/tools/server.mjs"), port);
         try
         {
             Assert.StartsWith($"http://localhost:{port}/", await server.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-            using var compare = Node(FixtureFile.InRepository("scripts/desktop-pet/compare.mjs"), "--port", port, "--out", differences);
+            using var compare = Node.Start(FixtureFile.InRepository("scripts/desktop-pet/compare.mjs"), "--port", port, "--out", differences);
             var output = await compare.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
             await compare.WaitForExitAsync(TestContext.Current.CancellationToken);
             Assert.True(compare.ExitCode == 0, $"{output}pictures of the moments that differ: {differences}");
@@ -665,13 +664,6 @@ public sealed class DesktopPetBrowserTests
         await page.OpenAsync(480, 640);
         Assert.Equal(expected, (await page.Browser.EvaluateAsync(script)).GetString());
         Assert.Empty(page.Browser.Errors);
-    }
-
-    private static Process Node(params string[] arguments)
-    {
-        var start = new ProcessStartInfo("node") { UseShellExecute = false, RedirectStandardOutput = true };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        return Process.Start(start)!;
     }
 
 

@@ -490,17 +490,16 @@ public sealed class GiftAnimationTests
 
     private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
 
-    /// <summary>A round from <paramref name="uid"/>: 100 电池, 花开为你 on its own, unless <paramref name="price"/> says otherwise.</summary>
     /// <summary>Pushes the 混送基准场景's gifts at their moments, a test play holding the page until the ten rounds ending at 3 s
-    /// open the run together; the page lights each batch at the design package's lit moments and ends the run at 41.1 s.
+    /// open the run together; the page lights each batch at the design package's lit moments and ends the run with it.
     /// Returns the batches it was told.</summary>
     private static async Task<List<GiftBatch>> ReplayMixedGiftsAsync(Session s)
     {
+        var (gifts, moments) = await MixedReplayAsync();
         var test = await s.TestPlayAsync(GiftTier.All[0]);
         var start = s.H.Time.GetUtcNow();
         List<GiftBatch> batches = [];
-        int[] moments = [3000, 6140, 14500, 23880, 29940, 36870, 41100];
-        foreach (var (at, gift) in MixedGifts().Select(gift => (gift.At, (string?)Message(gift))).Concat(moments.Select(at => (at, (string?)null))).OrderBy(each => each.Item1))
+        foreach (var (at, gift) in gifts.Select(gift => (Milliseconds(gift.At), (string?)gift.Message())).Concat(moments.Select(at => (at, (string?)null))).OrderBy(each => each.Item1))
         {
             s.H.Time.Advance(start.AddMilliseconds(at) - s.H.Time.GetUtcNow());
             await s.H.PushAndCollectAsync(s.Updates, gift is null ? [] : [gift]);
@@ -515,19 +514,26 @@ public sealed class GiftAnimationTests
         return batches;
     }
 
-    /// <summary>#436's 混送基准场景: 23 viewers' 33 gifts, each at its millisecond of the replay, of so many 电池 apiece.</summary>
-    private static (int At, long Uid, string Name, long Battery, int Count)[] MixedGifts() =>
-    [
-        .. "听风 小满 雾岛 晴川 夏茶 暮雪 小鹿 白露 洛笙 余音".Split(' ').Select((name, i) => (0, 1L + i, name, 100L, 1)),
-        .. Enumerable.Range(0, 10).Select(i => (200 + i * 200, 11L, "栗子", 10L, 1)),
-        (650, 12, "云海", 500, 1), (1200, 13, "星眠", 100, 2), (1400, 14, "清霜", 100, 1), (1800, 15, "潮汐", 2000, 1),
-        (2200, 16, "远山", 500, 4), (2600, 12, "云海", 1500, 1), (4250, 17, "月落星河", 10000, 1), (5400, 18, "南风", 10, 50),
-        .. "初雪 晚霞 青禾 听雨 夏夜".Split(' ').Select((name, i) => (5500 + i * 100, 19L + i, name, 500L, 1)),
-    ];
+    /// <summary>The design package's 混送基准场景 as its check.mjs arranges it, in Node from the 送礼动画页's timeline and mixed.js:
+    /// its gifts, and the millisecond its first run opens, each batch is lit and the run ends.</summary>
+    private static async Task<(ReplayGift[] Gifts, int[] Moments)> MixedReplayAsync()
+    {
+        using var node = Node.Start("-e", """
+            const {readFileSync}=require('node:fs'), vm=require('node:vm'), [pages,mixed]=process.argv.slice(1);
+            const source=['whale','ocean','garden','tree','score','timeline'].map(name=>readFileSync(pages+'/'+name+'.js','utf8')).join('\n');
+            console.log(JSON.stringify(vm.runInNewContext(source+'\n'+readFileSync(mixed,'utf8')+`
+              const replay=arrange(), {gifts}=mixedShow(lengths,reveals,'original',replay), {scenes,groups,total}=replay.timeline;
+              ({gifts,moments:[scenes[0].start,...groups.map(group=>group.shown),total]})`)));
+            """, FixtureFile.InRepository("src/Aether.Core/Pages/gift-animation"), FixtureFile.InRepository("docs/design/gift-animation/mixed.js"));
+        var replay = JsonDocument.Parse(await node.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken)).RootElement;
+        await node.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return (Assert.IsType<ReplayGift[]>(replay.GetProperty("gifts").Deserialize<ReplayGift[]>(WebServer.Json)),
+            [.. replay.GetProperty("moments").EnumerateArray().Select(at => Milliseconds(at.GetDouble()))]);
+    }
 
-    private static string Message((int At, long Uid, string Name, long Battery, int Count) gift) =>
-        BlindGiftFixture.Ordinary(uid: gift.Uid, nickname: gift.Name, price: gift.Battery * 100, num: gift.Count, tid: $"t{gift.Uid}-{gift.At}");
+    private static int Milliseconds(double seconds) => (int)Math.Round(seconds * 1000);
 
+    /// <summary>A round from <paramref name="uid"/>: 100 电池, 花开为你 on its own, unless <paramref name="price"/> says otherwise.</summary>
     private static string Viewer(long uid, string nickname, long price = 10000) => BlindGiftFixture.Ordinary(uid: uid, nickname: nickname, price: price, tid: $"t{uid}");
 
     private static async Task AssertSceneAsync(string[] gifts, int? tier)
