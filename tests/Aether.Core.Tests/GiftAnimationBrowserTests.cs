@@ -61,6 +61,18 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
+    // Loaded and not played yet, the page asks for no frame, as after a run: Pixi's own ticker has stopped too.
+    [Fact]
+    public async Task A_page_that_has_loaded_and_not_played_yet_asks_for_no_frame()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync();
+        await using var browser = await OpenAsync(h, Probe);
+        // Loaded once the last thing the player loads is there.
+        Assert.True((await browser.EvaluateAsync("advanceUntil(()=>trim!==undefined).then(()=>pendingFrames()===0 && !PIXI.Ticker.system.started)")).GetBoolean());
+        Assert.Empty(browser.Errors);
+    }
+
     // The page turns with its browser source, as the 抽奖页 does: made tall as a test play starts, it draws the design package's
     // portrait frames.
     [Fact]

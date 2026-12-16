@@ -562,6 +562,8 @@ const giftPlayer={
       if(tier===60)paint(4.32); // The crown wave ends before the first firework.
       paint(tier===60?5.25:duration*.67);
     }
+    // Asleep until the first run, as after each.
+    run(false);
   },
   setPortrait:setView,
   setFps(value){fps=value;nextFrame=0;},
