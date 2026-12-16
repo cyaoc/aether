@@ -15,8 +15,10 @@ public sealed class PlaybackSource
     public const string Entry = "进场动画", Gift = "送礼动画", Welcome = "欢迎动画";
     public const string PreviousPending = "上一个还没播完";
     internal const string NoPage = "没有推流软件连着", NoReport = "等了 2 分钟";
-    /// <summary>How long every animation waits in its queue at most, from when it came, and for a page to answer what it was told.</summary>
-    internal static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(30), ReportWait = TimeSpan.FromMinutes(2);
+    /// <summary>How long every animation waits for a page to answer what it was told.</summary>
+    internal static readonly TimeSpan ReportWait = TimeSpan.FromMinutes(2);
+    // How long every animation waits in its queue at most, from when it came.
+    private static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(30);
 
     internal PlaybackSource(WebService service, TimeProvider timeProvider, ILogger logger, string name, bool onePerViewer)
     {
