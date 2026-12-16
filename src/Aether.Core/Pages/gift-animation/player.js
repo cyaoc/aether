@@ -1,9 +1,8 @@
 // The gift animation player: scenes, lettering, halo, drawing a frame, the frame-rate loop, sound, preloading and
-// orientation. The gift animation page and the design package's demo load it after pixi.js and the scene scripts, and drive
-// it only through giftPlayer at the end of this file.
+// orientation. The gift animation page and the design package's demo load it after pixi.js, the scene scripts and the
+// timeline, and drive it only through giftPlayer at the end of this file.
 const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
-const lengths={30:5,40:6,50:8,60:9};
 let tier, duration, frames, test, group, elapsed=0;
 let time = 0, playing = false, then, bg, caption, sound, master, band, parts;
 // Set through giftPlayer: what the player reports to, the solo name, how the timeline is read and what lies behind the scene.
