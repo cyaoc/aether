@@ -24,8 +24,8 @@ public sealed partial class VisualReviewTests
     // In navigation order.
     private static readonly string[] ReviewedPages = ["danmaku", "blind-box", "welcome", "welcome-animation", "gift-board", "desktop-pet", "lottery", "send-queue", "general"];
 
-    // Design package gift-animation preview/gui.webp, gui-min-window-dark.webp (星愿之树 at 199980 and being test-played), gui-text.webp
-    // and gui-no-source.webp; the default window keeps the names its screenshots had.
+    // Design package gift-animation preview/gui.webp, gui-min-window-dark.webp (星愿之树 at 199980 and being test-played), gui-text.webp,
+    // gui-text-min-window-dark.webp, gui-text-too-long.webp and gui-no-source.webp; the default window keeps the names its screenshots had.
     [Theory]
     [InlineData(false, 1200, 720)]
     [InlineData(true, 1200, 720)]
@@ -65,8 +65,15 @@ public sealed partial class VisualReviewTests
                 vm.WebService.Apply(new SourcePlayback("test", 0, "星愿之树", true, PlaybackState.Playing, Source: PlaybackSource.Gift, TriggerReason: "柚子不酸"));
                 GuiHarness.Flush();
                 Save(window, $"gift-animation-testing-{look}");
+                var left = inputs[0].TranslatePoint(default, page)!.Value.X;
                 GuiHarness.Tab(page, "文字和帧率");
+                var words = GiftAnimationSettingsTests.WordInputs(page);
+                Assert.All(words, input => Assert.Equal(left, input.TranslatePoint(default, page)!.Value.X));
                 Save(window, $"gift-animation-text-{look}");
+                words[1].Text = "谢谢你们送来的这么多好礼物";
+                GuiHarness.Flush();
+                Save(window, $"gift-animation-text-too-long-{look}");
+                words[1].Text = "谢谢你们的礼物";
                 GuiHarness.Tab(page, "场景");
                 vm.WebService.Apply(new SourcePlayback("test", 0, "星愿之树", true, PlaybackState.Stopped, Source: PlaybackSource.Gift, TriggerReason: "柚子不酸"));
                 vm.WebService.Apply(new WebServiceStatus(true, 17890, 0, 0, 0));

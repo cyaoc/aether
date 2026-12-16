@@ -40,8 +40,41 @@
     </StackPanel>
    </StackPanel>
    <StackPanel x:Name="TextTab" Spacing="12" IsVisible="False">
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+     <TextBlock Classes="section" Text="感谢文字" />
+     <TextBlock Grid.Column="1" Classes="hint" Text="亮在送礼人名字上面，最多 12 个字" />
+    </Grid>
+    <!-- One grid with a 场景 row's columns, the 星愿之树's thumbnail and name and the spare width last, so the boxes start where the
+         thresholds do (GF9). Each box has a row under it for its error and read-only note; rows after the first keep 12 apart by
+         margins, as a row spacing would also fall between the empty ones. -->
+    <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+     <TextBlock Grid.ColumnSpan="2" Text="一个人送" VerticalAlignment="Center" />
+     <TextBox Grid.Column="2" x:Name="ThanksSingleInput" Width="240" HorizontalAlignment="Left" Classes.invalid="{Binding #ThanksSingleError.IsVisible}" AutomationProperties.Name="一个人送的感谢文字" />
+     <StackPanel Grid.Row="1" Grid.Column="2">
+      <TextBlock x:Name="ThanksSingleError" Classes="error" Margin="0,4,0,0" />
+      <TextBlock x:Name="ThanksSingleReadOnly" Classes="hint" Margin="0,4,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
+     </StackPanel>
+     <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="几个人一起送" VerticalAlignment="Center" Margin="0,12,0,0" />
+     <TextBox Grid.Row="2" Grid.Column="2" x:Name="ThanksJointInput" Width="240" HorizontalAlignment="Left" Margin="0,12,0,0" Classes.invalid="{Binding #ThanksJointError.IsVisible}" AutomationProperties.Name="几个人一起送的感谢文字" />
+     <StackPanel Grid.Row="3" Grid.Column="2">
+      <TextBlock x:Name="ThanksJointError" Classes="error" Margin="0,4,0,0" />
+      <TextBlock x:Name="ThanksJointReadOnly" Classes="hint" Margin="0,4,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
+     </StackPanel>
+     <Grid Grid.Row="4" Grid.ColumnSpan="3" ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,24,0,12">
+      <TextBlock Classes="section" Text="祝福" />
+      <TextBlock Grid.Column="1" Classes="hint" Text="只有星愿之树有，亮在名字下面，最多 20 个字" />
+     </Grid>
+     <Decorator Grid.Row="5" x:Name="BlessingThumbnail" />
+     <TextBlock Grid.Row="5" Grid.Column="1" Text="星愿之树" VerticalAlignment="Center" />
+     <TextBox Grid.Row="5" Grid.Column="2" x:Name="BlessingInput" Width="320" Classes.invalid="{Binding #BlessingError.IsVisible}" AutomationProperties.Name="星愿之树的祝福" />
+     <StackPanel Grid.Row="6" Grid.Column="2">
+      <TextBlock x:Name="BlessingError" Classes="error" Margin="0,4,0,0" />
+      <TextBlock x:Name="BlessingReadOnly" Classes="hint" Margin="0,4,0,0" Text="{StaticResource SettingsReadOnlyHint}" />
+     </StackPanel>
+    </Grid>
+    <TextBlock Classes="hint" Text="保存后，到「场景」里试播看效果" Margin="0,4,0,0" />
     <!-- The 帧率 stays last on this tab (GF9). -->
-    <StackPanel Spacing="4">
+    <StackPanel Spacing="4" Margin="0,12,0,0">
      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
       <TextBlock Classes="section" Text="帧率" />
       <TextBlock Grid.Column="1" Classes="hint" Text="只管送礼动画；两种帧率的画面、时长和声音都一样，只差流畅度" />

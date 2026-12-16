@@ -80,6 +80,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       await prepare();
       if (run !== current) return;
       giftPlayer.setFps(message.fps);
+      giftPlayer.setWords(message);
       giftPlayer.setSound(message.volume > 0);
       giftPlayer.setVolume(message.volume / 100);
       // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.

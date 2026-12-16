@@ -304,20 +304,22 @@ public sealed class GiftAnimationTests
         await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Stopped, ContentSummary: "蝶恋星月", TriggerReason: "试播昵称" });
     }
 
-    // A run plays at the volume and frame rate it began with; the 进场动画's volume is not the 送礼动画's.
+    // A run plays at the volume, frame rate and wording it began with; the 进场动画's volume is not the 送礼动画's.
     [Fact]
-    public async Task A_run_takes_the_volume_and_frame_rate_saved_before_it_and_newer_ones_wait_for_the_next()
+    public async Task A_run_takes_the_volume_frame_rate_and_wording_saved_before_it_and_newer_ones_wait_for_the_next()
     {
         await using var s = await Session.StartAsync(On, ("entry_animation.volume", "90"));
         var test = await s.TestPlayAsync(GiftTier.All[0]);
-        Assert.Equal((80, 30), (test.Volume, test.Fps));
-        await s.H.ApplySettingsAsync(("gift_animation.volume", "25"), ("gift_animation.fps", "60"));
+        Assert.Equal((80, 30, "谢谢你的礼物", "谢谢你们的礼物", "愿世间所有的美好，都向你奔赴"),
+            (test.Volume, test.Fps, test.ThanksSingle, test.ThanksJoint, test.Blessing));
+        await s.H.ApplySettingsAsync(("gift_animation.volume", "25"), ("gift_animation.fps", "60"), ("gift_animation.thanks_single", "感谢老板"),
+            ("gift_animation.thanks_joint", "感谢各位老板"), ("gift_animation.blessing_60", "新年快乐"));
         await s.PushAsync(Gift("t1", 10000));
         await s.EndRoundAsync();
         await s.Page.AssertNoBatchAsync();
         await s.Page.PlayOutAsync(test);
         var next = await s.Page.NextAsync();
-        Assert.Equal((25, 60), (next.Volume, next.Fps));
+        Assert.Equal((25, 60, "感谢老板", "感谢各位老板", "新年快乐"), (next.Volume, next.Fps, next.ThanksSingle, next.ThanksJoint, next.Blessing));
     }
 
     [Fact]
@@ -573,7 +575,8 @@ public sealed class GiftAnimationTests
         }
     }
 
-    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume, int? Fps);
+    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume, int? Fps, string? ThanksSingle, string? ThanksJoint,
+        string? Blessing);
 
     /// <summary>The 送礼动画页 as a streaming software plays it: each batch it is told in order, the runs it is told to stop or
     /// end, and what it reports.</summary>

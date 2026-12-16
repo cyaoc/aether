@@ -851,6 +851,22 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     [Fact]
+    public void Missing_gift_animation_thanks_and_blessing_keep_the_design_wording_and_an_emoji_counts_as_one_character()
+    {
+        Write("gift_animation:\n  volume: 80\n");
+        var settings = Settings.Load(harness.DataDirectory);
+        Assert.Equal(("谢谢你的礼物", "谢谢你们的礼物", "愿世间所有的美好，都向你奔赴"),
+            (settings.GiftAnimationThanksSingle.Value, settings.GiftAnimationThanksJoint.Value, settings.GiftAnimationBlessing.Value));
+        // 11 字 and a family of four, one emoji of seven chars.
+        const string twelve = "谢谢大家送来的满满心意👨‍👩‍👧‍👦";
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.thanks_single"] = twelve });
+        Assert.Equal(twelve, Settings.Load(harness.DataDirectory).GiftAnimationThanksSingle.Value);
+        Assert.Equal("最多 12 个字", Settings.Validate("gift_animation.thanks_joint", twelve + "了"));
+        Assert.Null(Settings.Validate("gift_animation.blessing_60", new string('愿', 20)));
+        Assert.Equal("最多 20 个字", Settings.Validate("gift_animation.blessing_60", new string('愿', 21)));
+    }
+
+    [Fact]
     public void Missing_blind_box_tally_and_send_queue_settings_use_defaults_and_keywords_round_trip_as_Yaml_text()
     {
         Write("log:\n  level: Debug\n");
@@ -1231,6 +1247,9 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("gift_animation:\n  volume: 101", "gift_animation.volume", 2)]
     [InlineData("gift_animation:\n  volume: 80\n  fps: 45", "gift_animation.fps", 3)]
     [InlineData("gift_animation:\n  volume: 80\n  fps: 30 FPS", "gift_animation.fps", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  thanks_single: \"\"", "gift_animation.thanks_single", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  thanks_joint: 谢谢你们送来的这么多好礼物", "gift_animation.thanks_joint", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  blessing_60: 愿世间所有的美好，都向你奔赴，岁岁平安喜乐", "gift_animation.blessing_60", 3)]
     public void Invalid_values_report_file_line_and_setting(string yaml, string name, long line)
     {
         Write(yaml);

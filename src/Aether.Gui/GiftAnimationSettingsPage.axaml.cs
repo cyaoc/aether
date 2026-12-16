@@ -25,6 +25,10 @@ public partial class GiftAnimationSettingsPage : SettingsPage
         thresholds = new(inputs, ThresholdError, Settings.NumberOrder.Rising, new("门槛要填正整数", "每一档的门槛要比上一档高", "门槛要一档比一档高，改好后才能保存"));
         Bind(VolumeInput, VolumeReadOnly, settings => settings.GiftAnimationVolume);
         Bind([Fps30Input, Fps60Input], FpsReadOnly, settings => settings.GiftAnimationFps);
+        Bind(ThanksSingleInput, ThanksSingleReadOnly, ThanksSingleError, settings => settings.GiftAnimationThanksSingle);
+        Bind(ThanksJointInput, ThanksJointReadOnly, ThanksJointError, settings => settings.GiftAnimationThanksJoint);
+        Bind(BlessingInput, BlessingReadOnly, BlessingError, settings => settings.GiftAnimationBlessing);
+        BlessingThumbnail.Child = Thumbnail(GiftTier.All[^1]);
         NicknameInput.TextChanged += (_, _) => RefreshPlays();
         Tabs.SelectionChanged += (_, _) => (SceneTab.IsVisible, TextTab.IsVisible) = (Tabs.SelectedIndex == 0, Tabs.SelectedIndex == 1);
         LoadSettings();
