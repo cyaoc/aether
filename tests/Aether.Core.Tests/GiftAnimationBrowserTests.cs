@@ -458,9 +458,10 @@ public sealed class GiftAnimationBrowserTests
         {
             var gift = pushed < gifts.Length ? gifts[pushed].At : double.PositiveInfinity;
             var end = ends.FirstOrDefault(at => at > clock, double.PositiveInfinity);
-            if (double.IsPositiveInfinity(Math.Min(gift, end))) return false;
-            await browser.EvaluateAsync($"advanceClock({((Math.Min(gift, end) - page) * 1000).ToString("R", CultureInfo.InvariantCulture)});true");
-            page = Math.Min(gift, end);
+            var next = Math.Min(gift, end);
+            if (double.IsPositiveInfinity(next)) return false;
+            await browser.EvaluateAsync($"advanceClock({((next - page) * 1000).ToString("R", CultureInfo.InvariantCulture)});true");
+            page = next;
             if (gift <= end) await PushAsync();
             else
             {
