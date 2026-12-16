@@ -85,6 +85,10 @@ public sealed class GiftAnimationSettingsTests
             Assert.False(rows.IsEffectivelyVisible);
             Assert.True(GuiHarness.FindVisual<RadioButton>(page, "Fps60Input").IsEffectivelyVisible);
             AssertBodyFits();
+            foreach (var input in WordInputs(page)) input.Text = "";
+            GuiHarness.Flush();
+            Assert.All(Words, name => Assert.True(GuiHarness.FindVisual<TextBlock>(page, name + "Error").IsVisible));
+            AssertBodyFits();
         }
         finally { window.Close(); GuiHarness.Flush(); }
         return true;
@@ -123,6 +127,44 @@ public sealed class GiftAnimationSettingsTests
             Assert.Equal(30, Settings.Load(h.DataDirectory).GiftAnimationFps.Value);
         }
         finally { window.Close(); GuiHarness.Flush(); }
+    }, TestContext.Current.CancellationToken);
+
+    // Canvas GF9–GF11: each box is red with what is wrong under it until fixed. That the boxes line up with the thresholds needs real
+    // fonts: see VisualReviewTests.
+    [Fact]
+    public Task Thanks_and_blessing_start_at_the_design_wording_turn_red_when_empty_or_too_long_and_read_back_once_saved() =>
+        HeadlessApp.Session.Dispatch(async () =>
+    {
+        using var h = new GuiHarness();
+        var page = new GiftAnimationSettingsPage(h.DataDirectory);
+        var window = new Window { Content = page, Width = 1040, Height = 600 };
+        window.Show();
+        try
+        {
+            GuiHarness.Tab(page, "文字和帧率");
+            var inputs = WordInputs(page);
+            Assert.Equal(["谢谢你的礼物", "谢谢你们的礼物", "愿世间所有的美好，都向你奔赴"], inputs.Select(input => input.Text));
+            // 11 字 and one emoji of seven chars.
+            inputs[0].Text = "谢谢大家送来的满满心意👨‍👩‍👧‍👦";
+            inputs[1].Text = "谢谢你们送来的这么多好礼物";
+            inputs[2].Text = "";
+            GuiHarness.Flush();
+            Assert.Equal([null, "最多 12 个字", "必须是非空的一行文字。"], Words.Select(name => GuiHarness.FindVisual<TextBlock>(page, name + "Error"))
+                .Select(error => error.IsVisible ? error.Text : null));
+            Assert.Equal([false, true, true], inputs.Select(input => input.Classes.Contains("invalid")));
+            Assert.False(page.CanSave);
+            inputs[1].Text = "谢谢各位老板";
+            inputs[2].Text = "新年快乐🎉";
+            GuiHarness.Flush();
+            Assert.DoesNotContain(inputs, input => input.Classes.Contains("invalid"));
+            await GuiHarness.SaveAsync(page);
+            page = new GiftAnimationSettingsPage(h.DataDirectory);
+            window.Content = page;
+            GuiHarness.Flush();
+            Assert.Equal(["谢谢大家送来的满满心意👨‍👩‍👧‍👦", "谢谢各位老板", "新年快乐🎉"], WordInputs(page).Select(input => input.Text));
+        }
+        finally { window.Close(); GuiHarness.Flush(); }
+        return true;
     }, TestContext.Current.CancellationToken);
 
     [Fact]
@@ -186,13 +228,16 @@ public sealed class GiftAnimationSettingsTests
             // Only what is saved reaches the 送礼动画页, and without reconnecting it.
             GuiHarness.FindVisual<Slider>(page, "VolumeInput").Value = 30;
             GuiHarness.FindVisual<RadioButton>(page, "Fps60Input").IsChecked = true;
+            GuiHarness.FindVisual<TextBox>(page, "ThanksSingleInput").Text = "感谢老板";
             GuiHarness.Flush();
             var unsaved = await TestPlayAsync(plays[0], reader);
-            Assert.Equal((80, 30), (unsaved.GetProperty("volume").GetInt32(), unsaved.GetProperty("fps").GetInt32()));
+            Assert.Equal((80, 30, "谢谢你的礼物"), (unsaved.GetProperty("volume").GetInt32(), unsaved.GetProperty("fps").GetInt32(),
+                unsaved.GetProperty("thanksSingle").GetString()));
             await StopAsync(plays[0], unsaved, reader);
             await GuiHarness.SaveAsync(page);
             var saved = await TestPlayAsync(plays[0], reader);
-            Assert.Equal((30, 60), (saved.GetProperty("volume").GetInt32(), saved.GetProperty("fps").GetInt32()));
+            Assert.Equal((30, 60, "感谢老板"), (saved.GetProperty("volume").GetInt32(), saved.GetProperty("fps").GetInt32(),
+                saved.GetProperty("thanksSingle").GetString()));
             await StopAsync(plays[0], saved, reader);
             // A queued 送礼动画 holds up only its own test plays, and takes no place in the video page's queue.
             vm.WebService.Apply(new SourcePlayback("entry", 1, "40 档", false, PlaybackState.Queued, Nickname: "进场", Source: PlaybackSource.Entry, TriggerReason: "粉丝团 40 级"));
@@ -241,6 +286,11 @@ public sealed class GiftAnimationSettingsTests
     /// <summary>The 试播 buttons of the four rows, from 花开为你 to 星愿之树.</summary>
     private static Button[] Plays(GiftAnimationSettingsPage page) =>
         [.. page.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button)?.StartsWith("试播") == true)];
+
+    /// <summary>The names of the boxes for the 感谢文字 for one and for several, and for the 祝福.</summary>
+    private static readonly string[] Words = ["ThanksSingle", "ThanksJoint", "Blessing"];
+
+    internal static TextBox[] WordInputs(GiftAnimationSettingsPage page) => [.. Words.Select(name => GuiHarness.FindVisual<TextBox>(page, name + "Input"))];
 
     private static RadioButton Fps(GiftAnimationSettingsPage page, int fps) => GuiHarness.FindVisual<RadioButton>(page, $"Fps{fps}Input");
 
