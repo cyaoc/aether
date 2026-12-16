@@ -47,9 +47,11 @@ public sealed class GiftAnimationSettingsTests
             vm.WebService.Apply(new WebServiceStatus(true, 17890, 0, 0, 0) { GiftAnimationConnections = 1 });
             Assert.All(Plays(page), play => Assert.True(play.IsEnabled));
             GuiHarness.FindVisual<TextBox>(page, "NicknameInput").Text = " ";
+            GuiHarness.Flush();
             Assert.All(Plays(page), play => Assert.False(play.IsEnabled));
         }
         finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
+        return true;
     }, TestContext.Current.CancellationToken);
 
     // Canvas GF6: a row for each 送礼档, known by its 场景's thumbnail and name and never by its number, with the threshold error
@@ -127,6 +129,7 @@ public sealed class GiftAnimationSettingsTests
             Assert.Equal(30, Settings.Load(h.DataDirectory).GiftAnimationFps.Value);
         }
         finally { window.Close(); GuiHarness.Flush(); }
+        return true;
     }, TestContext.Current.CancellationToken);
 
     // Canvas GF9–GF11: each box is red with what is wrong under it until fixed. That the boxes line up with the thresholds needs real
