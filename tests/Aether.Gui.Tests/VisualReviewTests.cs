@@ -24,19 +24,24 @@ public sealed partial class VisualReviewTests
     // In navigation order.
     private static readonly string[] ReviewedPages = ["danmaku", "blind-box", "welcome", "welcome-animation", "gift-board", "desktop-pet", "lottery", "send-queue", "general"];
 
+    // Design package gift-animation preview/gui.webp, gui-min-window-dark.webp (星愿之树 at 199980 and being test-played), gui-text.webp
+    // and gui-no-source.webp; the default window keeps the names its screenshots had.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task Screenshots_gift_animation(bool dark)
+    [InlineData(false, 1200, 720)]
+    [InlineData(true, 1200, 720)]
+    [InlineData(false, 1040, 600)]
+    [InlineData(true, 1040, 600)]
+    public Task Screenshots_gift_animation(bool dark, int width, int height)
     {
         Assert.SkipWhen(HeadlessApp.ScreenshotDirectory is null, "Set AETHER_SCREENSHOT_DIR to render screenshots.");
+        var look = (width == 1200 ? "" : $"{width}x{height}-") + (dark ? "dark" : "light");
         return HeadlessApp.Session.Dispatch(async () =>
         {
             using var h = new GuiHarness();
             await h.SaveCredentialAsync();
             Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true" });
             var vm = h.CreateViewModel();
-            var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = 1200, Height = 720,
+            var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = width, Height = height,
                 RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
             window.Show();
             try
@@ -49,11 +54,23 @@ public sealed partial class VisualReviewTests
                 vm.WebService.Apply(new SourcePlayback("gift2", 67890, "星愿之树", false, PlaybackState.Skipped, "没有推流软件连着", "柚子不酸", "送礼动画", "这一轮投入 12000 电池"));
                 vm.WebService.Apply(new SourcePlayback("gift3", 24680, "花开为你", false, PlaybackState.Queued, Nickname: "栗子", Source: "送礼动画", TriggerReason: "这一轮投入 100 电池"));
                 GuiHarness.Flush();
-                Save(window, $"gift-animation-{(dark ? "dark" : "light")}");
-                var input = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single().GetVisualDescendants().OfType<NumericUpDown>().ElementAt(1);
-                input.Text = "50";
+                Save(window, $"gift-animation-{look}");
+                var page = window.GetVisualDescendants().OfType<GiftAnimationSettingsPage>().Single();
+                var inputs = page.GetVisualDescendants().OfType<NumericUpDown>().ToArray();
+                inputs[1].Text = "50";
                 GuiHarness.Flush();
-                Save(window, $"gift-animation-invalid-{(dark ? "dark" : "light")}");
+                Save(window, $"gift-animation-invalid-{look}");
+                inputs[1].Text = "500";
+                inputs[3].Text = "199980";
+                vm.WebService.Apply(new SourcePlayback("test", 0, "星愿之树", true, PlaybackState.Playing, Source: PlaybackSource.Gift, TriggerReason: "柚子不酸"));
+                GuiHarness.Flush();
+                Save(window, $"gift-animation-testing-{look}");
+                GuiHarness.Tab(page, "文字和帧率");
+                Save(window, $"gift-animation-text-{look}");
+                GuiHarness.Tab(page, "场景");
+                vm.WebService.Apply(new SourcePlayback("test", 0, "星愿之树", true, PlaybackState.Stopped, Source: PlaybackSource.Gift, TriggerReason: "柚子不酸"));
+                vm.WebService.Apply(new WebServiceStatus(true, 17890, 0, 0, 0));
+                Save(window, $"gift-animation-no-source-{look}");
             }
             finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
             return true;

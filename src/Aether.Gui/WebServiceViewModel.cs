@@ -36,6 +36,8 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
             && previous.EntryAnimationVolume.Value == snapshot.EntryAnimationVolume.Value
             && previous.GiftAnimationEnabled.Value == snapshot.GiftAnimationEnabled.Value
             && previous.GiftAnimationThresholds.Select(value => value.Value).SequenceEqual(snapshot.GiftAnimationThresholds.Select(value => value.Value))
+            && previous.GiftAnimationVolume.Value == snapshot.GiftAnimationVolume.Value
+            && previous.GiftAnimationFps.Value == snapshot.GiftAnimationFps.Value
             && previous.EntryAnimationViewers.Count == snapshot.EntryAnimationViewers.Count
             && previous.EntryAnimationViewers.All(pair => snapshot.EntryAnimationViewers.TryGetValue(pair.Key, out var choice) && choice.Value == pair.Value.Value)
             && previous.SameDesktopPet(snapshot))

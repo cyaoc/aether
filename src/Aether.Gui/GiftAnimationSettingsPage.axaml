@@ -1,19 +1,62 @@
 <local:SettingsPage xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="using:Aether.Gui" xmlns:core="using:Aether.Core" x:Class="Aether.Gui.GiftAnimationSettingsPage" x:DataType="local:MainWindowViewModel">
+ xmlns:local="using:Aether.Gui" x:Class="Aether.Gui.GiftAnimationSettingsPage" x:DataType="local:MainWindowViewModel">
+ <!-- Canvas GF6–GF10 (design package gift-animation, 送礼动画设置页): what is changed often on 场景, what is set once on 文字和帧率. -->
+ <local:SettingsPage.HeaderTabs>
+  <ListBox x:Name="Tabs" Classes="viewTabs" SelectedIndex="0" AutomationProperties.Name="送礼动画设置">
+   <ListBoxItem Content="场景" />
+   <ListBoxItem Content="文字和帧率" />
+  </ListBox>
+ </local:SettingsPage.HeaderTabs>
  <local:SettingsPage.HeaderContent>
   <ToggleSwitch x:Name="EnabledInput" Classes="plain" AutomationProperties.Name="送礼动画" />
  </local:SettingsPage.HeaderContent>
  <local:SettingsPage.BodyContent>
   <StackPanel Spacing="12">
    <TextBlock x:Name="EnabledReadOnly" Classes="hint" Text="{StaticResource SettingsReadOnlyHint}" />
-   <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.GiftAnimation}" />
-   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
-    <TextBlock Classes="section" Text="投入门槛" />
-    <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入够到哪档，当场播一次；停手 3 秒算送完，不需要粉丝团" />
-   </Grid>
-   <WrapPanel x:Name="ThresholdRows" />
-   <TextBlock x:Name="ThresholdError" Classes="hint" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" IsVisible="False" />
-   <local:AnimationTestBar x:Name="TestBar" Source="{x:Static core:PlaybackSource.Gift}" Margin="0,12,0,0" />
+   <StackPanel x:Name="SceneTab" Spacing="12" Grid.IsSharedSizeScope="True">
+    <local:PageStatusBar x:Name="PageStatus" DataContext="{Binding WebService.GiftAnimation}" />
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,12,0,0">
+     <TextBlock Classes="section" Text="场景和门槛" />
+     <TextBlock Grid.Column="1" Classes="hint" Text="一轮投入够到哪个门槛就播哪个场景；停手 3 秒算送完" />
+    </Grid>
+    <!-- A row for each 送礼档, filled in code: thumbnail, 场景, threshold, 电池, 试播, read-only note. -->
+    <Grid x:Name="ThresholdRows" ColumnDefinitions="Auto,Auto,150,Auto,Auto,*" ColumnSpacing="12" RowSpacing="12" />
+    <TextBlock x:Name="ThresholdError" Classes="hint" Foreground="{DynamicResource Danger}" TextWrapping="Wrap" IsVisible="False" />
+    <!-- Number rows as on the 桌宠's 小游戏: the boxes at their own height, 12 apart, a note 4 under its row. -->
+    <Grid ColumnSpacing="12" Margin="0,4,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="Label" /><ColumnDefinition Width="170" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+     <TextBlock Text="试播昵称" VerticalAlignment="Center" />
+     <TextBox Grid.Column="1" x:Name="NicknameInput" Text="柚子不酸" AutomationProperties.Name="试播昵称" />
+     <TextBlock Grid.Column="2" Classes="hint" Text="在直播画面上播一次，不发弹幕" VerticalAlignment="Center" />
+    </Grid>
+    <StackPanel Spacing="4">
+     <Grid ColumnSpacing="12">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="Label" /><ColumnDefinition Width="170" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <TextBlock Text="音量" VerticalAlignment="Center" />
+      <Slider Grid.Column="1" x:Name="VolumeInput" Classes="volume" Width="NaN" AutomationProperties.Name="送礼动画音量" />
+      <TextBlock Grid.Column="2" Classes="hint" Text="只管送礼动画" VerticalAlignment="Center" />
+     </Grid>
+     <TextBlock x:Name="VolumeReadOnly" Classes="hint" Text="{StaticResource SettingsReadOnlyHint}" />
+    </StackPanel>
+   </StackPanel>
+   <StackPanel x:Name="TextTab" Spacing="12" IsVisible="False">
+    <!-- The 帧率 stays last on this tab (GF9). -->
+    <StackPanel Spacing="4">
+     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+      <TextBlock Classes="section" Text="帧率" />
+      <TextBlock Grid.Column="1" Classes="hint" Text="只管送礼动画；两种帧率的画面、时长和声音都一样，只差流畅度" />
+     </Grid>
+     <StackPanel Orientation="Horizontal" Spacing="32">
+      <RadioButton x:Name="Fps30Input" Classes="choice" GroupName="GiftAnimationFps" Tag="30" AutomationProperties.Name="30 FPS">
+       <StackPanel Spacing="3"><TextBlock Classes="section" Text="30 FPS" /><TextBlock Classes="hint" Text="给推流和游戏多留余量" /></StackPanel>
+      </RadioButton>
+      <RadioButton x:Name="Fps60Input" Classes="choice" GroupName="GiftAnimationFps" Tag="60" AutomationProperties.Name="60 FPS">
+       <StackPanel Spacing="3"><TextBlock Classes="section" Text="60 FPS" /><TextBlock Classes="hint" Text="更顺滑，电脑有余量时选" /></StackPanel>
+      </RadioButton>
+     </StackPanel>
+     <TextBlock x:Name="FpsReadOnly" Classes="hint" Text="{StaticResource SettingsReadOnlyHint}" />
+    </StackPanel>
+   </StackPanel>
   </StackPanel>
  </local:SettingsPage.BodyContent>
  <local:SettingsPage.ActivityContent>
