@@ -382,6 +382,8 @@ public sealed class GiftAnimationTests
         await s.EndRoundAsync();
         var first = await s.Page.NextAsync();
         if (lit) await s.Page.LitAsync(first);
+        // The 2 minutes start when the region takes the batch or the report, which must be before the clock moves.
+        await s.H.Client.IdleAsync();
         // The next round ends late enough to be within its 30 seconds when the first gives up.
         await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(100));
         await s.PushAsync(Viewer(20002, "后送"));
