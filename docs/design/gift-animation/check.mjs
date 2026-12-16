@@ -5,7 +5,8 @@ import {runInNewContext} from 'node:vm';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
-const source=['whale','ocean','garden','tree','score'].map(name=>readFileSync(new URL(name+'.js',import.meta.url),'utf8')).join('\n');
+const source=['whale','ocean','garden','tree','score'].map(name=>
+  readFileSync(new URL('../../../src/Aether.Core/Pages/gift-animation/'+name+'.js',import.meta.url),'utf8')).join('\n');
 const {departAt,reveals,viewAt}=runInNewContext(source+`
   function viewAt(t,tier=60){aimShot(tier,t);return [eye,right,down,forward,goldAt(t)]}
   ({departAt,reveals,viewAt})`);

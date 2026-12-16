@@ -2,8 +2,9 @@
 
 对应 [#436](https://github.com/cyaoc/aether/issues/436)。四档送礼动画的可运行原型：粒子场景、昵称艺术字、音效，以及多人同档轮换和混送回放。
 
-用支持 WebGL 的 Chrome 或 Edge 直接打开本目录的 `index.html`，不用起服务、不用联网。原型引用仓库里
-`src/Aether.Core/Pages/video/lib/` 的 `pixi.js` 和 `name-font.woff2`，所以要在仓库里打开，单独拷走这个目录跑不起来。
+用支持 WebGL 的 Chrome 或 Edge 直接打开本目录的 `index.html`，不用起服务、不用联网。画面代码（场景、配乐、音色和播放器）在送礼动画页的目录
+`src/Aether.Core/Pages/gift-animation/`，`pixi.js` 和 `name-font.woff2` 在 `src/Aether.Core/Pages/video/lib/`。演示页从这两处加载，
+和直播画面用同一份画面代码，所以要在仓库里打开，单独拷走这个目录跑不起来。
 声音默认关闭。点「声音关」开启，再点「重播」可以从头试听。
 
 [#436 评论的 ZIP](https://github.com/cyaoc/aether/issues/436#issuecomment-7688347636) 保留了初版离线演示，方便对照 60 档加入运镜和烟花前的效果。
@@ -204,15 +205,24 @@
 | 文件 | 内容 |
 | --- | --- |
 | `index.html` | 入口和演示页的版面 |
-| `garden.js`、`ocean.js`、`tree.js` | 场景：30 档花和 40 档月蝶、50 档星海和鲸、60 档星愿树 |
-| `whale.js` | 鲸鱼模型数据，由 `whale.py` 用 Blender 生成，已生成好，播放不需要 Blender |
-| `score.js`、`instruments.js` | 实时编曲、音频时钟和离线立体声音色库 |
-| `demo.js` | 昵称艺术字、绘制和播放循环，以及演示页的控件（选档、时间轴、背景、声音） |
+| `demo.js` | 演示页的控件：选档、时间轴、背景、声音、全屏、键盘和统计读数。不自己画，只通过播放器的入口 `giftPlayer` 驱动 |
 | `crowds.js` | 同档多人轮换的调度 |
 | `mixed.js` | 混送回放：23 人、33 笔数据和「轮换接换档」的 25 人，一轮送礼的结算、亮名时选批、同档换批，以及右侧面板 |
 | `check.mjs` | 检查四档运镜、跟拍构图、亮名时机、树冠形状、场景粒子、音频和轮换调度 |
+| `frames.mjs`、`frames.txt` | 逐帧哈希对照：假时钟驱动演示页，在固定时刻取 `readPixels` 的哈希，和 `frames.txt` 里存的基线比 |
+| `whale.py` | 用 Blender 生成 `whale.js` 的鲸鱼模型数据，已生成好，播放不需要 Blender |
 | `gui-prototype.diff` | 送礼动画设置页的截图原型，见上一节 |
 | `gui-thumbs/` | 设置页每档行首的场景缩略图，见上一节 |
+
+画面代码在 `src/Aether.Core/Pages/gift-animation/`，送礼动画页和演示页共用：
+
+| 文件 | 内容 |
+| --- | --- |
+| `garden.js`、`ocean.js`、`tree.js` | 场景：30 档花和 40 档月蝶、50 档星海和鲸、60 档星愿树 |
+| `whale.js` | 鲸鱼模型数据 |
+| `score.js`、`instruments.js` | 实时编曲、音频时钟和离线立体声音色库 |
+| `player.js` | 播放器：昵称艺术字、光晕、画一帧、按帧率节流的循环、开停和声音挂起、预载和着色器预热、横竖屏切换。入口是 `giftPlayer` |
+| `RESOURCES.md` | 音色的来源和授权 |
 
 | 截图 | 内容 |
 | --- | --- |
@@ -234,6 +244,14 @@ node docs/design/gift-animation/check.mjs
 ```
 
 在安装了 Chrome 的 macOS 上可加 `--browser`，检查暂停、播完和重播时的帧回调与音频时钟、帧率切换、预绘昵称、四档烟花和极光的跳转一致性，以及多人轮换时水面是否只随主烟花闪亮一次。
+
+改画面代码前后，在同一台 Mac 上跑逐帧哈希对照，最后一行写 `0 differ` 才算画面没变：
+
+```text
+node docs/design/gift-animation/frames.mjs
+```
+
+它横屏竖屏、星空、浅色和透明底各跑一遍四档单播、花开为你 13 人的智能感谢、原版混送和「轮换接换档」，不一致的时刻逐行列出。有意改了画面时加 `--write` 重存 `frames.txt`，并在提交里写明哪些时刻变了。
 
 ## 原型和正式版的差别
 

@@ -152,7 +152,7 @@ function setupMixed(show){
   $('#stops').replaceChildren(...show.groups.map(g=>{
     const button=document.createElement('button');
     button.innerHTML='<span>'+g.start.toFixed(1)+'s</span><b>'+g.tier+' 档 · '+g.names.length+' 人</b><span>'+g.reason+'</span>';
-    button.onclick=()=>{paint(g.start);run(true);};
+    button.onclick=()=>{giftPlayer.paint(g.start);giftPlayer.play();};
     return button;
   }));
   $('#receipts').replaceChildren(...show.gifts.slice().reverse().map(g=>{
