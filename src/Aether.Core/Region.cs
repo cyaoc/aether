@@ -98,11 +98,18 @@ internal sealed class Region<TState>
     /// <summary>One reader's updates (ADR 0017 convention 11): a step writes it the current state and adds it to the list, so it
     /// neither misses a change nor sees one twice; once it stops reading, a posted step takes it off.</summary>
     public IAsyncEnumerable<T> SubscribeAsync<T>(Func<TState, Subscribers<T>> subscribers, Func<TState, T> current,
+        CancellationToken token) => Subscribe(subscribers, (state, subscriber) => subscribers(state).Add(subscriber, current(state)), token);
+
+    /// <summary>One reader's updates from the step that adds it, for updates with no current state to write it first.</summary>
+    public IAsyncEnumerable<T> SubscribeAsync<T>(Func<TState, Subscribers<T>> subscribers, CancellationToken token) =>
+        Subscribe(subscribers, (state, subscriber) => subscribers(state).Add(subscriber), token);
+
+    private IAsyncEnumerable<T> Subscribe<T>(Func<TState, Subscribers<T>> subscribers, Action<TState, ChannelWriter<T>> add,
         CancellationToken token) => Subscribers<T>.ReadAsync(
             subscriber => Run(state =>
             {
                 readers.Add(subscribers(state).Complete);
-                subscribers(state).Add(subscriber, current(state));
+                add(state, subscriber);
             }),
             subscriber => Post(state => subscribers(state).Remove(subscriber)), token);
 

@@ -51,9 +51,13 @@ public sealed class PlaybackSource
 
     private void Publish(SourcePlayback update)
     {
-        logger.Log(update.State is PlaybackState.Failed or PlaybackState.NoReport ? LogLevel.Warning : LogLevel.Information,
-            "[{Source} {PlaybackId}] 观众 {Uid}，{Content}，{TriggerReason}，试播={IsTest}：{Progress} {Reason}",
-            name, update.Id, update.Uid, update.ContentSummary, update.TriggerReason, update.IsTest, update.Progress, update.Reason);
+        Log(logger, update);
         service.Publish(update);
     }
+
+    /// <summary>How every animation logs a viewer's playback as it changes, the 送礼动画's included.</summary>
+    internal static void Log(ILogger logger, SourcePlayback update) =>
+        logger.Log(update.State is PlaybackState.Failed or PlaybackState.NoReport ? LogLevel.Warning : LogLevel.Information,
+            "[{Source} {PlaybackId}] 观众 {Uid}，{Content}，{TriggerReason}，试播={IsTest}：{Progress} {Reason}",
+            update.Source, update.Id, update.Uid, update.ContentSummary, update.TriggerReason, update.IsTest, update.Progress, update.Reason);
 }

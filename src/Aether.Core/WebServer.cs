@@ -77,6 +77,26 @@ internal sealed class WebServer
     public bool FromItsPage(HttpListenerRequest request) =>
         request.Headers["Origin"] is not { } origin || origin == new Uri(Status.Origin).GetLeftPart(UriPartial.Authority);
 
+    /// <summary>A page's JSON report, read as outside input: null, with the response's status set, when it does not come from a page
+    /// of this service or is not JSON of at most 4096 bytes.</summary>
+    public async Task<T?> ReadReportAsync<T>(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token) where T : class
+    {
+        if (!FromItsPage(request)) { response.StatusCode = 403; return null; }
+        if (!request.HasEntityBody || request.ContentLength64 > 4096
+            || request.ContentType?.Split(';')[0] != "application/json") { response.StatusCode = 400; return null; }
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), Time);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+            var body = new byte[4097];
+            var length = await request.InputStream.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, timeout.Token);
+            if (length <= 4096 && JsonSerializer.Deserialize<T>(body.AsSpan(0, length), Json) is { } report) return report;
+        }
+        catch (JsonException) { }
+        response.StatusCode = 400;
+        return null;
+    }
+
     /// <summary>The request path is outside input: anything that resolves outside Pages counts as a missing file.</summary>
     internal static string? PagesFile(string path)
     {

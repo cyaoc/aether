@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using System.Threading.Channels;
 
 namespace Aether.Core;
@@ -83,23 +82,10 @@ internal sealed class VideoPage(WebServer server, ChannelReader<VideoQueue.Playb
 
     private async Task ReceiveReportAsync(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token)
     {
-        if (!server.FromItsPage(request)) { response.StatusCode = 403; return; }
-        if (!request.HasEntityBody || request.ContentLength64 > 4096
-            || request.ContentType?.Split(';')[0] != "application/json") { response.StatusCode = 400; return; }
-        try
-        {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), server.Time);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-            var body = new byte[4097];
-            var length = await request.InputStream.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, timeout.Token);
-            if (length > 4096) { response.StatusCode = 400; return; }
-            var result = JsonSerializer.Deserialize<PageReport>(body.AsSpan(0, length), WebServer.Json);
-            if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > 300)
-            { response.StatusCode = 400; return; }
-            var (state, reason) = success ? (PlaybackState.Completed, null) : (PlaybackState.Failed, result.Reason ?? "视频页播放失败");
-            server.Region.Post(s => s.Video.End(id, state, reason));
-            response.StatusCode = 204;
-        }
-        catch (JsonException) { response.StatusCode = 400; }
+        if (await server.ReadReportAsync<PageReport>(request, response, token) is not { } result) return;
+        if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > 300) { response.StatusCode = 400; return; }
+        var (state, reason) = success ? (PlaybackState.Completed, null) : (PlaybackState.Failed, result.Reason ?? "视频页播放失败");
+        server.Region.Post(s => s.Video.End(id, state, reason));
+        response.StatusCode = 204;
     }
 }
