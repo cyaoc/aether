@@ -488,14 +488,13 @@ public sealed class GiftAnimationBrowserTests
 
     /// <summary>Each scene a timeline arranged, <paramref name="shift"/> s later: its 送礼档, start and end, and each batch's
     /// start, lit moment and names.</summary>
-    private static string[] Arranged(JsonElement scenes, double shift) =>
-    [
-        .. scenes.EnumerateArray().Select(scene => string.Join(' ', [scene.GetProperty("tier").GetInt32().ToString(CultureInfo.InvariantCulture),
-            .. new[] { "start", "end" }.Select(at => (scene.GetProperty(at).GetDouble() + shift).ToString("F2", CultureInfo.InvariantCulture)),
-            .. scene.GetProperty("pages").EnumerateArray().Select(page => string.Join(',',
-                [.. new[] { "start", "shown" }.Select(at => (page.GetProperty(at).GetDouble() + shift).ToString("F2", CultureInfo.InvariantCulture)),
-                    .. page.GetProperty("names").EnumerateArray().Select(name => name.GetString())]))]))
-    ];
+    private static string[] Arranged(JsonElement scenes, double shift)
+    {
+        string At(JsonElement each, string moment) => (each.GetProperty(moment).GetDouble() + shift).ToString("F2", CultureInfo.InvariantCulture);
+        return [.. scenes.EnumerateArray().Select(scene => string.Join(' ', [scene.GetProperty("tier").ToString(), At(scene, "start"), At(scene, "end"),
+            .. scene.GetProperty("pages").EnumerateArray().Select(page => string.Join(',', [At(page, "start"), At(page, "shown"),
+                .. page.GetProperty("names").EnumerateArray().Select(name => name.GetString())]))]))];
+    }
 
     /// <summary>Rounds of <paramref name="coins"/> end for viewers of these names, in this order, as the room connection hands them over.</summary>
     private static void End(WatchHarness h, long coins, params string[] names)

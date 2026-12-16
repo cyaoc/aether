@@ -480,11 +480,11 @@ public sealed class GiftAnimationTests
     /// <summary>#436's 混送基准场景: 23 viewers' 33 gifts, each at its millisecond of the replay, of so many 电池 apiece.</summary>
     private static (int At, long Uid, string Name, long Battery, int Count)[] MixedGifts() =>
     [
-        .. new[] { "听风", "小满", "雾岛", "晴川", "夏茶", "暮雪", "小鹿", "白露", "洛笙", "余音" }.Select((name, i) => (0, 1L + i, name, 100L, 1)),
+        .. "听风 小满 雾岛 晴川 夏茶 暮雪 小鹿 白露 洛笙 余音".Split(' ').Select((name, i) => (0, 1L + i, name, 100L, 1)),
         .. Enumerable.Range(0, 10).Select(i => (200 + i * 200, 11L, "栗子", 10L, 1)),
         (650, 12, "云海", 500, 1), (1200, 13, "星眠", 100, 2), (1400, 14, "清霜", 100, 1), (1800, 15, "潮汐", 2000, 1),
         (2200, 16, "远山", 500, 4), (2600, 12, "云海", 1500, 1), (4250, 17, "月落星河", 10000, 1), (5400, 18, "南风", 10, 50),
-        .. new[] { "初雪", "晚霞", "青禾", "听雨", "夏夜" }.Select((name, i) => (5500 + i * 100, 19L + i, name, 500L, 1)),
+        .. "初雪 晚霞 青禾 听雨 夏夜".Split(' ').Select((name, i) => (5500 + i * 100, 19L + i, name, 500L, 1)),
     ];
 
     private static string Message((int At, long Uid, string Name, long Battery, int Count) gift) =>
