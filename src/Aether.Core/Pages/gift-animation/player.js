@@ -35,15 +35,8 @@ const designSweep=[630,767];
 // The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
 const pagesOf=page=>page?.scene?.pages;
 const rotating=page=>pagesOf(page)?.length>1;
-// Later batches are unknown while a page is lit, so the fixed lines follow the pages shown so far.
-function banner(page){
-  const run=pagesOf(page), seen=run.slice(0,run.indexOf(page)+1);
-  return {joint:seen.some(p=>p.names.length>1),rows:Math.max(...seen.map(p=>rowSpace(p.names.length)))};
-}
-function sameBanner(a,b){
-  const x=banner(a), y=banner(b);
-  return x.joint===y.joint && x.rows===y.rows;
-}
+// The page whose names the fixed lines over this page's were last rewritten with (addPage in timeline.js).
+const rewritten=page=>portrait?page.rewroteTall:page.rewrote;
 
 // The flourishes make way for wording wider than the design's, and a line too wide shrinks whole about its middle. Returns how
 // far the pen sweeps the 感谢文字 and the 祝福 to write them all: the design's sweep, longer by as much as the line is wider.
@@ -185,17 +178,17 @@ function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
   return w*scale;
 }
 
-function rowSpace(count){
-  return portrait?((count<=3?count:Math.ceil(count/2))-1)*90:0;
+function rowSpace(rows){
+  return portrait?(rows-1)*90:0;
 }
 
 // Only one page ahead. Drawing the next name must not move the current butterfly or pen.
 function draftTitle(page){
   const names=page?.names??[soloName], n=names.length;
   const columns=portrait?(n<=3?1:2):n<=3?n:Math.ceil(n/2);
-  const rowExtra=rowSpace(n);
+  const rowExtra=rowSpace(rowsOf(n));
   // Keep the tallest batch so far, including under a short final page.
-  const extra=portrait && rotating(page)?banner(page).rows:rowExtra;
+  const extra=portrait && rotating(page)?rowSpace(page.rows):rowExtra;
   const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
     nib:new Float32Array(4),perch:new Float32Array(2),sweep:new Float32Array(designSweep)};
   title.steps=lettering(title);
@@ -210,7 +203,7 @@ function setName() {
   pageBox.set([portrait?1090-title.extra*.29:515,title.extra]);
   trim.visible=!!rotating(group);
   if(trim.visible){
-    const {joint}=banner(group);
+    const {joint}=group;
     const key=[tier,portrait,title.extra,joint,backdrop].join();
     if(trimKey!==key){
       const border=trimPaper.getContext('2d');
@@ -412,7 +405,7 @@ function paint(at) {
   ink.uTime=t-start+3.97;
   if(rotating(group) || test?.smart){
     const age=at-group.shown;
-    ink.uTime=5.20+age*(group.first && age<0 ? titleTime/.4 : 1);
+    ink.uTime=5.20+age*(group.first && age<0 ? titleTime/turnFor : 1);
   }
   ink.uDepart=Math.max(0,t-departAt[tier]);
   ink.uFade=Math.min(1,dissolve*1.7);
@@ -420,13 +413,11 @@ function paint(at) {
   ink.uGlint=trim.visible?0:1;
   if(trim.visible){
     const fixed=trim.shader.resources.ink.uniforms;
-    const run=pagesOf(group), k=run.indexOf(group);
     // The fixed lines are rewritten with the names only when their wording or height changes.
-    let era=k;
-    while(era && sameBanner(run[era-1],run[era]))era--;
-    const since=at-run[era].shown;
-    fixed.uTime=5.20+since*(era && since<0 ? titleTime/.4 : 1);
-    fixed.uFade=run[k+1] && !sameBanner(group,run[k+1]) ? ink.uFade : 0;
+    const era=rewritten(group), next=pagesOf(group)[group.index+1];
+    const since=at-era.shown;
+    fixed.uTime=5.20+since*(era.index && since<0 ? titleTime/turnFor : 1);
+    fixed.uFade=next && rewritten(next)===next ? ink.uFade : 0;
     fixed.uSpan=615;
     fixed.uWater=ink.uWater;
     fixed.uDepart=ink.uDepart;

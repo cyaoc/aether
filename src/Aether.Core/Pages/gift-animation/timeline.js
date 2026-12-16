@@ -16,11 +16,21 @@ function openScene(tier,start){
 // A later batch is lit 2.5 s after the one before, the names before it leaving in the last 0.4 s.
 const turnEvery=2.5, turnFor=.4;
 
-// The scene's next batch: the first is lit with the scene's title, each later one turnEvery after the one before.
+// The rows a batch of this many names takes in portrait: one each up to three, two columns from four.
+const rowsOf=count=>count<=3?count:Math.ceil(count/2);
+
+// The scene's next batch: the first is lit with the scene's title, each later one turnEvery after the one before. Later
+// batches are unknown while one is lit, so the fixed lines over its names follow the batches so far, which each batch keeps as
+// it is added, for no frame to go through them again: whether any has several names (joint), the most rows any takes in
+// portrait, and the batch those lines were last rewritten with, as their wording changes (rewrote) and, in portrait, as their
+// height does too (rewroteTall).
 function addPage(scene,names){
   const first=scene.pages.reduce((n,p)=>n+p.names.length,0), before=scene.pages.at(-1);
   const shown=before?before.shown+turnEvery:scene.shown;
-  const page={tier:scene.tier,scene,first,shown,start:first?shown-turnFor:scene.start,names};
+  const joint=names.length>1 || !!before?.joint, rows=Math.max(rowsOf(names.length),before?.rows??1);
+  const page={tier:scene.tier,scene,first,shown,start:first?shown-turnFor:scene.start,names,index:scene.pages.length,joint,rows};
+  page.rewrote=before?.joint===joint?before.rewrote:page;
+  page.rewroteTall=before?.joint===joint && before.rows===rows?before.rewroteTall:page;
   scene.pages.push(page);
   return page;
 }

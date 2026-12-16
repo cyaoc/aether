@@ -146,3 +146,29 @@ for (const mode of ['original', 'relay', 'peaks', 'in order'])
     assert.ok(s.played.some(n => n.part === 'cello' && n.key <= 45 && Math.abs(n.at - 35.62) < 1e-9));
     assert.ok(!s.played.some(n => n.part === 'cello' && Math.abs(n.at - 34.12) < 1e-9));
   });
+
+// What the fixed lines over a batch's names follow is settled as the batch is added (addPage in timeline.js), so no frame goes
+// through the batches before it again: whether any so far has several names, the most rows any takes in portrait, and the
+// batch those lines were last rewritten with, as their wording changes and, in portrait, as their height does too.
+const banner = page => [page.joint, page.rows, page.rewrote.index, page.rewroteTall.index];
+
+test('a batch knows the fixed lines over its names as it is added', () => {
+  const run = score().page.arrange(), one = run.begin(30, names(1));
+  assert.deepEqual(banner(one), [false, 1, 0, 0]);
+  assert.deepEqual(banner(run.batch(30, names(7))), [true, 4, 1, 1]);
+  assert.deepEqual(banner(run.batch(30, names(2))), [true, 4, 1, 1]);
+  assert.deepEqual(banner(run.batch(30, names(9))), [true, 5, 1, 3]);
+  assert.deepEqual(banner(one), [false, 1, 0, 0]);
+});
+
+for (const mode of ['original', 'relay', 'peaks', 'in order'])
+  test('each batch of a replay knows what going through the batches before it tells: ' + mode, () => {
+    for (const { pages } of handed(score().page, mode).scenes) {
+      // As the player found them on every frame: the lines so far, and how far back they have been the same.
+      const lines = k => [pages.slice(0, k + 1).some(p => p.names.length > 1),
+        Math.max(...pages.slice(0, k + 1).map(p => p.names.length <= 3 ? p.names.length : Math.ceil(p.names.length / 2)))];
+      const since = (k, same) => k && same(lines(k - 1), lines(k)) ? since(k - 1, same) : k;
+      for (const [k, page] of pages.entries())
+        assert.deepEqual(banner(page), [...lines(k), since(k, (a, b) => a[0] === b[0]), since(k, (a, b) => a.join() === b.join())], mode + ' batch ' + k);
+    }
+  });
