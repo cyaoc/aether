@@ -18,6 +18,17 @@ let paper=widePaper;
 const draft=paper.cloneNode();
 const trimPaper=tallPaper.cloneNode();
 let upcoming, trim, trimKey;
+// The 感谢文字 over the names, for one and for several, and the 祝福 under 星愿之树's; any left out keep the design's wording.
+let words;
+function setWords({thanksSingle='谢谢你的礼物',thanksJoint='谢谢你们的礼物',blessing='愿世间所有的美好，都向你奔赴'}={}){
+  words={thanksSingle,thanksJoint,blessing};
+  trimKey=undefined;
+}
+setWords();
+// What the eye counts as one character, an emoji of several code points too.
+const graphemes=text=>Array.from(new Intl.Segmenter().segment(text),({segment})=>segment);
+// A line wider than the text area shrinks to fit it: about 1320 px across, 924 in portrait.
+const fit=width=>Math.min(1,(portrait?924:1320)/width);
 // The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
 const pagesOf=page=>page?.scene?.pages ?? (test?.smart ? test.groups : null);
 const rotating=page=>pagesOf(page)?.length>1;
@@ -31,6 +42,8 @@ function sameBanner(a,b){
   return x.joint===y.joint && x.rows===y.rows;
 }
 
+// The flourishes make way for wording wider than the design's, and a line too wide shrinks whole about its middle. Returns how
+// far the pen sweeps the 感谢文字 and the 祝福 to write them all: the design's sweep and as much more as the line is wider.
 function drawTrim(g,tier,joint,extra) {
   function jewel(x,y,r) {
     g.save();g.translate(x,y);
@@ -40,27 +53,39 @@ function drawTrim(g,tier,joint,extra) {
     }
     g.fill();g.restore();
   }
+  function shrink(width,y) {
+    const scale=fit(width);
+    g.translate(0,y);g.scale(scale,scale);g.translate(0,-y);
+    return width*scale;
+  }
   const pale=backdrop==='light';
   g.shadowColor=pale?'#ffffff':'#0b1234';
   g.shadowBlur=13;
   g.font='46px WenKai, KaiTi, serif';
   g.fillStyle=pale?'#664124':'#ffebc7';
-  const thanks=joint ? '谢谢你们的礼物' : '谢谢你的礼物';
-  Array.from(thanks).forEach((ch,i)=>g.fillText(ch,(i-(thanks.length-1)/2)*(joint?54:61),65));
+  const thanks=graphemes(joint ? words.thanksJoint : words.thanksSingle), step=joint?54:61;
+  // 12 px past half a glyph, the gap the design leaves after its line for several.
+  const edge=Math.max(197,(thanks.length-1)/2*step+23+12);
+  g.save();
+  const sweep=[630+Math.max(0,shrink(2*(edge+171),65)-736),767];
+  thanks.forEach((ch,i)=>g.fillText(ch,(i-(thanks.length-1)/2)*step,65));
   for(const sign of [-1,1]){
     g.save();g.scale(sign,1);
-    const line=g.createLinearGradient(197,0,368,0);
+    const line=g.createLinearGradient(edge,0,edge+171,0);
     line.addColorStop(0,'#ffdc9b00');line.addColorStop(.47,pale?'#98612f':'#fff2c9');line.addColorStop(1,'#ffdc9b00');
-    g.fillStyle=line;g.fillRect(197,64,171,1.6);
-    jewel(247,65,13);jewel(225,65,6);g.restore();
+    g.fillStyle=line;g.fillRect(edge,64,171,1.6);
+    jewel(edge+50,65,13);jewel(edge+28,65,6);g.restore();
   }
+  g.restore();
   g.translate(0,extra);
   if(tier===60){
     g.fillStyle=pale?'#684422':'#ffe4bb';
     g.font='34px WenKai, KaiTi, serif';
-    Array.from('愿世间所有的美好，都向你奔赴').forEach((ch,i)=>g.fillText(ch,(i-6.5)*46,310));
-    jewel(-360,310,14);jewel(360,310,14);
-    return;
+    const blessing=graphemes(words.blessing), side=Math.max(360,(blessing.length-1)/2*46+17+44);
+    sweep[1]+=Math.max(0,shrink(2*(side+14),310)-748);
+    blessing.forEach((ch,i)=>g.fillText(ch,(i-(blessing.length-1)/2)*46,310));
+    jewel(-side,310,14);jewel(side,310,14);
+    return sweep;
   }
   g.shadowBlur=5;
   g.fillStyle=g.strokeStyle=pale?'#996935':'#ffe4a7';
@@ -72,9 +97,10 @@ function drawTrim(g,tier,joint,extra) {
     jewel(73,294,6);jewel(143,306,4);g.restore();
   }
   jewel(0,303,19);
+  return sweep;
 }
 
-function* lettering({page,tier,names,nib,perch,columns,extra,rowExtra}) {
+function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
   const g=draft.getContext('2d',{willReadFrequently:true});
   g.reset();
   const n=names.length, joint=n>1;
@@ -88,7 +114,7 @@ function* lettering({page,tier,names,nib,perch,columns,extra,rowExtra}) {
   g.shadowBlur=13;
   if(!rotating(page)){
     g.save();
-    drawTrim(g,tier,joint,extra);
+    sweep.set(drawTrim(g,tier,joint,extra));
     g.restore();
   }
   yield;
@@ -100,7 +126,7 @@ function* lettering({page,tier,names,nib,perch,columns,extra,rowExtra}) {
   const widths=portrait && joint?names.map(name=>g.measureText(name).width):null;
   const cell=widths?Math.min(limit,Math.max(...widths)):font*4+8;
   const w=joint?spacing*(columns-1)+cell:g.measureText(names[0]).width;
-  const scale=Math.min(1,(portrait?924:1320)/w);
+  const scale=fit(w);
   g.translate(0,190+extra/2);g.scale(scale,scale);
   if(!joint) g.transform(1,-.024,-.12,1,0,0);
   const ink=g.createLinearGradient(0,-85,0,87);
@@ -168,7 +194,7 @@ function draftTitle(page){
   // Keep the tallest batch so far, including under a short final page.
   const extra=portrait && rotating(page)?banner(page).rows:rowExtra;
   const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
-    nib:new Float32Array(4),perch:new Float32Array(2)};
+    nib:new Float32Array(4),perch:new Float32Array(2),sweep:new Float32Array([630,767])};
   title.steps=lettering(title);
   return title;
 }
@@ -187,7 +213,7 @@ function setName() {
       const border=trimPaper.getContext('2d');
       border.reset();border.translate(740,0);
       border.textAlign='center';border.textBaseline='middle';
-      drawTrim(border,tier,joint,title.extra);
+      trim.shader.resources.ink.uniforms.uSweep.set(drawTrim(border,tier,joint,title.extra));
       trim.texture.source.update();
       trimKey=key;
     }
@@ -195,7 +221,9 @@ function setName() {
   const g=paper.getContext('2d');
   g.globalCompositeOperation='copy';
   g.drawImage(draft,0,0);
-  caption.shader.resources.ink.uniforms.uSpan=Math.max(title.span,tier===60?1:615);
+  const ink=caption.shader.resources.ink.uniforms;
+  ink.uSpan=Math.max(title.span,tier===60?1:615);
+  ink.uSweep.set(title.sweep);
   caption.texture.source.update();
   const next=test?.groups[test.groups.indexOf(group)+1];
   upcoming=next && draftTitle(next);
@@ -222,6 +250,7 @@ function makeTitle() {
     uniform sampler2D uInk;
     uniform vec2 uPage;
     uniform float uTime, uSpan, uFade, uWater, uDepart, uGlint, uInkScale;
+    uniform vec2 uSweep;
     void main(){
       float extra=uPage.y/360.;
       vec2 uv=vec2(vUV.x,vUV.y*(650.+uPage.y)/360.);
@@ -235,8 +264,8 @@ function makeTitle() {
       float travel=smoothstep(uWater>1.5?4.42:4.12,5.20,uTime);
       uv.y+=.12*fade-.06*(1.-travel);
       float x=(uv.x-.5)*1480.;
-      float field=uv.y<.315?630.:uSpan;
-      if(uWater>1.5 && uv.y>.74+extra)field=767.;
+      float field=uv.y<.315?uSweep.x:uSpan;
+      if(uWater>1.5 && uv.y>.74+extra)field=uSweep.y;
       float head=uv.y<.315?smoothstep(3.99,4.65,uTime):travel;
       float pen=(head-.5)*(field+270.)-x+25.*sin(10.*uv.y);
       vec4 ink=texture2D(uInk,vec2(uv.x,uv.y*uInkScale));
@@ -259,7 +288,7 @@ function makeTitle() {
         +exp(-abs(flare.y)*.78-abs(flare.x)*.039);
       light*=smoothstep(4.9,5.38,uTime)*(1.-smoothstep(5.51,5.97,uTime))*step(mirror,0.);
       gl_FragColor=ink+vec4(1.,.85,.54,1.)*light*uGlint;
-    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'}}}});
+    }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'},uSweep:{value:new Float32Array([630,767]),type:'vec2<f32>'}}}});
   return app.stage.addChild(new PIXI.Mesh({geometry,shader}));
 }
 
@@ -543,6 +572,7 @@ const giftPlayer={
   },
   setPortrait:setView,
   setFps(value){fps=value;nextFrame=0;},
+  setWords,
   setSpeed(value){speed=value;then=performance.now();resync();},
   setSound(on){
     if(!sound){sound=new AudioContext();master=sound.createGain();master.connect(sound.destination);}

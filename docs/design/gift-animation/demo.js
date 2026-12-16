@@ -71,8 +71,11 @@ function setOrientation(tall) {
 
 async function init() {
   const orientation=matchMedia('(orientation: portrait)');
-  const tall=location.search==='?portrait' || orientation.matches;
+  const params=new URLSearchParams(location.search);
+  const tall=params.has('portrait') || orientation.matches;
   markView(tall);
+  // ?thanksSingle=…&thanksJoint=…&blessing=… try other wording; the demo has no controls for it.
+  giftPlayer.setWords(Object.fromEntries(params));
   giftPlayer.setBackground(screenBox.className);
   giftPlayer.rename(nickname());
   await giftPlayer.load(canvas,tall,{

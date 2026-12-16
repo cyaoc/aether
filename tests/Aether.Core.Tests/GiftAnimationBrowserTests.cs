@@ -110,6 +110,39 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
+    // The longest wording allowed, 12 字 of 感谢文字 and 20 字 of 祝福, stays inside the text area with its flourishes; a run of one
+    // then several rewrites the line for one with the line for several.
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(1080, 1920)]
+    public async Task Saved_wording_is_written_inside_the_text_area_and_the_line_for_several_follows_the_line_for_one(int width, int height)
+    {
+        const string single = "谢谢你送来的这份满满心意", joint = "谢谢大家送来的满满心意呀", blessing = "愿世间所有的美好，都向你奔赴，岁岁常欢愉";
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"), ("gift_animation.thanks_single", single),
+            ("gift_animation.thanks_joint", joint), ("gift_animation.blessing_60", blessing));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, File.ReadAllText(FixtureFile.InRepository("docs/design/gift-animation/frames-probe.js")) + Recorder
+            + PlayRun + Writing, width, height);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[3], "月落星河");
+        await browser.EvaluateAsync("playRun(null)");
+        // The text area is 1320 of the paper's 1480 across, 924 in portrait; only the soft shadow the lines cast may spill past it.
+        Assert.True((await browser.EvaluateAsync($$"""
+            (()=>{
+              const g=paper.getContext('2d'), margin={{(height > width ? 278 : 80)}};
+              const faint=x=>g.getImageData(x,0,margin,paper.height).data.every((v,i)=>i%4!==3 || v<128);
+              return faint(0) && faint(paper.width-margin) && written.join('').includes('{{single}}') && written.join('').includes('{{blessing}}');
+            })()
+            """)).GetBoolean());
+        End(h, 200000, "云海");
+        await results.WaitAsync(update => update is { Nickname: "云海", State: PlaybackState.Playing });
+        End(h, 200000, "北岛", "浅梦");
+        await browser.EvaluateAsync("written.length=0;playRun(null)");
+        Assert.True((await browser.EvaluateAsync($"written.join('').indexOf('{joint}')>written.join('').indexOf('{single}')")).GetBoolean());
+        Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport or PlaybackState.Skipped);
+        Assert.Empty(browser.Errors);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -252,6 +285,14 @@ public sealed class GiftAnimationBrowserTests
         window.reports=[];
         const send=fetch.bind(window);
         window.fetch=(url,init)=>{ reports.push({...JSON.parse(init.body),at:elapsed}); return send(url,init); };
+        """;
+
+    // Every text the page writes on a canvas, in order.
+    private const string Writing = """
+
+        window.written=[];
+        const fillText=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(text,...rest){ written.push(text); return fillText.call(this,text,...rest); };
         """;
 
     // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, hashes
