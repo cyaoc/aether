@@ -11,6 +11,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private const string NoPage = "没有推流软件连着";
     private const int FirstBatch = 1;
     private static readonly TimeSpan QueueWait = TimeSpan.FromSeconds(30), ReportWait = TimeSpan.FromMinutes(2);
+    // Only a priority (#436): a round waits out its 30 seconds if that is all it gets.
+    private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(15);
     private readonly List<Round> waiting = [];
     private Run? current;
     private Settings? settings;
@@ -32,14 +34,18 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
 
     public Subscribers<SourcePlayback> Subscribers { get; } = new();
 
-    /// <summary>The next 一批 among the rounds still worth playing, in the order they ended: up to its 送礼档's batch limit of the
-    /// rounds of the first one's 送礼档, or once <paramref name="lit"/>'s batch is lit, of its own. A 送礼档 of one name a batch,
-    /// 星愿之树, plays each round whole, and a test play plays alone.</summary>
-    internal static Round[] Pick(IReadOnlyList<Round> waiting, Round? lit)
+    /// <summary>The next 一批 among the rounds still worth playing, in the order they ended: up to its batch limit of the rounds of
+    /// the highest 送礼档 waiting, or of the earliest round's once that one has waited 15 s behind a higher one, whether a run opens
+    /// or <paramref name="lit"/>'s batch is lit. A test play plays alone, and nothing follows it.</summary>
+    internal static Round[] Pick(IReadOnlyList<Round> waiting, Round? lit, TimeProvider time)
     {
-        if (lit is { Playback.IsTest: true } or { Tier.BatchLimit: 1 } || (lit ?? waiting.FirstOrDefault()) is not { } first) return [];
-        if (first.Playback.IsTest) return [first];
-        return [.. waiting.Where(round => round.Tier == first.Tier && !round.Playback.IsTest).Take(first.Tier.BatchLimit)];
+        if (lit is { Playback.IsTest: true }) return [];
+        if (lit is null && waiting is [{ Playback.IsTest: true } test, ..]) return [test];
+        Round[] rounds = [.. waiting.Where(round => !round.Playback.IsTest)];
+        if (rounds is not [var earliest, ..]) return [];
+        var highest = rounds.Select(round => round.Tier).MaxBy(tier => tier.Value);
+        var tier = time.GetElapsedTime(earliest.EndedAt) >= LongWait && earliest.Tier.Value < highest.Value ? earliest.Tier : highest;
+        return [.. rounds.Where(round => round.Tier == tier).Take(tier.BatchLimit)];
     }
 
     public void Apply(Settings applied) => settings = applied;
@@ -71,14 +77,14 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         if (current is { Lit: false, Batch: [{ Playback: { IsTest: true } test }] } playing && test.Id == id) Abandon(playing, PlaybackState.Stopped, null);
     }
 
-    /// <summary>The page lit the run's batch: its rounds have played, and the page is told the next batch of the scene, picked
+    /// <summary>The page lit the run's batch: its rounds have played, and the page is told the next batch, of any 送礼档, picked
     /// from the rounds ended by now, or that nothing follows.</summary>
     public void Lit(string run, int batch)
     {
         if (current is not { Lit: false } playing || playing.Id != run || batch != playing.Number) return;
         foreach (var round in playing.Batch) Publish(round, PlaybackState.Completed);
         Drop();
-        if (Pick(waiting, playing.Batch[0]) is [_, ..] next) Turn(playing, next);
+        if (Pick(waiting, playing.Batch[0], timers.Time) is [_, ..] next) Turn(playing, next);
         else
         {
             playing.Lit = true;
@@ -116,7 +122,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     {
         if (current is not null || settings is not { } applied) return;
         Drop();
-        if (Pick(waiting, null) is [_, ..] batch) Start(batch, applied);
+        if (Pick(waiting, null, timers.Time) is [_, ..] batch) Start(batch, applied);
     }
 
     /// <summary>Takes the rounds no longer worth playing off the queue, telling why.</summary>
