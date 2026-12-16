@@ -18,8 +18,7 @@ public sealed class GiftAnimationPickTests
     public void A_batch_takes_the_highest_scene_waiting_up_to_its_limit_in_the_order_the_rounds_ended(int[] tiers, int[] picked)
     {
         var waiting = Rounds(tiers);
-        Assert.Equal(picked.Select(i => waiting[i]), GiftAnimation.Pick(waiting, null, time));
-        Assert.Equal(picked.Select(i => waiting[i]), GiftAnimation.Pick(waiting, Round(30), time));
+        Assert.Equal(picked.Select(i => waiting[i]), GiftAnimation.Pick(waiting, time));
     }
 
     // 星愿之树 lit, the next batch may be another 星愿之树, which the page plays whole as a scene of its own.
@@ -27,7 +26,7 @@ public sealed class GiftAnimationPickTests
     public void A_lit_wishing_tree_is_followed_by_whatever_waits_another_wishing_tree_too()
     {
         var waiting = Rounds([60, 30, 60]);
-        Assert.Equal([waiting[0]], GiftAnimation.Pick(waiting, Round(60), time));
+        Assert.Equal([waiting[0]], GiftAnimation.Pick(waiting, time));
     }
 
     // 15 s is a priority, not a promise: a round only goes first once it has waited that long behind a higher 送礼档.
@@ -40,17 +39,17 @@ public sealed class GiftAnimationPickTests
         time.Advance(TimeSpan.FromMilliseconds(1));
         waiting = [.. waiting, .. Rounds([60, 30])];
         time.Advance(TimeSpan.FromMilliseconds(milliseconds - 1));
-        Assert.Equal(picked.Select(i => waiting[i]), GiftAnimation.Pick(waiting, Round(50), time));
+        Assert.Equal(picked.Select(i => waiting[i]), GiftAnimation.Pick(waiting, time));
     }
 
+    // A test play plays alone, which the region sees to: no batch takes one.
     [Fact]
-    public void A_test_play_plays_alone_and_nothing_joins_it()
+    public void A_batch_leaves_test_plays_out()
     {
         var test = Round(30, isTest: true);
-        GiftAnimation.Round[] after = [Round(30), Round(60)];
-        Assert.Equal([test], GiftAnimation.Pick([test, .. after], null, time));
-        Assert.Empty(GiftAnimation.Pick(after, test, time));
-        Assert.Equal([after[1]], GiftAnimation.Pick([after[0], test, after[1]], null, time));
+        GiftAnimation.Round[] rounds = [Round(30), Round(60)];
+        Assert.Equal([rounds[1]], GiftAnimation.Pick([test, .. rounds], time));
+        Assert.Equal([rounds[1]], GiftAnimation.Pick([rounds[0], test, rounds[1]], time));
     }
 
     private GiftAnimation.Round[] Rounds(int[] tiers) => [.. tiers.Select(tier => Round(tier))];

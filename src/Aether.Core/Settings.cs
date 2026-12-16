@@ -242,6 +242,8 @@ public sealed partial class Settings
         return character.Lines.ToDictionary(kind => kind.Key, kind => changed.TryGetValue(kind.Key, out var mine) ? mine.Value : kind.Value);
     }
     public bool CanEditDesktopPetLines => PetLines.CanEdit(this);
+    /// <summary>Whether the 送礼动画 region would play by the same settings as under <paramref name="other"/>.</summary>
+    public bool SameGiftAnimation(Settings other) => GiftAnimationSettings.Of(this).Same(GiftAnimationSettings.Of(other));
     /// <summary>Whether the 桌宠页 would be told the same settings and lines as under <paramref name="other"/>.</summary>
     public bool SameDesktopPet(Settings other)
     {

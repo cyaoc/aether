@@ -13,7 +13,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(15);
     private readonly List<Round> waiting = [];
     private Run? current;
-    private Settings? settings;
+    private GiftAnimationSettings? settings;
     private WebServiceStatus service = new(false, 0, 0, 0, 0);
 
     /// <summary>One 一轮送礼 or test play: what the recent-playback list shows of it, and what its 30 seconds count from.</summary>
@@ -32,13 +32,11 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
 
     public Subscribers<SourcePlayback> Subscribers { get; } = new();
 
-    /// <summary>The next 一批 among the rounds still worth playing, in the order they ended: up to its batch limit of the rounds of
-    /// the highest 送礼档 waiting, or of the earliest round's once that one has waited 15 s behind a higher one, whether a run opens
-    /// or <paramref name="lit"/>'s batch is lit. A test play plays alone, and nothing follows it.</summary>
-    internal static Round[] Pick(IReadOnlyList<Round> waiting, Round? lit, TimeProvider time)
+    /// <summary>The next 一批 among the rounds still worth playing, in the order they ended, test plays left out: up to its batch
+    /// limit of the rounds of the highest 送礼档 waiting, or of the earliest round's once that one has waited 15 s behind a higher
+    /// one, whether a run opens or a batch is lit.</summary>
+    internal static Round[] Pick(IReadOnlyList<Round> waiting, TimeProvider time)
     {
-        if (lit is { Playback.IsTest: true }) return [];
-        if (lit is null && waiting is [{ Playback.IsTest: true } test, ..]) return [test];
         Round[] rounds = [.. waiting.Where(round => !round.Playback.IsTest)];
         if (rounds is not [var earliest, ..]) return [];
         var highest = rounds.Select(round => round.Tier).MaxBy(tier => tier.Value);
@@ -46,7 +44,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         return [.. rounds.Where(round => round.Tier == tier).Take(tier.BatchLimit)];
     }
 
-    public void Apply(Settings applied) => settings = applied;
+    public void Apply(Settings applied) => settings = GiftAnimationSettings.Of(applied);
 
     public void SetPage(WebServiceStatus status)
     {
@@ -58,8 +56,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     /// plays none.</summary>
     public void Enqueue(GiftRoundEnded round, CancellationToken roomStopped)
     {
-        if (settings is not { GiftAnimationEnabled.Value: true } applied) return;
-        if (GiftTier.FromSpend(round.Spend, [.. applied.GiftAnimationThresholds.Select(field => field.Value)]) is not { } tier) return;
+        if (settings is not { Enabled: true } applied) return;
+        if (GiftTier.FromSpend(round.Spend, applied.Thresholds) is not { } tier) return;
         Admit(new(new(Ids.New(), round.Uid, tier.Scene, false, PlaybackState.Queued, null, round.Nickname, PlaybackSource.Gift,
             $"这一轮投入 {Battery.Text(round.Spend)}"), tier, round.Nickname, round.EndedTimestamp, roomStopped));
     }
@@ -82,7 +80,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     {
         if (current is not { Lit: false } playing || playing.Id != run || batch != playing.Number) return;
         Drop();
-        if (Pick(waiting, playing.Batch[0], timers.Time) is [_, ..] next)
+        // Nothing follows a test play.
+        if (playing.Batch is not [{ Playback.IsTest: true }] && Pick(waiting, timers.Time) is [_, ..] next)
         {
             Settle(playing, PlaybackState.Completed);
             Turn(playing, next);
@@ -125,7 +124,9 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     {
         if (current is not null || settings is not { } applied) return;
         Drop();
-        if (Pick(waiting, null, timers.Time) is [_, ..] batch) Start(batch, applied);
+        // A test play plays alone.
+        Round[] batch = waiting is [{ Playback.IsTest: true } test, ..] ? [test] : Pick(waiting, timers.Time);
+        if (batch is [_, ..]) Start(batch, applied);
     }
 
     /// <summary>Takes the rounds no longer worth playing off the queue, telling why.</summary>
@@ -139,13 +140,12 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
             }
     }
 
-    private void Start(Round[] batch, Settings applied)
+    private void Start(Round[] batch, GiftAnimationSettings applied)
     {
         var run = current = new(batch);
         // The first batch carries what the page keeps for the whole run.
-        Push(run, new { run = run.Id, batch = run.Number, tier = batch[0].Tier.Value, names = Names(batch),
-            fps = applied.GiftAnimationFps.Value, volume = applied.GiftAnimationVolume.Value, thanksSingle = applied.GiftAnimationThanksSingle.Value,
-            thanksJoint = applied.GiftAnimationThanksJoint.Value, blessing = applied.GiftAnimationBlessing.Value });
+        Push(run, new { run = run.Id, batch = run.Number, tier = batch[0].Tier.Value, names = Names(batch), fps = applied.Fps, volume = applied.Volume,
+            thanksSingle = applied.ThanksSingle, thanksJoint = applied.ThanksJoint, blessing = applied.Blessing });
     }
 
     private void Turn(Run run, Round[] batch)
@@ -206,4 +206,17 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         PlaybackSource.Log(logger, update);
         Subscribers.Publish(update);
     }
+}
+
+/// <summary>The 送礼动画 settings the region plays by: the switch and thresholds a round ends under, and what a run's first batch
+/// carries for the page to keep.</summary>
+internal sealed record GiftAnimationSettings(bool Enabled, IReadOnlyList<int> Thresholds, int Fps, int Volume, string ThanksSingle, string ThanksJoint,
+    string Blessing)
+{
+    public static GiftAnimationSettings Of(Settings settings) => new(settings.GiftAnimationEnabled.Value,
+        [.. settings.GiftAnimationThresholds.Select(threshold => threshold.Value)], settings.GiftAnimationFps.Value, settings.GiftAnimationVolume.Value,
+        settings.GiftAnimationThanksSingle.Value, settings.GiftAnimationThanksJoint.Value, settings.GiftAnimationBlessing.Value);
+
+    /// <summary>A record compares its list by reference, so the thresholds are compared on their own.</summary>
+    public bool Same(GiftAnimationSettings other) => Thresholds.SequenceEqual(other.Thresholds) && this with { Thresholds = other.Thresholds } == other;
 }
