@@ -474,6 +474,20 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.StartsWith($"format_version: 5\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  volume: {upgraded}\n", File.ReadAllText(SettingsPath));
     }
 
+    // (an explicit key, its colon a line below it: no line can be written first in such a group, yet a volume it has is replaced
+    // where it stands, as in any other)
+    [Fact]
+    public void Upgrade_writes_the_entry_animation_volume_over_the_one_a_group_keyed_explicitly_has()
+    {
+        const string yaml = "format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n  volume: 97\n";
+        Write(yaml);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith(yaml.Replace("format_version: 4", "format_version: 5").Replace("volume: 97", "volume: 35"), File.ReadAllText(SettingsPath));
+    }
+
     [Fact]
     public void Upgrade_leaves_a_gift_animation_volume_that_is_the_entry_animations_already()
     {
@@ -602,6 +616,9 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n", 4)]
     // (a volume the file already has, in a group an anchor shares)
     [InlineData("format_version: 4\nentry_animation:\n  volume: 35\nother: &shared { volume: 97 }\ngift_animation: *shared\n", 4)]
+    // (an anchored format_version, which no line edit marks, in a file a step must change: unlike one no step changes, which
+    // reads with its defaults)
+    [InlineData("format_version: &v 4\nentry_animation:\n  volume: 35\ngift_animation:\n  enabled: true\n", 1)]
     public void Upgrade_refuses_what_it_cannot_safely_edit_line_by_line_and_leaves_the_file(string yaml, long line)
     {
         Write(yaml);
