@@ -346,7 +346,7 @@ public sealed class GiftAnimationBrowserTests
             await using var browser = await OpenAudibleAsync(h, script: Probe);
             await browser.EvaluateAsync(PlayOut);
             await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "花开");
-            await browser.EvaluateAsync("playOut()");
+            await browser.EvaluateAsync("playOut('花开')");
             await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "花开" });
             if (fails)
             {
@@ -356,15 +356,16 @@ public sealed class GiftAnimationBrowserTests
             }
             await browser.EvaluateAsync("advanceClock(500);true");
             await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[3], "星愿");
-            played.Add((await browser.EvaluateAsync("playOut()")).ToString());
+            played.Add((await browser.EvaluateAsync("playOut('星愿')")).ToString());
             Assert.Empty(browser.Errors);
         }
         Assert.Contains("burst", played[0]);
         Assert.Equal(played[0], played[1]);
     }
 
-    // playOut() plays the run just told to the page on the probe's clock, its sound on, to its end once Core's last has closed its
-    // scene: where the scene starts on the timeline and the fireworks its score hands to be played.
+    // playOut(name) plays the run just told to the page, for name, on the probe's clock, its sound on, to its end once Core's last
+    // has closed its scene: where the scene starts on the timeline and the fireworks its score hands to be played. Once the page
+    // has loaded, the clock holds until it has the run, which goes on the timeline as long after the last as the clock has moved.
     private const string PlayOut = """
         (()=>{
           const original=perform, booms=[];
@@ -372,7 +373,9 @@ public sealed class GiftAnimationBrowserTests
             booms.push(...args[2].filter(note=>note.part==='burst' || note.part==='embers').map(note=>note.part+' '+note.at.toFixed(3)));
             return original(...args);
           };
-          window.playOut=async()=>{
+          window.playOut=async name=>{
+            await advanceUntil(()=>trim!==undefined);
+            while(test?.groups.at(-1).names[0]!==name)await new Promise(r=>setTimeout(r,10));
             await advanceUntil(()=>playing && band);
             const scene=test.scenes.at(-1);
             advanceClock((scene.shown-elapsed)*1000+50);
