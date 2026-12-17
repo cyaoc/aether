@@ -100,17 +100,19 @@ public sealed partial class AetherClient
             if (rounds.TryGetValue(uid, out var round)) return round;
             round = new(uid);
             rounds.Add(uid, round);
-            round.Timer = new QuietTimer(timers, EndQuiet);
+            round.Timer = new QuietTimer(timers, () => EndWith(round));
             return round;
         }
 
-        /// <summary>Ends every round quiet by now, the one whose timer is due and those due with it, each in turn in the order
-        /// of their last gifts, and hands them to the 送礼动画 together: viewers whose rounds end at the same moment open a run
-        /// together (#436), which rounds handed over one by one would not, the first opening it before the next arrives.</summary>
-        private void EndQuiet()
+        /// <summary>Ends <paramref name="due"/>, whose timer is due, and the rounds due at that same moment, each in turn in the
+        /// order they began, and hands them to the 送礼动画 together: viewers whose rounds end at the same moment open a run
+        /// together (#436), which rounds handed over one by one would not, the first opening it before the next arrives. Told by
+        /// when each last received, not by which are quiet by now: a room connection behind on its steps runs this late, and a
+        /// round quiet by then may have a gift received in time waiting its turn behind this step.</summary>
+        private void EndWith(Round due)
         {
             List<GiftRoundEnded> ended = [];
-            foreach (var round in rounds.Values.Where(round => round.Timer.IsQuiet).OrderBy(round => round.Timer.LastReceived).ToArray())
+            foreach (var round in rounds.Values.Where(round => round.Timer.LastReceived == due.Timer.LastReceived).ToArray())
                 ended.Add(End(round));
             reports.Together(ended);
         }

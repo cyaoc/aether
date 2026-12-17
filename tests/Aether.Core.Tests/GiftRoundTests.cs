@@ -24,6 +24,47 @@ public sealed class GiftRoundTests
         Assert.Equal(7734200, round.RoomId);
     }
 
+    // A room connection behind on its steps (#436): 甲 gives at 0 ms and 乙 at 100, the check ending 甲's round is due at 3000 and
+    // runs at 3101, and the gift 乙 gave again at 3050, 2.95 s after the last, was received by then and waits its turn behind it.
+    // 乙's round is quiet by when its own check is due, not by when another's happens to run: it takes the gift and ends once.
+    [Fact]
+    public async Task A_gift_received_within_three_seconds_joins_its_round_though_another_rounds_end_runs_late_before_it_is_handled()
+    {
+        await using var h = new WatchHarness();
+        var (updates, pet) = await DesktopPetEvents.WatchAsync(h);
+        using var _ = pet;
+        await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"));
+        h.Time.Advance(TimeSpan.FromMilliseconds(100));
+        await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "b1"));
+        // A round's timer is made unarmed. Held, its check is posted when told to, as late as a room connection behind runs it.
+        h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+        h.Time.Advance(TimeSpan.FromMilliseconds(2950));
+        // Received at 3050 ms and stopped where the decoder logs it, before the step that handles it is posted.
+        var again = h.Logger.Hold = new("\"b2\"");
+        await h.Server.PushRoomMessageAsync(BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "b2"));
+        await again.Reached.Task;
+        h.Time.Advance(TimeSpan.FromMilliseconds(51));
+
+        // 甲's check, then the gift behind it, then 乙's own check, which came due at 3100.
+        h.Time.RunHeldCallbacks(1);
+        await h.Client.IdleAsync();
+        again.Release.SetResult();
+        var ended = await h.PushAndCollectAsync(updates);
+        h.Time.HoldCallbacksFor = null;
+        h.Time.RunHeldCallbacks();
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        ended.Add(await h.NextAsync(updates));
+        ended.AddRange(await h.PushAndCollectAsync(updates));
+
+        var told = new List<(long Uid, bool Ended)>();
+        while (told.Count < 5)
+            if (await pet.NextAsync<GiftRoundProgress>(DesktopPet.Gift) is var round) told.Add((round.Uid, round.Ended));
+        Assert.Multiple(
+            () => Assert.Equal([(10001L, 1500L), (20002L, 10000L)],
+                ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend))),
+            () => Assert.Equal([(10001L, false), (20002L, false), (10001L, true), (20002L, false), (20002L, true)], told));
+    }
+
     [Fact]
     public async Task A_guard_purchase_joins_the_viewers_round_and_counts_once_when_pushed_twice()
     {

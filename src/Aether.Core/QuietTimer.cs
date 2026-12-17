@@ -26,9 +26,6 @@ internal sealed class QuietTimer : IDisposable
     /// <summary>When the last was received.</summary>
     public long LastReceived { get; private set; }
 
-    /// <summary>Whether nothing was received for the window by now.</summary>
-    public bool IsQuiet => time.GetElapsedTime(LastReceived) >= window;
-
     public void Reset(long receivedAt)
     {
         LastReceived = receivedAt;
