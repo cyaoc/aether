@@ -175,7 +175,8 @@ public sealed class GiftAnimationSettingsTests
     {
         using var h = new GuiHarness();
         Directory.CreateDirectory(h.DataDirectory);
-        File.WriteAllText(Settings.FilePath(h.DataDirectory), "gift_animation: {volume: 35, fps: 60}\n");
+        // (of the current format: the upgrade to it writes the entry animation's volume over one a file from before has)
+        File.WriteAllText(Settings.FilePath(h.DataDirectory), "format_version: 5\ngift_animation: {volume: 35, fps: 60}\n");
         var page = new GiftAnimationSettingsPage(h.DataDirectory);
         var window = new Window { Content = page, Width = 1040, Height = 600 };
         window.Show();
