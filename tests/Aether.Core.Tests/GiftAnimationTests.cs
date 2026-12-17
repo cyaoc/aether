@@ -124,11 +124,13 @@ public sealed class GiftAnimationTests
         await s.H.Client.IdleAsync();
         held.Release.SetResult();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
+        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
+        var told = await pet.RoundsToldAsync(3);
         s.H.Time.Advance(TimeSpan.FromSeconds(3));
         await s.H.Client.IdleAsync();
         ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
 
-        var told = await pet.RoundsToldAsync(5);
+        told.AddRange(await pet.RoundsToldAsync(2));
         var first = await s.Page.NextAsync();
         Assert.Multiple(
             () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)], Spends(ended)),
@@ -162,11 +164,13 @@ public sealed class GiftAnimationTests
         await s.H.Client.IdleAsync();
         held.Release.SetResult();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
+        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
+        var told = await pet.RoundsToldAsync(4);
         s.H.Time.Advance(TimeSpan.FromSeconds(3));
         await s.H.Client.IdleAsync();
         ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
 
-        var told = await pet.RoundsToldAsync(6);
+        told.AddRange(await pet.RoundsToldAsync(2));
         var first = await s.Page.NextAsync();
         Assert.Multiple(
             () => Assert.Equal(viewers.Select(viewer => (viewer.Uid, 10000L)), Spends(ended)),
@@ -190,11 +194,13 @@ public sealed class GiftAnimationTests
         var ended = await s.H.PushAndCollectAsync(s.Updates, BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "again"));
         s.H.Time.HoldCallbacksFor = null;
         s.H.Time.RunHeldCallbacks();
+        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
+        var told = await pet.RoundsToldAsync(5);
         s.H.Time.Advance(TimeSpan.FromSeconds(3));
         ended.Add(await s.H.NextAsync(s.Updates));
         Assert.Equal([(10001L, 10000L), (20002L, 10000L), (20002L, 5000L)], Spends(ended));
 
-        var told = await pet.RoundsToldAsync(6);
+        told.AddRange(await pet.RoundsToldAsync(1));
         var first = await s.Page.NextAsync();
         Assert.Multiple(
             () => Assert.Equal(["甲", "乙"], first.Names),

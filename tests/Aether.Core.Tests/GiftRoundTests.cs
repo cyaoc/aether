@@ -53,11 +53,13 @@ public sealed class GiftRoundTests
         var ended = await h.PushAndCollectAsync(updates);
         h.Time.HoldCallbacksFor = null;
         h.Time.RunHeldCallbacks();
+        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
+        var told = await pet.RoundsToldAsync(4);
         h.Time.Advance(TimeSpan.FromSeconds(3));
         ended.Add(await h.NextAsync(updates));
         ended.AddRange(await h.PushAndCollectAsync(updates));
 
-        var told = await pet.RoundsToldAsync(5);
+        told.AddRange(await pet.RoundsToldAsync(1));
         Assert.Multiple(
             () => Assert.Equal([(10001L, 1500L), (20002L, 10000L)],
                 ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend))),
