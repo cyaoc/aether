@@ -56,7 +56,11 @@ internal sealed class FakeDanmakuServer : IAsyncDisposable
     }
 
     /// <summary>Pushes one room message (op 5) in a frame of its own.</summary>
-    public Task PushRoomMessageAsync(string json) => PushAsync(Packet(5, System.Text.Encoding.UTF8.GetBytes(json), 0));
+    public Task PushRoomMessageAsync(string json) => PushRoomMessagesAsync(json);
+
+    /// <summary>Pushes room messages in one frame, which Core receives at one moment and handles one after another.</summary>
+    public Task PushRoomMessagesAsync(params string[] messages) =>
+        PushAsync([.. messages.SelectMany(json => Packet(5, System.Text.Encoding.UTF8.GetBytes(json), 0))]);
 
     public async Task DisconnectAsync() =>
         await server!.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "test disconnect", stop.Token);
