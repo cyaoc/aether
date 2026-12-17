@@ -482,9 +482,10 @@ function tick(now) {
 
 function preload(value) {
   tier=value;duration=lengths[tier];rand=seeded(6199);
-  const layer=app.stage.addChild(new PIXI.Container());
+  // On the stage only once it is whole, its sky kept out of Pixi's texture cache: a build that breaks off leaves neither behind.
+  const layer=new PIXI.Container();
   layer.visible=false;
-  const bg=layer.addChild(new PIXI.Sprite(PIXI.Texture.from(night())));
+  const bg=layer.addChild(new PIXI.Sprite(PIXI.Texture.from(night(),true)));
   const frames=[lightPass(layer)];
   if(tier===60)frames.push(aurora(layer));
   let points=0;
@@ -506,6 +507,7 @@ function preload(value) {
     add(5500,i=>[rand(),rand(),rand(),i%9,rand()],meteors);
     starTide(add);
   }
+  app.stage.addChild(layer);
   scenes[tier]={layer,bg,frames,points};
 }
 
@@ -550,7 +552,9 @@ async function loadParts(tall) {
   for(const value of tiers.filter(value=>!scenes[value])){
     host.step(value);
     await new Promise(requestAnimationFrame);
-    preload(value);
+    // The shaders a build listed for the names' ink go with it when it breaks off.
+    const inks=inkShaders.length;
+    try{preload(value);}catch(error){inkShaders.length=inks;throw error;}
   }
   host.step();
   await (tuned??=loadInstruments().catch(error=>{tuned=undefined;throw error;}));
