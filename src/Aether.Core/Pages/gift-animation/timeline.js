@@ -89,6 +89,15 @@ function arrange(){
   };
 }
 
+// How far a timeline plays for now. A scene still open has lit its last batch, or will, without Core's answer to it: it plays
+// no further than where that batch's names are still lit, to where they would leave if nothing follows or to where the next
+// batch would turn them, whichever is first. Once the scene is closed the timeline plays to its end.
+function playable({scenes,total}){
+  const scene=scenes.at(-1);
+  if(!scene.open)return total;
+  return Math.min(scene.start+scene.extra+departAt[scene.tier],scene.pages.at(-1).shown+turnEvery-turnFor);
+}
+
 function mixedProgress(test,at){
   const {scenes,rounds}=test;
   const i=Math.max(0,scenes.findLastIndex(s=>s.start<=at));

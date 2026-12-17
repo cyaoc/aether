@@ -448,7 +448,7 @@ let playbackFrame;
 function run(on) {
   if(on && elapsed>=(test?.total??duration)) paint(0);
   if(playing)cancelAnimationFrame(playbackFrame);
-  playing=on;then=performance.now();nextFrame=0;
+  playing=on;then=performance.now();nextFrame=0;held=false;
   // This page owns its Pixi instance. autoStart:false still leaves the system ticker running.
   if(on){
     PIXI.Ticker.system.start();
@@ -457,7 +457,7 @@ function run(on) {
   host.run(on);
   resync();
 }
-let fps=30, nextFrame=0;
+let fps=30, nextFrame=0, held=false;
 function tick(now) {
   const lag=now-nextFrame;
   if(playing && lag>=-.5) {
@@ -466,10 +466,16 @@ function tick(now) {
     nextFrame=(lag<1 || lag>=step?now:nextFrame)+step;
     const next=elapsed+Math.max(0,now-then)*.001*speed;
     then=now;
-    band?.advance(next);
     const total=test?.total??duration;
-    paint(Math.min(next,total));
-    if(next>=total) run(false);
+    // However late the frame, a batch Core has not answered yet holds the clock where its names are still lit (playable in
+    // timeline.js), so no frame crosses its lit moment and the scene's end at once. The time it holds is dropped; the music
+    // plays on meanwhile, and joins the scene's clock again once it moves.
+    const limit=test?playable(test):total, at=Math.min(next,limit), late=held;
+    held=limit<total && next>limit;
+    band?.advance(at);
+    paint(at);
+    if(late && !held)resync();
+    if(at>=total) run(false);
   }
   if(playing)playbackFrame=requestAnimationFrame(tick);
 }

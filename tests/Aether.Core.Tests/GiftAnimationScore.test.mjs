@@ -172,3 +172,21 @@ for (const mode of ['original', 'relay', 'peaks', 'in order'])
         assert.deepEqual(banner(page), [...lines(k), since(k, (a, b) => a[0] === b[0]), since(k, (a, b) => a.join() === b.join())], mode + ' batch ' + k);
     }
   });
+
+// Until Core has answered the batch lit last, a run plays no further than where that batch's names are still lit, however late
+// a frame comes: to where they would leave if nothing follows, or to where the next batch would turn them, whichever is first.
+test('a run plays no further than its lit names until its last batch is answered', () => {
+  const page = score().page, near = (at, expected) => assert.ok(Math.abs(at - expected) < 1e-9, at + ' is not ' + expected);
+  const solo = page.arrange();
+  solo.begin(30, names(1));
+  near(page.playable(solo.timeline), 4.13);
+  solo.last();
+  near(page.playable(solo.timeline), 5);
+  const several = page.arrange();
+  several.begin(30, names(10));
+  near(page.playable(several.timeline), 3.14 + 2.1);
+  several.batch(30, names(3));
+  near(page.playable(several.timeline), 5.64 + 2.1);
+  several.batch(40, names(1));
+  near(page.playable(several.timeline), several.timeline.scenes[1].start + 5.11);
+});

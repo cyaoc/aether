@@ -107,7 +107,8 @@ public sealed class GiftAnimationBrowserTests
     }
 
     /// <summary>The test play of <paramref name="tier"/> just told to the page, played on the probe's clock: it starts and ends
-    /// transparent, draws frames.txt's frames of <paramref name="view"/> at the single viewer's moments and leaves the page still.</summary>
+    /// transparent, draws frames.txt's frames of <paramref name="view"/> at the single viewer's moments and leaves the page still.
+    /// Once its name is lit the clock waits for Core's answer, which a streaming software has within a frame or two.</summary>
     private static async Task AssertSoloAsync(ChromeBrowser browser, string view, GiftTier tier)
     {
         var run = await browser.EvaluateAsync($$"""
@@ -115,13 +116,14 @@ public sealed class GiftAnimationBrowserTests
               await advanceUntil(()=>playing);
               const canvas=document.querySelector('canvas'), blank=()=>readFrame(canvas).every((v,i)=>i%4!==3 || v===0);
               advanceClock(0);
-              const first=blank(), lines=[], drawn=[];
+              const first=blank(), lines=[], drawn=[], scene=test.scenes.at(-1);
               let head=0;
               for(const [label,at] of soloMoments({{tier}}).sort((a,b)=>a[1]-b[1])){
                 advanceClock((at-head)*1000);
                 head=at;
                 drawn.push(!blank());
                 lines.push(['{{view}} clear solo-{{tier}}',label,at.toFixed(3),frameHash(canvas)].join(' '));
+                while(elapsed>=scene.shown && scene.open)await new Promise(r=>setTimeout(r,10));
               }
               advanceClock((lengths[{{tier}}]-head)*1000+50);
               return {lines,first,drawn:drawn.every(Boolean),last:blank(),still:!playing && pendingFrames()===0};
@@ -360,6 +362,44 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
+    // A frame so late that it crosses the lit name and the scene's end at once, as a streaming software starved of frames draws
+    // it: the page lights the name and holds it there, still lit, until Core answers. Then it turns to the batch that waited,
+    // which a late frame lights and holds the same way, or plays its exit; the time it held is dropped, and its music joins the
+    // scene's clock again there.
+    [Theory]
+    [InlineData(false, "lit,ended")]
+    [InlineData(true, "lit,lit,ended")]
+    public async Task A_frame_late_past_the_scenes_end_holds_the_lit_name_until_core_answers(bool another, string reported)
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.enabled", "true"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAudibleAsync(h, script: Probe + Recorder);
+        End(h, 10000, "先送");
+        await browser.EvaluateAsync(LateFrames);
+        if (another) End(h, 10000, "后送");
+        await h.Client.IdleAsync();
+        foreach (var lit in reported.Split(',')[..^1].Select((_, i) => string.Join(',', Enumerable.Repeat("lit", i + 1))))
+        {
+            var held = await browser.EvaluateAsync("lateFrame()");
+            Assert.Equal((lit, true, true), (held.GetProperty("events").GetString(), held.GetProperty("playing").GetBoolean(), held.GetProperty("lit").GetBoolean()));
+            var next = await browser.EvaluateAsync("answered()");
+            Assert.Equal(1 / 30.0, next.GetProperty("moved").GetDouble(), 6);
+            Assert.Equal(next.GetProperty("at").GetDouble(), Assert.Single(next.GetProperty("joined").EnumerateArray()).GetDouble(), 6);
+        }
+        var end = await browser.EvaluateAsync("""
+            (()=>{
+              advanceClock((test.total-elapsed+.1)*1000);
+              return {events:reports.map(report=>report.event).join(),ended:reports.at(-1).at,total:test.total,still:!playing && pendingFrames()===0};
+            })()
+            """);
+        Assert.Equal((reported, true), (end.GetProperty("events").GetString(), end.GetProperty("still").GetBoolean()));
+        Assert.Equal(end.GetProperty("total").GetDouble(), end.GetProperty("ended").GetDouble(), 6);
+        await results.WaitAsync(_ => results.Items.Count(update => update.State == PlaybackState.Completed) == (another ? 2 : 1));
+        Assert.DoesNotContain(results.Items, update => update.State is PlaybackState.Failed or PlaybackState.NoReport or PlaybackState.Skipped);
+        Assert.Empty(browser.Errors);
+    }
+
     // The same notes at either frame rate, the saved volume of 100 at full gain; each on a page of its own, as a run coming soon
     // after another goes on with its beat.
     [Fact]
@@ -391,11 +431,9 @@ public sealed class GiftAnimationBrowserTests
 
     /// <summary>The 送礼动画页 opened and clicked. A streaming software lets the page play sound unasked; a click lets headless
     /// Chrome play it too.</summary>
-    private static async Task<ChromeBrowser> OpenAudibleAsync(WatchHarness h, int width = 1920, int height = 1080)
+    private static async Task<ChromeBrowser> OpenAudibleAsync(WatchHarness h, int width = 1920, int height = 1080, string script = "")
     {
-        var browser = new ChromeBrowser();
-        await browser.OpenAsync(h.DataDirectory, h.Client.WebService.Status.GiftAnimationAddress, width, height);
-        await Eventually.TrueAsync(() => h.Client.WebService.Status.GiftAnimationConnections == 1);
+        var browser = await OpenAsync(h, script, width, height);
         foreach (var type in new[] { "mousePressed", "mouseReleased" })
             await browser.CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
         return browser;
@@ -407,6 +445,33 @@ public sealed class GiftAnimationBrowserTests
         window.reports=[];
         const send=fetch.bind(window);
         window.fetch=(url,init)=>{ reports.push({...JSON.parse(init.body),at:elapsed}); return send(url,init); };
+        """;
+
+    // The run just told to the page, playing with its sound on the probe's clock, 3 s in, before its name is lit. lateFrame() is
+    // one frame from where the run is to past the end of its scene as it stands: what the page has reported by then, and whether
+    // it still plays with the names of its last batch lit. answered() waits for Core's answer to the batch lit and draws the
+    // next frame: how far the clock moved, the moment it is at, and where the music joined it since.
+    private const string LateFrames = """
+        (async()=>{
+          await advanceUntil(()=>playing && sound.state==='running');
+          window.joined=[];
+          const original=concert;
+          concert=(ctx,groups,options)=>{joined.push(options.offset);return original(ctx,groups,options);};
+          advanceClock((3-elapsed)*1000);
+          window.lateFrame=()=>{
+            const scene=test.scenes.at(-1), ink=caption.shader.resources.ink.uniforms;
+            advanceClock((scene.end-elapsed+.1)*1000);
+            return {events:reports.map(report=>report.event).join(),playing,lit:elapsed>scene.pages.at(-1).shown && ink.uDepart<1e-6 && ink.uFade===0};
+          };
+          window.answered=async()=>{
+            const scene=test.scenes.at(-1), pages=scene.pages.length, before=joined.length;
+            while(scene.open && scene.pages.length===pages)await new Promise(r=>setTimeout(r,10));
+            const from=elapsed;
+            advanceClock(1000/30);
+            return {moved:elapsed-from,at:elapsed,joined:joined.slice(before)};
+          };
+          return true;
+        })()
         """;
 
     // Every text the page writes on a canvas, in order.
