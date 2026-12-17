@@ -300,7 +300,8 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
                 // Gifts received while the request was in flight start the next round.
                 round.Item = round.Item with { Id = Interlocked.Increment(ref nextId) };
                 round.Queued = false;
-                round.Timer.Check();
+                // Their quiet may have come in flight and queued nothing: it is waited out again from the last of them.
+                round.Timer.Reset(round.Timer.LastReceived);
             }
             return BlindBoxResult.Of(item.Uid, item.Nickname, done);
         }

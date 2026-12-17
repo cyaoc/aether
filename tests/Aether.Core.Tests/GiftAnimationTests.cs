@@ -207,6 +207,42 @@ public sealed class GiftAnimationTests
             () => Assert.Equal([(10001L, false), (20002L, false), (10001L, true), (20002L, true), (20002L, false), (20002L, true)], told));
     }
 
+    // 甲 gives at 0 ms and 乙 at 1 (#436), and the check ending 甲's round, due at 3000 ms, comes only after 乙's, due at 3001, as
+    // a room connection behind may post it; `amidFrame`, both come due while a frame received at 2999 ms is handled. Whichever
+    // ends 乙's round ends 甲's first, as it was due first, and apart: 甲 alone opens the run. 甲's check, once it comes, ends nothing.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rounds_end_in_the_order_they_were_due_however_late_the_check_of_the_earlier_comes(bool amidFrame)
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Viewer(10001, "甲"));
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await s.PushAsync(Viewer(20002, "乙"));
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(2998));
+        var held = amidFrame ? s.H.Logger.Hold = new("WATCHED_CHANGE") : null;
+        if (held is not null)
+        {
+            await s.H.Server.PushRoomMessageAsync("""{"cmd":"WATCHED_CHANGE","data":{"num":1}}""");
+            await held.Reached.Task;
+        }
+        // A round's timer is made unarmed: held, 甲's check waits to be posted, and 乙's, due a millisecond later, is not held.
+        s.H.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        s.H.Time.HoldCallbacksFor = null;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await s.H.Client.IdleAsync();
+        held?.Release.SetResult();
+        var ended = await s.H.PushAndCollectAsync(s.Updates);
+        s.H.Time.RunHeldCallbacks();
+        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
+
+        var first = await s.Page.NextAsync();
+        Assert.Multiple(
+            () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)], Spends(ended)),
+            () => Assert.Equal(["甲"], first.Names));
+    }
+
     private static IEnumerable<(long Uid, long Spend)> Spends(IEnumerable<WatchUpdate> ended) =>
         ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend));
 

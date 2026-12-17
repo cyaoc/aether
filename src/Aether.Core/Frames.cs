@@ -1,14 +1,17 @@
 namespace Aether.Core;
 
-/// <summary>Part of a room connection region's state (ADR 0017): its timers, and the frame being handled, from the step the
-/// receive loop queues as it stamps one until all of it is handled or it is cut short. Each message is a step of its own, and
-/// a step in between sees half a frame: a <see cref="QuietTimer"/> checked or reset amid one is checked again once it is all
-/// in, and a 盲盒播报 takes no boxes amid one (<see cref="SendQueue.TakeTurn"/>). A frame handled late would otherwise end a
-/// round, or announce it, without the gift of it that the frame brings (#436).</summary>
+/// <summary>Part of a room connection region's state (ADR 0017): its timers, the <see cref="QuietTimer"/>s waiting out their
+/// window, and the frame being handled, from the step the receive loop queues as it stamps one until all of it is handled or it
+/// is cut short. Each message is a step of its own, and a step in between sees half a frame: a quiet timer checked or reset amid
+/// one is checked again once it is all in, and a 盲盒播报 takes no boxes amid one (<see cref="SendQueue.TakeTurn"/>). A frame
+/// handled late would otherwise end a round, or announce it, without the gift of it that the frame brings (#436). However late
+/// their checks come, quiet timers end in the order they were due.</summary>
 internal sealed class Frames(StepTimers timers)
 {
+    // Reset and neither over nor disposed since: the rounds going on.
+    private readonly List<QuietTimer> waiting = [];
     // Checked or reset amid the frame being handled.
-    private readonly List<QuietTimer> checks = [];
+    private readonly HashSet<QuietTimer> checks = [];
     private TaskCompletionSource? ended;
 
     public StepTimers Timers => timers;
@@ -21,19 +24,50 @@ internal sealed class Frames(StepTimers timers)
 
     public void Begin() => Handling = true;
 
-    /// <summary>Checks <paramref name="timer"/> again once the frame is all in.</summary>
-    public void Defer(QuietTimer timer)
+    /// <summary>Has <paramref name="timer"/>, just reset, wait out its window, and checks it.</summary>
+    public void Watch(QuietTimer timer)
     {
-        if (!checks.Contains(timer)) checks.Add(timer);
+        if (!waiting.Contains(timer)) waiting.Add(timer);
+        Check(timer);
     }
+
+    public void Forget(QuietTimer timer) => waiting.Remove(timer);
+
+    /// <summary>Ends <paramref name="timer"/> once its window is over, after the waiting ones due before it.</summary>
+    public void Check(QuietTimer timer) => Check(timer, timers.Time.GetTimestamp());
 
     public void End()
     {
         Handling = false;
-        // The earliest due first, so rounds the frame held up end in the order they were due (#436).
-        foreach (var timer in checks.OrderBy(timer => timer.Remaining)) timer.Check();
+        // One moment for all, so the order they were due in does not shift as the clock moves on.
+        var now = timers.Time.GetTimestamp();
+        foreach (var timer in checks.OrderBy(timer => timer.RemainingAt(now))) Check(timer, now);
         checks.Clear();
         ended?.SetResult();
         ended = null;
+    }
+
+    private void Check(QuietTimer timer, long now)
+    {
+        // A check posted before the timer was over or disposed still runs while the region does.
+        if (!waiting.Contains(timer)) return;
+        if (Handling)
+        {
+            checks.Add(timer);
+            return;
+        }
+        var remaining = timer.RemainingAt(now);
+        if (remaining > TimeSpan.Zero) timer.Arm(remaining);
+        else EndDue(now, remaining);
+    }
+
+    /// <summary>Ends the waiting timers with at most <paramref name="remaining"/> left at <paramref name="now"/>, the earliest due
+    /// first: a round whose check is late still ends before one due after it (#436). None due later, as such a round may have a
+    /// gift received in time waiting its turn behind this step.</summary>
+    private void EndDue(long now, TimeSpan remaining)
+    {
+        foreach (var timer in waiting.Where(timer => timer.RemainingAt(now) <= remaining).OrderBy(timer => timer.RemainingAt(now)).ToArray())
+            // One that ended with another, as rounds last given at the same moment do, is gone by its turn.
+            if (waiting.Remove(timer)) timer.End();
     }
 }
