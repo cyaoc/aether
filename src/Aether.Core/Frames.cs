@@ -7,7 +7,7 @@ namespace Aether.Core;
 /// round, or announce it, without the gift of it that the frame brings (#436).</summary>
 internal sealed class Frames(StepTimers timers)
 {
-    // Checked or reset amid the frame being handled, in that order.
+    // Checked or reset amid the frame being handled.
     private readonly List<QuietTimer> checks = [];
     private TaskCompletionSource? ended;
 
@@ -30,7 +30,8 @@ internal sealed class Frames(StepTimers timers)
     public void End()
     {
         Handling = false;
-        foreach (var timer in checks) timer.Check();
+        // The earliest due first, so rounds the frame held up end in the order they were due (#436).
+        foreach (var timer in checks.OrderBy(timer => timer.Remaining)) timer.Check();
         checks.Clear();
         ended?.SetResult();
         ended = null;

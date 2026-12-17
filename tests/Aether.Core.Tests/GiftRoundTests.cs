@@ -66,6 +66,28 @@ public sealed class GiftRoundTests
             () => Assert.Equal([(10001L, false), (20002L, false), (20002L, false), (10001L, true), (20002L, true)], told));
     }
 
+    // Two rounds come due while a frame is handled late (#436): 甲 gives at 0 s, due to end at 3; 乙 gives at 2.8 s in a frame the
+    // room connection stops in after that gift until 5.9 s, so 乙's round, due at 5.8, waits for the frame's end before 甲's check
+    // does. Once the frame is all in they end in the order they were due: 甲's, then 乙's.
+    [Fact]
+    public async Task Rounds_due_while_a_frame_is_handled_end_in_the_order_they_were_due_once_it_is_all_in()
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.LoginAsync();
+        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
+        await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"));
+        h.Time.Advance(TimeSpan.FromMilliseconds(2800));
+        var held = h.Logger.Hold = new("\"b2\"");
+        await h.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b1"),
+            BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b2"));
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromMilliseconds(3100));
+        await h.Client.IdleAsync();
+        held.Release.SetResult();
+        var ended = await h.PushAndCollectAsync(updates);
+        Assert.Equal([10001L, 20002L], ended.Select(update => Assert.IsType<GiftRoundEnded>(update).Uid));
+    }
+
     // A round waits for the rest of the frame that brought its gift (#436), and here the rest never comes: held up for a minute
     // after 甲's gift, the room connection has idled out by the time it gets to the frame's second message. The frame ends there,
     // so 甲's round, quiet for longer than three seconds, ends before the reconnect, not never.

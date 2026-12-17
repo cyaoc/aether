@@ -32,6 +32,9 @@ internal sealed class QuietTimer : IDisposable
     /// alone: however late its check runs, or whether it has.</summary>
     public bool IsOverBy(long receivedAt) => time.GetElapsedTime(LastReceived, receivedAt) >= window;
 
+    /// <summary>How long until the window is over from now, none or less once it is.</summary>
+    public TimeSpan Remaining => window - time.GetElapsedTime(LastReceived);
+
     public void Reset(long receivedAt)
     {
         LastReceived = receivedAt;
@@ -47,7 +50,7 @@ internal sealed class QuietTimer : IDisposable
             frames.Defer(this);
             return;
         }
-        var remaining = window - time.GetElapsedTime(LastReceived);
+        var remaining = Remaining;
         if (remaining > TimeSpan.Zero) timer.Change(remaining, Timeout.InfiniteTimeSpan);
         else quiet();
     }
