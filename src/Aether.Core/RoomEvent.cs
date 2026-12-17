@@ -9,6 +9,6 @@ internal sealed record TransportDisconnected : RoomEvent;
 
 internal sealed record RoomConnectionEnded : RoomEvent;
 
-/// <summary>Every message of one frame has been handled, each in its step: what they reset counts its quiet from here
-/// (<see cref="QuietTimer.Taken"/>).</summary>
-internal sealed record FrameTaken : RoomEvent;
+/// <summary>Every message of one frame has been handled, each in its step, or the frame was cut short: what its messages reset
+/// may end its quiet from here on (<see cref="QuietTimer.EndFrame"/>).</summary>
+internal sealed record FrameEnded : RoomEvent;

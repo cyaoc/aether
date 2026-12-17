@@ -180,9 +180,9 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
 
     /// <summary>The frame is all in: the 一轮盲盒 its boxes joined wait out their quiet, or, the frame handled that late, are
     /// queued now.</summary>
-    public void Taken()
+    public void EndFrame()
     {
-        foreach (var round in rounds.Values) round.Timer.Taken();
+        foreach (var round in rounds.Values) round.Timer.EndFrame();
     }
 
     /// <summary>Counts and clears pending queries, welcomes and rounds, including rounds still waiting for silence.</summary>

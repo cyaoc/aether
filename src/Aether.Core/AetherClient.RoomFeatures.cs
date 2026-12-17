@@ -74,8 +74,8 @@ public sealed partial class AetherClient
             }
             // The frame is all in: the rounds its gifts joined wait out their three seconds, or, the frame handled that late, end
             // now, together.
-            if (e is FrameTaken)
-                foreach (var round in rounds.Values.ToArray()) round.Timer.Taken();
+            if (e is FrameEnded)
+                foreach (var round in rounds.Values.ToArray()) round.Timer.EndFrame();
             if (e is not DanmakuProtocol.GiftsReceived received) return;
             var fresh = received.Gifts.Where(gift => gift.Tid is not { } tid || tids.Add(tid)).ToArray();
             foreach (var guard in fresh.Where(gift => gift.GuardLevel > 0))
@@ -177,7 +177,7 @@ public sealed partial class AetherClient
     {
         public void Handle(RoomEvent e)
         {
-            if (e is FrameTaken) sendQueue.Taken();
+            if (e is FrameEnded) sendQueue.EndFrame();
             // ponytail: a synchronous SQLite write in a step the receive loop waits for (busy waits up to Microsoft.Data.Sqlite's
             // 30 s command timeout, well inside the 60 s idle deadline); hand it to a background writer if a room ever stalls on it.
             if (e is DanmakuProtocol.GiftsReceived { Gifts: var gifts, ReceivedTimestamp: var receivedAt, PeriodOf: var periodOf })
@@ -259,8 +259,8 @@ public sealed partial class AetherClient
                     End();
                     silence.Reset(received.ReceivedTimestamp);
                     break;
-                case FrameTaken:
-                    silence.Taken();
+                case FrameEnded:
+                    silence.EndFrame();
                     break;
                 case TransportDisconnected:
                     End();

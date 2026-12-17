@@ -242,7 +242,7 @@ public sealed partial class AetherClient
                         }
                     }
                     // Also of a frame cut short: what its messages reset would otherwise wait for an end that never comes.
-                    finally { await region.Run(s => s.Handle(new FrameTaken())); }
+                    finally { await region.Run(s => s.Handle(new FrameEnded())); }
                 }
             }
             finally
