@@ -202,7 +202,10 @@ public sealed class WelcomeTests
         await DanmakuAsync(h, updates);
         await NextSendAsync(sent);
         await h.WaitForLogAsync(LogLevel.Information, "发送弹幕成功：回复");
+        // The 30 s the sending loop then waits for 甲 is armed before the clock moves; the heartbeat's, also 30 s, already was.
+        var waits = h.Time.TimerCount(TimeSpan.FromSeconds(30));
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(nickname: "甲"));
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30), waits + 1);
         h.Time.Advance(TimeSpan.FromMilliseconds(100));
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(uid: 20002, nickname: "乙"));
         h.Time.Advance(TimeSpan.FromMilliseconds(29890));
