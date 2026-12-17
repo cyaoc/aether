@@ -416,46 +416,72 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
-    // A scene's build breaks off as the page loads, and again for each of the next two runs (#436): each attempt fails the run
-    // that waited for it and leaves nothing of itself on the page. The run after builds that scene and those after it, the one
-    // before it built once, and plays; the page then holds the layers, the shaders drawing the names' ink and the textures Pixi
-    // keeps that a page loaded with nothing breaking holds, and as many listeners on the paper the names are inked on, which
-    // the caption and every ink shader read.
+    // A scene's build breaks off as the page loads, and again for each of the next two runs (#436): 蝶恋星月, at the cloud after
+    // the first of its that draws the ink. The run after builds that scene and those after it, the one before it built once.
     [Fact]
-    public async Task A_scene_whose_build_breaks_off_leaves_nothing_behind_for_the_run_that_builds_it()
+    public Task A_scene_whose_build_breaks_off_leaves_nothing_behind_for_the_run_that_builds_it() => AssertBreaksLeaveNothingBehindAsync("""
+        (()=>{
+          const build=preload, made=cloud;
+          let inks;
+          preload=value=>{inks=inkShaders.length;build(value);};
+          cloud=(...rest)=>{
+            if(breaks && tier===40 && inkShaders.length>inks){breaks--;throw new Error('场景搭建失败');}
+            return made(...rest);
+          };
+          return true;
+        })()
+        """, "场景搭建失败", "30,40,40,40,40,50,60");
+
+    // The lettering breaks off as it mounts, once every scene is built, as the page loads and again for each of the next two runs
+    // (#436). The run after builds no scene again.
+    [Fact]
+    public Task A_title_whose_mounting_breaks_off_leaves_nothing_behind_for_the_run_that_mounts_it() => AssertBreaksLeaveNothingBehindAsync("""
+        (()=>{
+          const add=app.stage.addChild;
+          app.stage.addChild=function(child,...rest){
+            if(breaks && child instanceof PIXI.Mesh){breaks--;throw new Error('艺术字挂载失败');}
+            return add.call(this,child,...rest);
+          };
+          return true;
+        })()
+        """, "艺术字挂载失败", "30,40,50,60");
+
+    /// <summary>A part of the load breaks off for <paramref name="reason"/> as the page loads, and again for each of the next two
+    /// runs, as <paramref name="breaking"/> breaks it while window.breaks is above 0: each attempt fails the run that waited for
+    /// it and leaves nothing of itself on the page. The run after loads what is still missing, the scenes built in all being
+    /// <paramref name="builds"/>, and plays; the page then holds the layers, the shaders drawing the names' ink and the textures
+    /// Pixi keeps that a page loaded with nothing breaking holds, and as many listeners on the paper the names are inked on,
+    /// which the caption and every ink shader read, and on the empty texture each title's shader is made with.</summary>
+    private static async Task AssertBreaksLeaveNothingBehindAsync(string breaking, string reason, string builds)
     {
-        const string held = "[app.stage.children.length,inkShaders.length,PIXI.Cache._cache.size,caption.texture.source.listenerCount('change')].join()";
+        const string held = "[app.stage.children.length,inkShaders.length,PIXI.Cache._cache.size,caption.texture.source.listenerCount('change'),"
+            + "PIXI.Texture.EMPTY.source.listenerCount('change')].join()";
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         await using var browser = await OpenAsync(h, Probe);
-        // Before the page's first frame, which it waits for to build its first scene: 蝶恋星月 breaks off three times, at the cloud
-        // after the first of its that draws the ink.
+        // Before the page's first frame, which it waits for to build its first scene.
         await browser.EvaluateAsync("""
             (()=>{
-              const build=preload, made=cloud;
-              let inks;
+              const build=preload;
               window.builds=[];window.breaks=3;
-              preload=value=>{builds.push(value);inks=inkShaders.length;build(value);};
-              cloud=(...rest)=>{
-                if(breaks && tier===40 && inkShaders.length>inks){breaks--;throw new Error('场景搭建失败');}
-                return made(...rest);
-              };
+              preload=value=>{builds.push(value);build(value);};
               return true;
             })()
             """);
+        await browser.EvaluateAsync(breaking);
         await browser.EvaluateAsync("advanceUntil(()=>breaks===2).then(()=>true)");
         foreach (var left in new[] { 1, 0 })
         {
             await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "失败的一场");
             await browser.EvaluateAsync($"advanceUntil(()=>breaks==={left}).then(()=>true)");
-            await results.WaitAsync(_ => results.Items.Count(update => update is { State: PlaybackState.Failed, Reason: "场景搭建失败" }) == 2 - left);
+            await results.WaitAsync(_ => results.Items.Count(update => update.State == PlaybackState.Failed && update.Reason == reason) == 2 - left);
         }
         await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
         await AssertSoloAsync(browser, "wide", GiftTier.All[0]);
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "月落星河" });
         var after = (await browser.EvaluateAsync(held)).GetString();
-        Assert.Equal("30,40,40,40,40,50,60", (await browser.EvaluateAsync("builds.join()")).GetString());
+        Assert.Equal(builds, (await browser.EvaluateAsync("builds.join()")).GetString());
         Assert.Empty(browser.Errors);
 
         // (the page again, nothing breaking)

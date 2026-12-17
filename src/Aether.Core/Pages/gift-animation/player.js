@@ -285,7 +285,8 @@ function makeTitle() {
       light*=smoothstep(4.9,5.38,uTime)*(1.-smoothstep(5.51,5.97,uTime))*step(mirror,0.);
       gl_FragColor=ink+vec4(1.,.85,.54,1.)*light*uGlint;
     }`},resources:{uInk:PIXI.Texture.EMPTY.source,ink:{uInkScale:{value:.5,type:'f32'},uGlint:{value:1,type:'f32'},uPage:{value:pageBox,type:'vec2<f32>'},uTime:{value:0,type:'f32'},uSpan:{value:0,type:'f32'},uFade:{value:0,type:'f32'},uWater:{value:0,type:'f32'},uDepart:{value:0,type:'f32'},uSweep:{value:new Float32Array(designSweep),type:'vec2<f32>'}}}});
-  return app.stage.addChild(new PIXI.Mesh({geometry,shader}));
+  // The shader goes with a title that breaks off as it mounts, and lets go of the empty texture it was made with.
+  try{return app.stage.addChild(new PIXI.Mesh({geometry,shader}));}catch(error){shader.destroy();throw error;}
 }
 
 // Low-frequency light behind the point clouds also gives the transparent version contrast.
