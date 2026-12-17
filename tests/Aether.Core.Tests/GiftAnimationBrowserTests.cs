@@ -594,8 +594,8 @@ public sealed class GiftAnimationBrowserTests
 
     // The run just told to the page, playing with its sound on the probe's clock, 3 s in, before its name is lit. lateFrame() is
     // one frame from where the run is to past the end of its scene as it stands: what the page has reported by then, and whether
-    // it still plays with the names of its last batch lit. answered() waits for Core's answer to the batch lit and draws the
-    // next frame: how far the clock moved, the moment it is at, and where the music joined it since.
+    // it still plays with the names of its last batch lit. answered() waits for Core's answer to the batch lit, which may have
+    // come already, and draws the next frame: how far the clock moved, the moment it is at, and where the music joined it since.
     private const string LateFrames = """
         (async()=>{
           await advanceUntil(()=>playing && sound.state==='running');
@@ -605,12 +605,13 @@ public sealed class GiftAnimationBrowserTests
           advanceClock((3-elapsed)*1000);
           window.lateFrame=()=>{
             const scene=test.scenes.at(-1), ink=caption.shader.resources.ink.uniforms;
+            window.told=scene.pages.length;
             advanceClock((scene.end-elapsed+.1)*1000);
             return {events:reports.map(report=>report.event).join(),playing,lit:elapsed>scene.pages.at(-1).shown && ink.uDepart<1e-6 && ink.uFade===0};
           };
           window.answered=async()=>{
-            const scene=test.scenes.at(-1), pages=scene.pages.length, before=joined.length;
-            while(scene.open && scene.pages.length===pages)await new Promise(r=>setTimeout(r,10));
+            const scene=test.scenes.at(-1), before=joined.length;
+            while(scene.open && scene.pages.length===told)await new Promise(r=>setTimeout(r,10));
             const from=elapsed;
             advanceClock(1000/30);
             return {moved:elapsed-from,at:elapsed,joined:joined.slice(before)};
