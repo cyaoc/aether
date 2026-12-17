@@ -1172,6 +1172,8 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("log:\n  ?\n    future\n  : true\n", Marked + "log:\n  ?\n    future\n  : true\n  retention_days: 14\n")]
     [InlineData("?\n  future\n: true\n", Marked + "?\n  future\n: true\nlog:\n  retention_days: 14\n")]
     [InlineData("log:\n  level: Debug\n?\n  future\n: true\n", Marked + "log:\n  level: Debug\n  retention_days: 14\n?\n  future\n: true\n")]
+    // (before the next group, whose key is empty: no name tells where it is written)
+    [InlineData("log:\n  level: >-\n    Debug\n?\n: true\n", Marked + "log:\n  level: >-\n    Debug\n  retention_days: 14\n?\n: true\n")]
     [InlineData("log:\u0085  level: Debug\u0085future: true\u0085", MarkedComment + "\u0085format_version: 5\u0085\u0085log:\u0085  level: Debug\u0085  retention_days: 14\u0085future: true\u0085")]
     [InlineData("log:\u2028  level: Debug\u2028future: true\u2028", MarkedComment + "\u2028format_version: 5\u2028\u2028log:\u2028  level: Debug\u2028  retention_days: 14\u2028future: true\u2028")]
     [InlineData("log:\u2029  level: Debug\u2029future: true\u2029", MarkedComment + "\u2029format_version: 5\u2029\u2029log:\u2029  level: Debug\u2029  retention_days: 14\u2029future: true\u2029")]

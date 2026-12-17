@@ -186,10 +186,10 @@ public sealed partial class Settings
     /// has the place of its anchor, the last of its name before the alias, as YAML lets a name be anchored again; so the key is
     /// the alias among the group's own keys whose anchor that is. YamlDotNet ends a collection node where it starts, so the
     /// group's own are told by depth. A key written where its node is stands on the line of its name, which its tag or anchor may
-    /// come a line above. Null for a key it cannot place.</summary>
+    /// come a line above; an empty key has no name, and is where its node is. Null for a key it cannot place.</summary>
     internal static Mark? WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key)
     {
-        var name = tokens.OfType<Tokens.Scalar>().First(token => Within(token, key)).Start;
+        var name = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Within(token, key))?.Start ?? key.Start;
         if (key.Anchor.IsEmpty) return name;
         var depth = 0;
         for (var i = tokens.FindIndex(token => token.Start.Index >= group.Start.Index); i < tokens.Count; i++)
