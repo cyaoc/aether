@@ -330,6 +330,38 @@ public sealed class GiftAnimationBrowserTests
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "下一场" });
     }
 
+    // A load that fails with Pixi already up, unlike the one above, which stops at the page's own look for WebGL before it: the
+    // instruments do not decode as the page loads, nor for the run that then loads again. That run fails for that reason and the
+    // page asks for no frame; the next run loads what is missing, Pixi not among it, and draws the design package's frames.
+    [Fact]
+    public async Task A_run_fails_as_the_instruments_do_not_decode_and_the_next_loads_only_them_and_plays()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, Probe + """
+
+            window.decodes=0;
+            window.failDecode=true;
+            const decode=BaseAudioContext.prototype.decodeAudioData;
+            BaseAudioContext.prototype.decodeAudioData=function(...rest){
+              decodes++;
+              return failDecode ? Promise.reject(new Error('音色解码失败')) : decode.apply(this,rest);
+            };
+            """);
+        await browser.EvaluateAsync("advanceUntil(()=>decodes===1).then(()=>true)");
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "失败的一场");
+        await results.WaitAsync(update => update.State == PlaybackState.Failed);
+        Assert.Equal("音色解码失败", results.Items.Single(update => update.State == PlaybackState.Failed).Reason);
+        Assert.Equal("2,0,false", (await browser.EvaluateAsync("[decodes,pendingFrames(),PIXI.Ticker.system.started].join()")).GetString());
+        await browser.EvaluateAsync("failDecode=false;true");
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+        await AssertSoloAsync(browser, "wide", GiftTier.All[0]);
+        await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "月落星河" });
+        Assert.Equal(3, (await browser.EvaluateAsync("decodes")).GetInt32());
+        Assert.Empty(browser.Errors);
+    }
+
     // The browser takes the canvas's WebGL context away mid-run: nothing is drawn from then on, so the run has failed, not
     // played, and the page stops. With the context back, the next run draws the frames of the design package.
     [Fact]

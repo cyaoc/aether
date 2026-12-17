@@ -541,35 +541,47 @@ function setView(tall) {
   if(bg){setName();paint(elapsed);}
 }
 
+// The scenes, the instruments and the lettering, on Pixi once it has started. What a load made stays, so the load after one
+// that failed makes only what is still missing.
+let started, tuned;
+async function loadParts(tall) {
+  await document.fonts.load('154px WenKai').catch(()=>{});
+  const tiers=Object.keys(lengths).map(Number);
+  for(const value of tiers.filter(value=>!scenes[value])){
+    host.step(value);
+    await new Promise(requestAnimationFrame);
+    preload(value);
+  }
+  host.step();
+  await (tuned??=loadInstruments().catch(error=>{tuned=undefined;throw error;}));
+  sharedSky??=app.stage.addChildAt(new PIXI.Sprite(scenes[50].bg.texture),0);
+  caption??=makeTitle();
+  trim??=makeTitle();
+  trim.texture=PIXI.Texture.from(trimPaper);
+  trim.shader.resources.uInk=trim.texture.source;
+  setView(tall);
+  // Draw under the loading cover so shader compilation and uploads happen before the first gift.
+  for(const value of tiers){
+    activate(value);setName();
+    if(tier===60)paint(4.32); // The crown wave ends before the first firework.
+    paint(tier===60?5.25:duration*.67);
+  }
+}
+
 // host gets step(tier) before each scene loads and step() before the instruments, frame(at,state,begin) after each frame,
 // and run(on) when playback starts or stops.
 const giftPlayer={
   async load(canvas,tall,owner) {
     host=owner;
-    await app.init({canvas,width:1920,height:1080,preference:'webgl',backgroundAlpha:0,autoStart:false,resolution:1});
-    await document.fonts.load('154px WenKai').catch(()=>{});
-    const tiers=Object.keys(lengths).map(Number);
-    for(const value of tiers){
-      host.step(value);
-      await new Promise(requestAnimationFrame);
-      preload(value);
+    // Pixi starts once: the same application started again throws.
+    started??=app.init({canvas,width:1920,height:1080,preference:'webgl',backgroundAlpha:0,autoStart:false,resolution:1});
+    try{
+      await started;
+      await loadParts(tall);
+    }finally{
+      // Asleep until the first run, as after each, and after a load that failed, which left Pixi's ticker running.
+      run(false);
     }
-    host.step();
-    await loadInstruments();
-    sharedSky=app.stage.addChildAt(new PIXI.Sprite(scenes[50].bg.texture),0);
-    caption=makeTitle();
-    trim=makeTitle();
-    trim.texture=PIXI.Texture.from(trimPaper);
-    trim.shader.resources.uInk=trim.texture.source;
-    setView(tall);
-    // Draw under the loading cover so shader compilation and uploads happen before the first gift.
-    for(const value of tiers){
-      activate(value);setName();
-      if(tier===60)paint(4.32); // The crown wave ends before the first firework.
-      paint(tier===60?5.25:duration*.67);
-    }
-    // Asleep until the first run, as after each.
-    run(false);
   },
   setPortrait:setView,
   setFps(value){fps=value;nextFrame=0;},
