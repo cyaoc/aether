@@ -145,7 +145,7 @@ public sealed partial class Settings
         int IndentOf(YamlMappingNode mapping)
         {
             // The block token marks structural indentation even with tags or multiline explicit keys.
-            var firstKey = mapping.Children.First().Key.Start.Index;
+            var firstKey = Written(mapping, mapping.Children.First().Key).Index;
             var block = tokens.OfType<Tokens.BlockMappingStart>().FirstOrDefault(token =>
                 token.Start.Index >= mapping.Start.Index && token.Start.Index <= firstKey)
                 ?? throw new SettingsException(path, mapping.Start.Line, "YAML", NotLineEditable);

@@ -1308,6 +1308,26 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.StartsWith("format_version: 5\n" + head + "  volume: 35\n  enabled: >-\n    true\n", File.ReadAllText(SettingsPath));
     }
 
+    // The same with the group's first setting keyed by an alias too (#436): the group's indentation is told where that alias is
+    // written, not where its anchor stands, in another group.
+    [Fact]
+    public void A_setting_saved_after_the_upgrade_into_a_group_whose_first_setting_is_keyed_by_an_alias_is_read_again()
+    {
+        const string head = "welcome_danmaku:\n  texts: [&g gift_animation, &v volume]\nentry_animation:\n  volume: 35\n*g :\n";
+        const string upgraded = "format_version: 5\n" + head + "  *v : 35\n  enabled: true\n";
+        Write("format_version: 4\n" + head + "  *v : 97\n  enabled: true\n");
+        var snapshot = Settings.Load(harness.DataDirectory);
+        // (and the groups the file lacked, appended as it was read)
+        var read = File.ReadAllText(SettingsPath);
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.fps"] = "60" }, snapshot);
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 60, 35), (settings.Error, settings.GiftAnimationFps.Value, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith(upgraded, read);
+        Assert.Equal(upgraded + "  fps: 60\n" + read[upgraded.Length..], File.ReadAllText(SettingsPath));
+    }
+
     [Theory]
     [InlineData("log:\n  !!str level: Debug\n  level: Warning\n", "log.level")]
     [InlineData("log:\n  level: Warning\n  !!str level: Debug\n", "log.level")]
