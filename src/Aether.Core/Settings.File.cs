@@ -10,7 +10,8 @@ namespace Aether.Core;
 
 public sealed partial class Settings
 {
-    /// <summary>Reload the file and change only the requested values, then atomically replace it.</summary>
+    /// <summary>Reload the file and change only the requested values, then atomically replace it. A file of an older format is
+    /// upgraded first, and what is written marks it the current one.</summary>
     /// <param name="snapshot">The settings a form was filled from. A value it already held was not changed by the user,
     /// so it is left alone even if the file has since been edited elsewhere.</param>
     public static void Save(string dataDirectory, IReadOnlyDictionary<string, string> changes, Settings? snapshot = null) =>
@@ -175,7 +176,8 @@ public sealed partial class Settings
 
     /// <summary>Reads the settings file, first upgrading an older format in place (<see cref="SettingsUpgrade"/>),
     /// then appending the template's section for each group a valid file lacks entirely,
-    /// so file editors see settings added by an upgrade. Failing to append leaves the file and the defaults as they are.</summary>
+    /// so file editors see settings added by an upgrade; appended to a file still of an older format, they mark it the current
+    /// one. Failing to append leaves the file and the defaults as they are.</summary>
     public static Settings Load(string dataDirectory, ILogger? logger = null)
     {
         var settings = Read(dataDirectory, Definitions, logger, upgrade: true);
