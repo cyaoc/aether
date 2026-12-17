@@ -149,9 +149,8 @@ public sealed class GiftAnimationBrowserTests
         await browser.EvaluateAsync(PlayRun);
         // 花开为你's rounds end at the same moment, so the run they open picks its first batch from all of them; 蝶恋星月's end once
         // that run has closed, and open a run of their own.
-        End(h, 10000, "月落星河", "星野花海", "夏夜微光", "浅梦小鹿", "北岛晴岚", "初雪听雨", "青空白鲸", "暮色飞鸟", "南风晚风", "云上流萤", "月落花海", "星野微光", "夏夜小鹿");
-        AssertRun(await browser.EvaluateAsync("playRun(smartLabel)"), $"{view} clear smart-13 ",
-            [(0, 3.14, 10), (5.24, 5.64, 3)], 9.5);
+        End(h, 10000, Thirteen);
+        AssertThirteen(await browser.EvaluateAsync("playRun(smartLabel)"), view);
         End(h, 50000, "初雪", "晚霞", "青禾", "听雨", "夏夜", "南风", "远山", "潮汐");
         AssertRun(await browser.EvaluateAsync("playRun(mixedLabel(2))"), $"{view} clear relay 2",
             [(0, 3.77, 6), (5.87, 6.27, 2)], 10.5);
@@ -208,23 +207,25 @@ public sealed class GiftAnimationBrowserTests
     }
 
     // A page still loading as another streaming software lights the run's batches keeps those it is told meanwhile, and the last,
-    // in order, and plays them all once it starts.
+    // in order. Once it starts it plays the run from its first batch, as the page told each batch in turn does above: the same
+    // moments and frames, each batch reported lit as its names are.
     [Fact]
-    public async Task A_page_still_loading_keeps_the_batches_told_meanwhile()
+    public async Task A_page_still_loading_keeps_the_batches_told_meanwhile_and_plays_them_from_the_first()
     {
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
         // On the probe's clock, the page loads only as the test moves it.
-        await using var browser = await OpenAsync(h, Probe);
+        await using var browser = await OpenAsync(h, Probe + Recorder);
+        await browser.EvaluateAsync(PlayRun);
         using var other = await FakePage<JsonElement>.ConnectAsync(h, "gift-animation", (_, _, data, _) => Task.FromResult(data.Clone()));
-        End(h, 10000, [.. Enumerable.Range(1, 13).Select(i => "观众" + i)]);
+        End(h, 10000, Thirteen);
         for (var batch = 1; batch <= 2; batch++)
             await other.ReportAsync(new { @event = "lit", run = (await other.NextAsync()).GetProperty("run").GetString(), batch });
         await other.NextAsync("last");
         Assert.Equal("false,10,3", (await browser.EvaluateAsync(
             "advanceUntil(()=>playing).then(()=>test.scenes.map(scene=>[scene.open,...scene.pages.map(page=>page.names.length)]).join())")).GetString());
-        await browser.EvaluateAsync("advanceClock((test.total+.1)*1000);true");
+        AssertThirteen(await browser.EvaluateAsync("playRun(smartLabel)"), "wide");
         await results.WaitAsync(_ => results.Items.Count(update => update.State == PlaybackState.Completed) == 13);
         Assert.Empty(browser.Errors);
     }
@@ -584,10 +585,10 @@ public sealed class GiftAnimationBrowserTests
         };
         """;
 
-    // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, hashes
-    // the frame at each of the scene's moments under the probe's label(kind, batch) (null for none), and returns the hashes, the
-    // batches as the page arranged them, the run's length and the reports, their moments counted from the run's scene, as a run
-    // soon after another goes on with its timeline.
+    // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, no
+    // time at all for a run the page was told whole, hashes the frame at each of the scene's moments under the probe's
+    // label(kind, batch) (null for none), and returns the hashes, the batches as the page arranged them, the run's length and the
+    // reports, their moments counted from the run's scene, as a run soon after another goes on with its timeline.
     private const string PlayRun = """
         window.playRun=async label=>{
           await advanceUntil(()=>playing);
@@ -600,7 +601,7 @@ public sealed class GiftAnimationBrowserTests
             for(const [name,at] of due.sort((a,b)=>a[1]-b[1])){ advanceClock((at-head)*1000); head=at; lines.push([name,frameHash(canvas)]); }
             advanceClock((until-head)*1000); head=until;
           };
-          for(let k=0;scene.open;k++){
+          for(let k=0;k<scene.pages.length;k++){
             to(scene.pages[k].shown+1/60);
             while(scene.pages.length===k+1 && scene.open)await new Promise(r=>setTimeout(r,10));
           }
@@ -747,6 +748,15 @@ public sealed class GiftAnimationBrowserTests
         Assert.Equal(total, reports[^1].At, 6);
         Assert.True(run.GetProperty("still").GetBoolean());
     }
+
+    // The viewers of the design package's 智能感谢 of 13, whose frames frames.txt keeps.
+    private static readonly string[] Thirteen = ["月落星河", "星野花海", "夏夜微光", "浅梦小鹿", "北岛晴岚", "初雪听雨", "青空白鲸", "暮色飞鸟", "南风晚风", "云上流萤",
+        "月落花海", "星野微光", "夏夜小鹿"];
+
+    /// <summary>The run is 花开为你 for <see cref="Thirteen"/> as the design package plays it: ten names lit at 3.14 s, the other
+    /// three at 5.64 s, and its end at 9.5 s.</summary>
+    private static void AssertThirteen(JsonElement run, string view) =>
+        AssertRun(run, $"{view} clear smart-13 ", [(0, 3.14, 10), (5.24, 5.64, 3)], 9.5);
 
     /// <summary>frames.txt's frames of the lines starting with <paramref name="key"/>, by their labels.</summary>
     private static Dictionary<string, string> Saved(string key) =>

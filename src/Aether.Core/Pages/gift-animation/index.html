@@ -47,11 +47,11 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   }
   const host = {
     step() {},
-    // Also called for the frames the player draws as it loads, when a run that came early waits for it.
+    // Reports each batch lit as its names are, in the order told. Also called for the frames the player draws as it loads,
+    // when a run that came early waits for it.
     frame(at) {
-      if (!run?.playing || run.lit || at < run.page.shown) return;
-      run.lit = true;
-      report({ event: 'lit', run: run.id, batch: run.batch });
+      if (!run?.playing) return;
+      while (run.unlit[0]?.page.shown <= at) report({ event: 'lit', run: run.id, batch: run.unlit.shift().batch });
     },
     run(on) {
       if (!run) return;
@@ -84,7 +84,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     ready?.then(() => giftPlayer.setPortrait(tall), () => {});
   });
   async function start(message) {
-    const current = run = { id: message.run, batch: message.batch, lit: false, playing: false, told: [] };
+    const current = run = { id: message.run, playing: false, told: [] };
     try {
       await prepare();
       if (run !== current) return;
@@ -94,9 +94,12 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       giftPlayer.setVolume(message.volume / 100);
       // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.
       const idle = (performance.now() - ended) / 1000;
-      current.page = idle <= rest ? giftPlayer.follow(message.tier, message.names, idle) : giftPlayer.begin(message.tier, message.names);
+      const first = idle <= rest ? giftPlayer.follow(message.tier, message.names, idle) : giftPlayer.begin(message.tier, message.names);
+      // The batches still to be lit here, in order: this one, then those told while the page loaded, which go on the timeline
+      // as they would have one by one, and each told from now on. The run plays from its first.
+      current.unlit = [{ batch: message.batch, page: first }];
       for (const step of current.told) step();
-      giftPlayer.paint(current.page.start);
+      giftPlayer.paint(first.start);
       canvas.style.visibility = 'visible';
       giftPlayer.play();
     } catch (error) {
@@ -111,7 +114,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   // What the run here is told after its first batch, in order; while it still loads, once it has begun.
   function later(message, step) {
     if (run?.id !== message.run) return;
-    if (run.page) step();
+    if (run.unlit) step();
     else run.told.push(step);
   }
   // Nothing follows the batch lit last: the run closes after it.
@@ -122,7 +125,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     if (message.batch === 1) {
       clear();
       start(message);
-    } else later(message, () => Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.tier, message.names) }));
+    } else later(message, () => run.unlit.push({ batch: message.batch, page: giftPlayer.batch(message.tier, message.names) }));
   };
   // The player draws in animation frames, where start cannot catch what goes wrong, and a lost context is no error at all.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });
