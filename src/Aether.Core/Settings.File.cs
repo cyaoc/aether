@@ -97,7 +97,8 @@ public sealed partial class Settings
                     && definition.Resolve(groupName + "." + key) == name);
                 var node = entry?.Value;
                 if (!definition.CanEdit(current, name))
-                    throw new SettingsException(path, node?.Start.Line ?? groupEntry?.Key?.Start.Line ?? 1, name, NotLineEditable);
+                    throw new SettingsException(path, node?.Start.Line
+                        ?? (groupEntry?.Key is { } groupKey ? Written(current.root!, groupKey).Line : 1), name, NotLineEditable);
                 if (value is null)
                 {
                     if (node is null) continue;

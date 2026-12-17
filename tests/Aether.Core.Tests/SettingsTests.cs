@@ -1279,6 +1279,19 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal((null, int.Parse(value)), (loaded.Error, name.EndsWith("fps") ? loaded.GiftAnimationFps.Value : loaded.GiftAnimationVolume.Value));
     }
 
+    // (a group keyed by an alias that no line edit can reach: the refusal points at the alias, not at its anchor in another group)
+    [Fact]
+    public void Save_refuses_a_group_keyed_by_an_alias_it_cannot_edit_at_the_line_of_the_alias()
+    {
+        Write(Anchors + "*g : &own\n  volume: 35\n");
+
+        var error = Assert.Throws<SettingsException>(() => Settings.Save(harness.DataDirectory,
+            new Dictionary<string, string> { ["gift_animation.fps"] = "60" }));
+
+        Assert.Equal(("gift_animation.fps", 6L), (error.SettingName, error.LineNumber));
+        Assert.Equal(Anchors + "*g : &own\n  volume: 35\n", File.ReadAllText(SettingsPath));
+    }
+
     // The upgrade to format 5 writes the 送礼动画's volume under the alias its group is keyed by, and so does the save that follows
     // it (#436): the frame rate saved is the one read again, and the group its anchor stands in gets nothing.
     [Fact]
