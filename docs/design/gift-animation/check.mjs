@@ -227,6 +227,15 @@ assert.deepEqual(Array.from(relay.scenes,s=>[s.tier,...s.pages.map(p=>p.names.le
 assert.deepEqual(Array.from(relay.scenes,s=>s.linked),[true,true,false,false]);
 assert.deepEqual(Array.from(relay.scenes,s=>+s.extra.toFixed(2)),[3.8,0,4.5,4.5]);
 assert(relay.scenes[3].start-relay.scenes[2].end>1,'the whale opens a new run');
+// A run that fails to start is taken back off the timeline it followed on, with a scene a batch told it meanwhile opened: the
+// timeline is as it was, for the next run to keep the beat of the one played before.
+const played=()=>{const run=arrange();run.begin(30,['花']);run.last();return run;};
+for(const told of [[],[[60,['树']]]]){
+  const run=played(), first=run.follow(40,['蝶'],.5);
+  for(const [tier,names] of told)run.batch(tier,names);
+  run.drop(first);
+  assert.deepEqual(run.timeline,played().timeline);
+}
 assert.equal(mixedProgress(mix,2.99).waiting,0);
 assert.equal(mixedProgress(mix,0).thanked,0);
 const item={uid:1,name:'同名',spend:100,at:0};

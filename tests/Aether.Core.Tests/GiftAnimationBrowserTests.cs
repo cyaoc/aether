@@ -331,6 +331,59 @@ public sealed class GiftAnimationBrowserTests
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "下一场" });
     }
 
+    // A 星愿之树 coming half a second after a 花开为你 played out goes on its timeline and keeps the beat, with its fireworks. One
+    // that came at once and failed its first frame first (#436) is taken back off it: the 星愿之树 after starts where it would
+    // have with nothing failing, and its score is the same.
+    [Fact]
+    public async Task A_run_whose_first_frame_fails_leaves_the_run_after_it_the_beat_of_the_one_played_before()
+    {
+        var played = new List<string>();
+        foreach (var fails in new[] { false, true })
+        {
+            await using var h = new WatchHarness();
+            await h.ApplySettingsAsync();
+            await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+            await using var browser = await OpenAudibleAsync(h, script: Probe);
+            await browser.EvaluateAsync(PlayOut);
+            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "花开");
+            await browser.EvaluateAsync("playOut()");
+            await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "花开" });
+            if (fails)
+            {
+                await browser.EvaluateAsync("(()=>{const render=app.render.bind(app);app.render=()=>{app.render=render;throw new Error('绘制失败');};return true;})()");
+                await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[3], "失败的一场");
+                await results.WaitAsync(update => update.State == PlaybackState.Failed);
+            }
+            await browser.EvaluateAsync("advanceClock(500);true");
+            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[3], "星愿");
+            played.Add((await browser.EvaluateAsync("playOut()")).ToString());
+            Assert.Empty(browser.Errors);
+        }
+        Assert.Contains("burst", played[0]);
+        Assert.Equal(played[0], played[1]);
+    }
+
+    // playOut() plays the run just told to the page on the probe's clock, its sound on, to its end once Core's last has closed its
+    // scene: where the scene starts on the timeline and the fireworks its score hands to be played.
+    private const string PlayOut = """
+        (()=>{
+          const original=perform, booms=[];
+          perform=(...args)=>{
+            booms.push(...args[2].filter(note=>note.part==='burst' || note.part==='embers').map(note=>note.part+' '+note.at.toFixed(3)));
+            return original(...args);
+          };
+          window.playOut=async()=>{
+            await advanceUntil(()=>playing && band);
+            const scene=test.scenes.at(-1);
+            advanceClock((scene.shown-elapsed)*1000+50);
+            while(scene.open)await new Promise(r=>setTimeout(r,10));
+            advanceClock((scene.end-elapsed)*1000+50);
+            return {start:scene.start,fireworks:booms.splice(0)};
+          };
+          return true;
+        })()
+        """;
+
     // A load that fails with Pixi already up, unlike the one above, which stops at the page's own look for WebGL before it: the
     // instruments do not decode as the page loads, nor for the run that then loads again. That run fails for that reason and the
     // page asks for no frame; the next run loads what is missing, Pixi not among it, and draws the design package's frames.

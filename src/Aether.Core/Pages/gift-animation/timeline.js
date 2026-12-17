@@ -51,9 +51,10 @@ function closeScene(scene,linked,tail){
 // with its scene `at` seconds in; follow opens a later run `gap` seconds after the timeline's end; batch adds a later batch,
 // turning the page in the scene of its 送礼档 or opening a scene of its own from the stardust, as a 星愿之树 always does; turn
 // adds one to the scene playing whatever its 送礼档, for the demo's same-tier stress test; last says nothing follows, its names
-// staying as Core's do or `tail` seconds longer than in the solo, as the stress test's whole scenes do none. A scene stays open
-// while its last batch may not be the last, and each batch's page says when its names are lit. A run's first scene is marked
-// as opening it: its music sounds nothing of the runs before (concert in score.js).
+// staying as Core's do or `tail` seconds longer than in the solo, as the stress test's whole scenes do none; drop takes back a
+// run that failed to start from its first batch's page, with all added after it. A scene stays open while its last batch may
+// not be the last, and each batch's page says when its names are lit. A run's first scene is marked as opening it: its music
+// sounds nothing of the runs before (concert in score.js).
 function arrange(){
   const timeline={scenes:[],groups:[],rounds:[],total:0};
   function open(tier,start){
@@ -91,6 +92,11 @@ function arrange(){
       closeScene(scene,false,tail);
       scene.open=false;
       timeline.total=scene.end;
+    },
+    drop(page){
+      timeline.scenes.splice(timeline.scenes.indexOf(page.scene));
+      timeline.groups.splice(timeline.groups.indexOf(page));
+      timeline.total=timeline.scenes.at(-1).end;
     },
   };
 }

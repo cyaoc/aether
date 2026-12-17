@@ -85,6 +85,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   });
   async function start(message) {
     const current = run = { id: message.run, playing: false, told: [] };
+    let followed;
     try {
       await prepare();
       if (run !== current) return;
@@ -94,7 +95,8 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       giftPlayer.setVolume(message.volume / 100);
       // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.
       const idle = (performance.now() - ended) / 1000;
-      const first = idle <= rest ? giftPlayer.follow(message.tier, message.names, idle) : giftPlayer.begin(message.tier, message.names);
+      if (idle <= rest) followed = giftPlayer.follow(message.tier, message.names, idle);
+      const first = followed ?? giftPlayer.begin(message.tier, message.names);
       // The batches still to be lit here, in order: this one, then those told while the page loaded, which go on the timeline
       // as they would have one by one, and each told from now on. The run plays from its first.
       current.unlit = [{ batch: message.batch, page: first }];
@@ -103,7 +105,10 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       canvas.style.visibility = 'visible';
       giftPlayer.play();
     } catch (error) {
-      if (run === current) fail(error);
+      if (run !== current) return;
+      // The next run soon after keeps the beat of the one that played out; one that began its own timeline leaves it to the next.
+      if (followed) giftPlayer.drop(followed);
+      fail(error);
     }
   }
   const events = new EventSource('/gift-animation/events');

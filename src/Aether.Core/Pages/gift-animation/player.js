@@ -616,7 +616,8 @@ const giftPlayer={
   },
   // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see
   // arrange in timeline.js): begin starts a timeline of its own, follow puts the next run on it, batch adds each later batch,
-  // turn adds one to the scene playing, and last says nothing follows. Each batch's page says when its names are lit.
+  // turn adds one to the scene playing, last says nothing follows, and drop takes back a run that failed to start. Each batch's
+  // page says when its names are lit.
   begin(value,names,at) {
     arranged=arrange();
     giftPlayer.show(value,arranged.timeline);
@@ -626,6 +627,7 @@ const giftPlayer={
   batch:(value,names)=>drafted(arranged.batch(value,names)),
   turn:names=>drafted(arranged.turn(names)),
   last:tail=>arranged.last(tail),
+  drop:page=>arranged.drop(page),
   paint,
   play:()=>run(true),
   stop:()=>run(false),
