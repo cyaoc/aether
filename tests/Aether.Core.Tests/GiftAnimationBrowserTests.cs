@@ -330,6 +330,38 @@ public sealed class GiftAnimationBrowserTests
         await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "下一场" });
     }
 
+    // The browser takes the canvas's WebGL context away mid-run: nothing is drawn from then on, so the run has failed, not
+    // played, and the page stops. With the context back, the next run draws the frames of the design package.
+    [Fact]
+    public async Task A_run_fails_as_the_webgl_context_is_lost_and_the_next_plays_once_it_is_back()
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"));
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var browser = await OpenAsync(h, Probe);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "丢了画面");
+        await browser.EvaluateAsync("advanceUntil(()=>playing).then(()=>{advanceClock(1000);return true;})");
+        await browser.LoseContextAsync();
+        // A page that played on would light the name and end the run, as if it had been seen.
+        Assert.True((await browser.EvaluateAsync("""
+            (async()=>{
+              const scene=test.scenes.at(-1);
+              advanceClock((scene.shown-elapsed)*1000+50);
+              while(playing && scene.open)await new Promise(r=>setTimeout(r,10));
+              advanceClock((scene.end-elapsed)*1000+50);
+              return !playing && pendingFrames()===0 && document.querySelector('canvas').style.visibility==='hidden';
+            })()
+            """)).GetBoolean());
+        await results.WaitAsync(update => update.State is PlaybackState.Failed or PlaybackState.Completed);
+        var ended = results.Items.Single(update => update.State is PlaybackState.Failed or PlaybackState.Completed);
+        Assert.Equal((PlaybackState.Failed, ChromeBrowser.ContextLost), (ended.State, ended.Reason));
+        await browser.RestoreContextAsync();
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "月落星河");
+        await AssertSoloAsync(browser, "wide", GiftTier.All[0]);
+        await results.WaitAsync(update => update is { State: PlaybackState.Completed, TriggerReason: "月落星河" });
+        Assert.Empty(browser.Errors);
+    }
+
     // On a clock faster than any screen, each frame rate the streamer saves reaches the next test play without the page
     // reconnecting: on a steady 60 Hz screen 30 FPS draws every other refresh and 60 FPS every one, a 144 Hz screen gets no more,
     // and a 20 Hz screen and a long frame jump to the moment due. Both light the name and end at the same moments, silently.

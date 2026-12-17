@@ -10,6 +10,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
 </style>
 <canvas width="1920" height="1080" aria-hidden="true"></canvas>
 <script src="/video/lib/pixi.js"></script>
+<script src="/video/lib/context-loss.js"></script>
 <script src="/gift-animation/whale.js"></script>
 <script src="/gift-animation/instruments.js"></script>
 <script src="/gift-animation/score.js"></script>
@@ -123,8 +124,9 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       start(message);
     } else later(message, () => Object.assign(run, { batch: message.batch, lit: false, page: giftPlayer.batch(message.tier, message.names) }));
   };
-  // The player draws in animation frames, where start cannot catch what goes wrong.
+  // The player draws in animation frames, where start cannot catch what goes wrong, and a lost context is no error at all.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });
+  onContextLost(canvas, reason => { if (run) fail(reason); });
 })();
 </script>
 </html>
