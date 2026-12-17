@@ -160,6 +160,37 @@ public sealed class BlindBoxAnnouncementTests
         AssertAnnouncement(await NextSendAsync(sent), "本次投入100电池 亏70电池");
     }
 
+    // Two frames of 盲盒 (#436): 甲 and 乙 send one each at 0 s, and another each in a frame received at 2.9 s, which the room
+    // connection, behind, handles with a pause of 200 ms between the two. 乙's 一轮盲盒 is quiet by 3 s only by when its check
+    // came due: nothing is queued until the frame is all in, and each viewer's two boxes are one announcement.
+    [Fact]
+    public async Task Boxes_of_a_frame_received_within_three_seconds_join_their_rounds_however_late_they_are_handled()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync(includeSendQueueUpdates: true);
+        string[] Frame() => [Gift(h.Time.GetUtcNow()), Gift(h.Time.GetUtcNow(), uid: 20002, spend: 6000)];
+        await h.Server.PushRoomMessagesAsync(Frame());
+        await h.PushAndSyncAsync(updates);
+        h.Time.Advance(TimeSpan.FromMilliseconds(2900));
+        var second = Frame();
+        var held = h.Logger.Hold = new(second[1]);
+        await h.Server.PushRoomMessagesAsync(second);
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromMilliseconds(200));
+        await h.Client.IdleAsync();
+        held.Release.SetResult();
+        await h.PushAndSyncAsync(updates);
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        var first = await NextSendAsync(sent);
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+        h.Time.Advance(TimeSpan.FromSeconds(1));
+        // Both quiet at the same moment, either may be queued first.
+        Assert.Equal([("10001", "本次投入100电池 亏70电池"), ("20002", "本次投入120电池 亏90电池")],
+            new[] { first, await NextSendAsync(sent) }.Select(form => (form["reply_mid"], form["msg"])).Order());
+    }
+
     [Theory]
     [InlineData(5000, 6000, "本次投入50电池 赚10电池")]
     [InlineData(5000, 5000, "本次投入50电池 不赚不亏")]

@@ -27,6 +27,7 @@ public sealed class GiftRoundTests
     // A room connection behind on its steps (#436): 甲 gives at 0 ms and 乙 at 100, the check ending 甲's round is due at 3000 and
     // runs at 3101, and the gift 乙 gave again at 3050, 2.95 s after the last, was received by then and waits its turn behind it.
     // 乙's round is quiet by when its own check is due, not by when another's happens to run: it takes the gift and ends once.
+    // 甲's check, run amid the frame of that gift, ends 甲's round only once the frame is all in.
     [Fact]
     public async Task A_gift_received_within_three_seconds_joins_its_round_though_another_rounds_end_runs_late_before_it_is_handled()
     {
@@ -56,13 +57,11 @@ public sealed class GiftRoundTests
         ended.Add(await h.NextAsync(updates));
         ended.AddRange(await h.PushAndCollectAsync(updates));
 
-        var told = new List<(long Uid, bool Ended)>();
-        while (told.Count < 5)
-            if (await pet.NextAsync<GiftRoundProgress>(DesktopPet.Gift) is var round) told.Add((round.Uid, round.Ended));
+        var told = await pet.RoundsToldAsync(5);
         Assert.Multiple(
             () => Assert.Equal([(10001L, 1500L), (20002L, 10000L)],
                 ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend))),
-            () => Assert.Equal([(10001L, false), (20002L, false), (10001L, true), (20002L, false), (20002L, true)], told));
+            () => Assert.Equal([(10001L, false), (20002L, false), (20002L, false), (10001L, true), (20002L, true)], told));
     }
 
     // A round waits for the rest of the frame that brought its gift (#436), and here the rest never comes: held up for a minute

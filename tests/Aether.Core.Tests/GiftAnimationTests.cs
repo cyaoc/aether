@@ -128,16 +128,81 @@ public sealed class GiftAnimationTests
         await s.H.Client.IdleAsync();
         ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
 
-        var told = new List<(long Uid, bool Ended)>();
-        while (told.Count < 5)
-            if (await pet.NextAsync<GiftRoundProgress>(DesktopPet.Gift) is var round) told.Add((round.Uid, round.Ended));
+        var told = await pet.RoundsToldAsync(5);
         var first = await s.Page.NextAsync();
         Assert.Multiple(
-            () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)],
-                ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend))),
+            () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)], Spends(ended)),
             () => Assert.Equal(["甲", "乙"], first.Names),
             () => Assert.Equal([(10001L, false), (10001L, false), (20002L, false), (10001L, true), (20002L, true)], told));
     }
+
+    // Two frames (#436): 甲 and 乙 give 50 电池 each in one at 0 s, and again in one received at 2.9 s, which the room connection,
+    // behind, handles with a pause of `pause` ms between the two gifts; `swapped`, 乙 gives first in both. Both rounds' checks come
+    // due at 3 s, amid that frame, before the gift of the one handled second, which was received in time: nothing quiet ends
+    // until the frame is all in, so each gives one round of 100, which end together and open the run.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(99, false)]
+    [InlineData(100, false)]
+    [InlineData(200, false)]
+    [InlineData(200, true)]
+    public async Task A_frame_received_within_three_seconds_joins_its_gifts_to_their_rounds_however_late_they_are_handled(int pause, bool swapped)
+    {
+        await using var s = await Session.StartAsync(On, ("desktop_pet.enabled", "true"));
+        using var pet = await DesktopPetEvents.OpenAsync(s.H);
+        (long Uid, string Name)[] viewers = swapped ? [(20002, "乙"), (10001, "甲")] : [(10001, "甲"), (20002, "乙")];
+        string[] Frame(int frame) => [.. viewers.Select(viewer => BlindGiftFixture.Ordinary(uid: viewer.Uid, nickname: viewer.Name, price: 5000, tid: $"{viewer.Uid}-{frame}"))];
+        await s.H.Server.PushRoomMessagesAsync(Frame(1));
+        await s.PushAsync();
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(2900));
+        var held = s.H.Logger.Hold = new($"\"{viewers[1].Uid}-2\"");
+        await s.H.Server.PushRoomMessagesAsync(Frame(2));
+        await held.Reached.Task;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(pause));
+        await s.H.Client.IdleAsync();
+        held.Release.SetResult();
+        var ended = await s.H.PushAndCollectAsync(s.Updates);
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        await s.H.Client.IdleAsync();
+        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
+
+        var told = await pet.RoundsToldAsync(6);
+        var first = await s.Page.NextAsync();
+        Assert.Multiple(
+            () => Assert.Equal(viewers.Select(viewer => (viewer.Uid, 10000L)), Spends(ended)),
+            () => Assert.Equal(viewers.Select(viewer => viewer.Name), first.Names),
+            () => Assert.Equal([.. viewers.Select(viewer => (viewer.Uid, false)), .. viewers.Select(viewer => (viewer.Uid, false)),
+                .. viewers.Select(viewer => (viewer.Uid, true))], told));
+    }
+
+    // 甲 and 乙 give 100 电池 each at 0 s, and their checks, due at 3 s, are held up past 3.1 s, when a gift of 乙's is received.
+    // Three seconds after the last of its round, it starts a new one: the old round ends first, as it would have had its check
+    // run in time, and with 甲's, last given at the same moment, so the two open the run together.
+    [Fact]
+    public async Task A_gift_received_three_seconds_after_the_last_of_its_round_starts_a_new_one_though_the_old_ones_check_has_not_run()
+    {
+        await using var s = await Session.StartAsync(On, ("desktop_pet.enabled", "true"));
+        using var pet = await DesktopPetEvents.OpenAsync(s.H);
+        await s.H.Server.PushRoomMessagesAsync(Viewer(10001, "甲"), Viewer(20002, "乙"));
+        await s.PushAsync();
+        s.H.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(3100));
+        var ended = await s.H.PushAndCollectAsync(s.Updates, BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "again"));
+        s.H.Time.HoldCallbacksFor = null;
+        s.H.Time.RunHeldCallbacks();
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        ended.Add(await s.H.NextAsync(s.Updates));
+        Assert.Equal([(10001L, 10000L), (20002L, 10000L), (20002L, 5000L)], Spends(ended));
+
+        var told = await pet.RoundsToldAsync(6);
+        var first = await s.Page.NextAsync();
+        Assert.Multiple(
+            () => Assert.Equal(["甲", "乙"], first.Names),
+            () => Assert.Equal([(10001L, false), (20002L, false), (10001L, true), (20002L, true), (20002L, false), (20002L, true)], told));
+    }
+
+    private static IEnumerable<(long Uid, long Spend)> Spends(IEnumerable<WatchUpdate> ended) =>
+        ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend));
 
     [Theory]
     [InlineData(13, 10000, "10,3")]

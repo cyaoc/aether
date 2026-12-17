@@ -71,6 +71,18 @@ internal sealed class DesktopPetEvents(HttpClient http, string id, HttpResponseM
     /// <inheritdoc cref="NextAsync(string)"/>
     public async Task<T> NextAsync<T>(string name) => Assert.IsType<T>((await NextAsync(name)).Deserialize<T>(WebServer.Json));
 
+    /// <summary>The next <paramref name="count"/> times she is told of a 一轮送礼, as whose and whether it ended.</summary>
+    public async Task<List<(long Uid, bool Ended)>> RoundsToldAsync(int count)
+    {
+        var told = new List<(long Uid, bool Ended)>();
+        while (told.Count < count)
+        {
+            var round = await NextAsync<GiftRoundProgress>(DesktopPet.Gift);
+            told.Add((round.Uid, round.Ended));
+        }
+        return told;
+    }
+
     /// <summary>The names of the next <paramref name="count"/> events, in order.</summary>
     public async Task<string[]> NamesAsync(int count)
     {

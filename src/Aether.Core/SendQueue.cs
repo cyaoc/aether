@@ -7,9 +7,9 @@ namespace Aether.Core;
 
 /// <summary>One room connection's 发送队列: blind box queries, announcements and welcomes, paced to avoid B站's rate limits.
 /// Reconnects keep it, pacing included; the end of the room connection clears it. Part of the room connection region's state
-/// (ADR 0017): only its steps touch it, the sending loop's included, and its quiet-window <paramref name="timers"/> post theirs.
-/// </summary>
-internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan interval, ChannelWriter<WatchUpdate> output)
+/// (ADR 0017): only its steps touch it, the sending loop's included, and its quiet windows post theirs with the timers of
+/// <paramref name="frames"/>.</summary>
+internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval, ChannelWriter<WatchUpdate> output)
 {
     private static readonly TimeSpan SameTextWindow = TimeSpan.FromSeconds(5);
     // A timer accepts at most uint.MaxValue - 1 milliseconds, even for a valid longer setting.
@@ -17,7 +17,7 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
     private static readonly TimeSpan WelcomeLifetime = TimeSpan.FromSeconds(30);
     // Process-wide, so a shell that keeps items across room connections never sees an id twice.
     private static long nextId;
-    private readonly TimeProvider time = timers.Time;
+    private readonly TimeProvider time = frames.Timers.Time;
 
     /// <summary>One queued send, addressed to a viewer.</summary>
     internal abstract record Item(long Id, long Uid, string Nickname);
@@ -164,7 +164,7 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
         {
             round = new(new(Interlocked.Increment(ref nextId), box.Uid, box.Nickname));
             rounds.Add(box.Uid, round);
-            round.Timer = new QuietTimer(timers, () =>
+            round.Timer = new QuietTimer(frames, () =>
             {
                 if (!round.Queued)
                 {
@@ -176,13 +176,6 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
         round.Item = round.Item with { Nickname = box.Nickname };
         round.Boxes.Add(box);
         round.Timer.Reset(receivedAt);
-    }
-
-    /// <summary>The frame is all in: the 一轮盲盒 its boxes joined wait out their quiet, or, the frame handled that late, are
-    /// queued now.</summary>
-    public void EndFrame()
-    {
-        foreach (var round in rounds.Values) round.Timer.EndFrame();
     }
 
     /// <summary>Counts and clears pending queries, welcomes and rounds, including rounds still waiting for silence.</summary>

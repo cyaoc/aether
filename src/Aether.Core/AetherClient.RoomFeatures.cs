@@ -27,10 +27,12 @@ public sealed partial class AetherClient
         }
     }
 
-    /// <summary>A room connection region's state (ADR 0017): the features and the 发送队列 they share, touched only in its
-    /// steps. An event is one step, which every feature handles in turn.</summary>
-    private sealed class RoomConnectionState(SendQueue sendQueue, IReadOnlyList<IRoomFeature> features)
+    /// <summary>A room connection region's state (ADR 0017): the frame being handled, the features and the 发送队列 they share,
+    /// touched only in its steps. An event is one step, which every feature handles in turn.</summary>
+    private sealed class RoomConnectionState(Frames frames, SendQueue sendQueue, IReadOnlyList<IRoomFeature> features)
     {
+        public Frames Frames => frames;
+
         public SendQueue SendQueue => sendQueue;
 
         public void Handle(RoomEvent e)
@@ -45,9 +47,9 @@ public sealed partial class AetherClient
     private sealed record GiftRoundReports(Action<GiftRoundEnded> Ended, Action<IReadOnlyList<GiftRoundEnded>> Together,
         Action<string, object> TellDesktopPet, Action<BlindBoxResult>? BlindBoxes);
 
-    private sealed class GiftRoundFeature(StepTimers timers, ILogger logger, long roomId, GiftRoundReports reports) : IRoomFeature
+    private sealed class GiftRoundFeature(Frames frames, ILogger logger, long roomId, GiftRoundReports reports) : IRoomFeature
     {
-        private readonly TimeProvider time = timers.Time;
+        private readonly TimeProvider time = frames.Timers.Time;
         private sealed class Round(long uid)
         {
             public long Uid = uid;
@@ -72,10 +74,6 @@ public sealed partial class AetherClient
                 rounds.Clear();
                 tids.Clear();
             }
-            // The frame is all in: the rounds its gifts joined wait out their three seconds, or, the frame handled that late, end
-            // now, together.
-            if (e is FrameEnded)
-                foreach (var round in rounds.Values.ToArray()) round.Timer.EndFrame();
             if (e is not DanmakuProtocol.GiftsReceived received) return;
             var fresh = received.Gifts.Where(gift => gift.Tid is not { } tid || tids.Add(tid)).ToArray();
             foreach (var guard in fresh.Where(gift => gift.GuardLevel > 0))
@@ -87,7 +85,7 @@ public sealed partial class AetherClient
                     logger.LogInformation("uid 为 0 的观众送礼，未计入一轮送礼");
                     continue;
                 }
-                var round = RoundOf(viewer.Key);
+                var round = RoundOf(viewer.Key, received.ReceivedTimestamp);
                 round.Nickname = viewer.Last().Nickname;
                 round.Spend = checked(round.Spend + viewer.Sum(gift => gift.Spend));
                 var gifts = viewer.Where(gift => gift.GuardLevel == 0).ToArray();
@@ -99,12 +97,18 @@ public sealed partial class AetherClient
             }
         }
 
-        private Round RoundOf(long uid)
+        /// <summary>The round a gift received at <paramref name="receivedAt"/> joins: one already quiet by then ends first, as its
+        /// check would have ended it had it run in time, and the gift begins a new one.</summary>
+        private Round RoundOf(long uid, long receivedAt)
         {
-            if (rounds.TryGetValue(uid, out var round)) return round;
+            if (rounds.TryGetValue(uid, out var round))
+            {
+                if (!round.Timer.IsOverBy(receivedAt)) return round;
+                EndWith(round);
+            }
             round = new(uid);
             rounds.Add(uid, round);
-            round.Timer = new QuietTimer(timers, () => EndWith(round));
+            round.Timer = new QuietTimer(frames, () => EndWith(round));
             return round;
         }
 
@@ -177,7 +181,6 @@ public sealed partial class AetherClient
     {
         public void Handle(RoomEvent e)
         {
-            if (e is FrameEnded) sendQueue.EndFrame();
             // ponytail: a synchronous SQLite write in a step the receive loop waits for (busy waits up to Microsoft.Data.Sqlite's
             // 30 s command timeout, well inside the 60 s idle deadline); hand it to a background writer if a room ever stalls on it.
             if (e is DanmakuProtocol.GiftsReceived { Gifts: var gifts, ReceivedTimestamp: var receivedAt, PeriodOf: var periodOf })
@@ -237,10 +240,10 @@ public sealed partial class AetherClient
         private DesktopPetPk? pk;
 
         /// <param name="lookUp">Asks B站 about the other streamer for the 对手情报卡.</param>
-        public PkFeature(StepTimers timers, WebServiceFacade service, long roomId, Func<DanmakuProtocol.PkMatched, Task<OpponentCard>> lookUp)
+        public PkFeature(Frames frames, WebServiceFacade service, long roomId, Func<DanmakuProtocol.PkMatched, Task<OpponentCard>> lookUp)
         {
-            (this.timers, this.service, this.roomId, this.lookUp) = (timers, service, roomId, lookUp);
-            silence = new(timers, MaxSilence, End);
+            (timers, this.service, this.roomId, this.lookUp) = (frames.Timers, service, roomId, lookUp);
+            silence = new(frames, MaxSilence, End);
         }
 
         public void Handle(RoomEvent e)
@@ -258,9 +261,6 @@ public sealed partial class AetherClient
                     pk?.Take(received);
                     End();
                     silence.Reset(received.ReceivedTimestamp);
-                    break;
-                case FrameEnded:
-                    silence.EndFrame();
                     break;
                 case TransportDisconnected:
                     End();

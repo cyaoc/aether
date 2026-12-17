@@ -108,10 +108,12 @@ public sealed partial class AetherClient
             region = client.regions.Create(timers => CreateState(realRoomId, timers, animationStop));
         }
 
-        /// <summary>The region's state: the 发送队列, and the features in the order they handle each event.</summary>
+        /// <summary>The region's state: the frame being handled, the 发送队列, and the features in the order they handle each
+        /// event.</summary>
         private RoomConnectionState CreateState(long realRoomId, StepTimers timers, CancellationToken animationStop)
         {
-            var sendQueue = new SendQueue(timers, client.logger, TimeSpan.FromSeconds(Settings.SendIntervalSeconds.Value), output);
+            var frames = new Frames(timers);
+            var sendQueue = new SendQueue(frames, client.logger, TimeSpan.FromSeconds(Settings.SendIntervalSeconds.Value), output);
             List<IRoomFeature> features = [];
             if (enableStreamOverlay)
             {
@@ -123,17 +125,17 @@ public sealed partial class AetherClient
                 realRoomId, Settings.BlindBoxEnabled.Value), sendQueue, Settings.BlindBoxAnnounce.Value));
             if (enableStreamOverlay)
             {
-                features.Add(new GiftRoundFeature(timers, client.logger, realRoomId, new(
+                features.Add(new GiftRoundFeature(frames, client.logger, realRoomId, new(
                     round => output.TryWrite(round), rounds => client.GiftAnimation.Enqueue(rounds, animationStop),
                     client.WebService.TellDesktopPet, Settings.BlindBoxEnabled.Value && Settings.BlindBoxAnnounce.Value ? null
                         : (BlindBoxResult boxes) => client.WebService.TellDesktopPet(DesktopPet.BlindBox, boxes))));
                 features.Add(new EntryAnimationFeature(client.WebService, animationStop));
                 features.Add(new DesktopPetFeature(client.WebService));
-                features.Add(new PkFeature(timers, client.WebService, realRoomId,
+                features.Add(new PkFeature(frames, client.WebService, realRoomId,
                     matched => client.GetOpponentCardAsync(matched, animationStop)));
             }
             if (Settings.WelcomeEnabled.Value) features.Add(new WelcomeFeature(Settings, sendQueue));
-            return new(sendQueue, features);
+            return new(frames, sendQueue, features);
         }
 
         /// <summary>Clears the 发送队列 and tells the features the room connection has ended, then stops the region: a timer
@@ -171,8 +173,8 @@ public sealed partial class AetherClient
                 yield return update;
         }
 
-        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for, and so is the end of each
-        /// frame.</summary>
+        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for. A frame begins with a step
+        /// queued as it is stamped and ends with one the loop waits for (<see cref="Frames"/>).</summary>
         private async IAsyncEnumerable<WatchUpdate> ReceiveUpdatesAsync(long realRoomId, BilibiliApi api, DateTimeOffset? checkedAt,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -204,6 +206,8 @@ public sealed partial class AetherClient
                 while (true)
                 {
                     var bytes = await ReceiveMessageAsync(socket, idleTimeout, connectionStop.Token);
+                    // Queued before the stamp, so a check due once the frame was received waits for all of it.
+                    region.Post(s => s.Frames.Begin());
                     var receivedAt = client.timeProvider.GetLocalNow();
                     var receivedTimestamp = client.timeProvider.GetTimestamp();
                     try
@@ -241,8 +245,8 @@ public sealed partial class AetherClient
                             }
                         }
                     }
-                    // Also of a frame cut short: what its messages reset would otherwise wait for an end that never comes.
-                    finally { await region.Run(s => s.Handle(new FrameEnded())); }
+                    // Also of a frame cut short: what waits for its end would otherwise wait for an end that never comes.
+                    finally { await region.Run(s => s.Frames.End()); }
                 }
             }
             finally

@@ -8,7 +8,3 @@ internal sealed record TransportConnected(int DanmakuLengthLimit, long AccountUi
 internal sealed record TransportDisconnected : RoomEvent;
 
 internal sealed record RoomConnectionEnded : RoomEvent;
-
-/// <summary>Every message of one frame has been handled, each in its step, or the frame was cut short: what its messages reset
-/// may end its quiet from here on (<see cref="QuietTimer.EndFrame"/>).</summary>
-internal sealed record FrameEnded : RoomEvent;
