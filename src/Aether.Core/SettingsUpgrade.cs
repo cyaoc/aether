@@ -274,35 +274,10 @@ internal static class SettingsUpgrade
         return comment is null ? source : Edited(source, [((int)comment.Start.Index, (int)(comment.End.Index - comment.Start.Index), V5VolumeComment)]);
     }
 
-    /// <summary>Where <paramref name="group"/> writes <paramref name="key"/>. An aliased key's node has the place of its anchor,
-    /// the last of its name before the alias, as YAML lets a name be anchored again; so the key is the alias among the group's
-    /// own keys whose anchor that is. YamlDotNet ends a collection node where it starts, so the group's own are told by depth.
-    /// A key written where its node is stands on the line of its name, which its tag or anchor may come a line above. A key
-    /// it cannot place is refused.</summary>
-    private static int WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key, string path)
-    {
-        var name = (int)tokens.OfType<Tokens.Scalar>().First(token => Within(token, key)).Start.Index;
-        if (key.Anchor.IsEmpty) return name;
-        var depth = 0;
-        for (var i = tokens.FindIndex(token => token.Start.Index >= group.Start.Index); i < tokens.Count; i++)
-        {
-            if (tokens[i] is Tokens.BlockMappingStart or Tokens.BlockSequenceStart or Tokens.FlowMappingStart or Tokens.FlowSequenceStart) depth++;
-            // (at the group's end with no alias of it: the key is anchored where it is written, in the group)
-            else if (tokens[i] is Tokens.BlockEnd or Tokens.FlowMappingEnd or Tokens.FlowSequenceEnd && --depth == 0)
-                return name >= group.Start.Index && name < tokens[i].End.Index ? name : throw CannotEdit(path, key);
-            else if (depth == 1 && tokens[i] is Tokens.AnchorAlias alias && alias.Value == key.Anchor && IsKeyOf(tokens.GetRange(0, i)))
-                return (int)alias.Start.Index;
-        }
-        throw CannotEdit(path, key);
-
-        // Whether the alias after these tokens stands for a key, past any comment, and its anchor is key's.
-        bool IsKeyOf(List<Tokens.Token> before)
-        {
-            if (before.Last(token => token is not Tokens.Comment) is not Tokens.Key) return false;
-            var anchor = before.Last(token => token is Tokens.Anchor named && named.Value == key.Anchor);
-            return anchor.Start.Index >= key.Start.Index && anchor.Start.Index < key.End.Index;
-        }
-    }
+    /// <summary>Where <paramref name="group"/> writes <paramref name="key"/> (<see cref="Settings.WrittenAt"/>); a key it cannot
+    /// place is refused.</summary>
+    private static int WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key, string path) =>
+        (int)(Settings.WrittenAt(tokens, group, key) ?? throw CannotEdit(path, key)).Index;
 
     /// <summary>Marks a file the steps changed, or the program writes to, as the current format: its format_version, or one above
     /// the comments that lead its first group, as in Template, so they stay with the group they describe.</summary>
@@ -343,12 +318,10 @@ internal static class SettingsUpgrade
     {
         // Alias nodes point at their anchor definition, which may belong to an unrelated setting.
         if (!node.Anchor.IsEmpty) throw CannotEdit(path, node);
-        var scalar = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Within(token, node));
+        var scalar = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Settings.Within(token, node));
         if (scalar is null || scalar.Start.Line != scalar.End.Line) throw CannotEdit(path, node);
         return ((int)scalar.Start.Index, (int)(scalar.End.Index - scalar.Start.Index), value);
     }
-
-    private static bool Within(Tokens.Token token, YamlNode node) => token.Start.Index >= node.Start.Index && token.End.Index <= node.End.Index;
 
     private static YamlMappingNode RootOf(string source)
     {

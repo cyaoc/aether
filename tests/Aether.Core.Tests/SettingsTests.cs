@@ -1218,6 +1218,49 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal(Marked + "log:\n  !!str retention_days: 14\n", File.ReadAllText(SettingsPath));
     }
 
+    private const string Anchors = "format_version: 5\nwelcome_danmaku:\n  texts: [&g gift_animation, &w web_service, &e enabled]\nentry_animation:\n  volume: 35\n";
+
+    // A key written as an alias has its node where its anchor is, in another group (#436): what is saved into a group keyed by
+    // one is still written where the group stands, whichever key the place is told by.
+    [Theory]
+    // (a value it has, replaced where it stands)
+    [InlineData("*g :\n  volume: 35\n", "gift_animation.volume", "17", "*g :\n  volume: 17\n")]
+    // (a setting it lacks, after its last one-line setting)
+    [InlineData("*g :\n  volume: 35\n", "gift_animation.fps", "60", "*g :\n  volume: 35\n  fps: 60\n")]
+    // (that last setting keyed by an alias too)
+    [InlineData("*g :\n  volume: 35\n  *e : true\n", "gift_animation.fps", "60", "*g :\n  volume: 35\n  *e : true\n  fps: 60\n")]
+    // (its last setting over several lines, or no setting at all: before the next group)
+    [InlineData("*g :\n  enabled: >-\n    true\nlog:\n  level: Debug\n", "gift_animation.fps", "60", "*g :\n  enabled: >-\n    true\n  fps: 60\nlog:\n  level: Debug\n")]
+    [InlineData("*g :\nlog:\n  level: Debug\n", "gift_animation.fps", "60", "*g :\n  fps: 60\nlog:\n  level: Debug\n")]
+    // (the next group keyed by an alias as well)
+    [InlineData("*g :\n  enabled: >-\n    true\n*w :\n  port: 17890\n", "gift_animation.fps", "60", "*g :\n  enabled: >-\n    true\n  fps: 60\n*w :\n  port: 17890\n")]
+    public void Save_writes_into_a_group_keyed_by_an_alias_where_the_group_stands(string groups, string name, string value, string saved)
+    {
+        Write(Anchors + groups);
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { [name] = value });
+
+        Assert.Equal(Anchors + saved, File.ReadAllText(SettingsPath));
+        var loaded = Settings.Load(harness.DataDirectory);
+        Assert.Equal((null, int.Parse(value)), (loaded.Error, name.EndsWith("fps") ? loaded.GiftAnimationFps.Value : loaded.GiftAnimationVolume.Value));
+    }
+
+    // The upgrade to format 5 writes the 送礼动画's volume under the alias its group is keyed by, and so does the save that follows
+    // it (#436): the frame rate saved is the one read again, and the group its anchor stands in gets nothing.
+    [Fact]
+    public void A_setting_saved_after_the_upgrade_into_a_group_keyed_by_an_alias_is_read_again()
+    {
+        const string head = "welcome_danmaku:\n  texts: [&g gift_animation]\nentry_animation:\n  volume: 35\n*g :\n";
+        Write("format_version: 4\n" + head + "  enabled: >-\n    true\n");
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.fps"] = "60" }, Settings.Load(harness.DataDirectory));
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 60, 35, true), (settings.Error, settings.GiftAnimationFps.Value, settings.GiftAnimationVolume.Value, settings.GiftAnimationEnabled.Value));
+        Assert.Empty(settings.UnknownKeys);
+        Assert.StartsWith("format_version: 5\n" + head + "  volume: 35\n  enabled: >-\n    true\n", File.ReadAllText(SettingsPath));
+    }
+
     [Theory]
     [InlineData("log:\n  !!str level: Debug\n  level: Warning\n", "log.level")]
     [InlineData("log:\n  level: Warning\n  !!str level: Debug\n", "log.level")]
