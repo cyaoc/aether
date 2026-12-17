@@ -144,7 +144,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
         File.WriteAllText(Settings.FilePath(h.DataDirectory), before);
         Assert.Null(Settings.Load(h.DataDirectory).Error);
         var after = File.ReadAllText(Settings.FilePath(h.DataDirectory));
-        Assert.Equal(before + "\r\n" + section.ReplaceLineEndings("\r\n"), after);
+        Assert.Equal(SettingsTests.Marked.ReplaceLineEndings("\r\n") + before + "\r\n" + section.ReplaceLineEndings("\r\n"), after);
         Settings.Load(h.DataDirectory);
         Assert.Equal(after, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         File.WriteAllText(Settings.FilePath(h.DataDirectory), before + "welcome_danmaku:\n");
@@ -169,7 +169,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
             ["welcome_danmaku.fan_club_level"] = "21", ["welcome_danmaku.wealth_level"] = "45"
         };
         Settings.Save(h.DataDirectory, changes);
-        var expected = before.Replace("[42]", "[2147483648, 9223372036854775807]")
+        var expected = SettingsTests.Marked.ReplaceLineEndings("\r\n") + before.Replace("[42]", "[2147483648, 9223372036854775807]")
             .Replace("fan_club_level: 0", "fan_club_level: 21").Replace("wealth_level: 0", "wealth_level: 45");
         Assert.Equal(expected, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         var loaded = Settings.Load(h.DataDirectory);
@@ -196,7 +196,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
         {
             ["welcome_danmaku.uids"] = "[12345, 67890]", ["welcome_danmaku.fan_club_level"] = "21", ["welcome_danmaku.wealth_level"] = "45"
         });
-        Assert.Equal("welcome_danmaku:\n  guard: 2 # 保留\n  uids: [12345, 67890]\n  fan_club_level: 21\n  wealth_level: 45\nfuture: 保留\n",
+        Assert.Equal(SettingsTests.Marked + "welcome_danmaku:\n  guard: 2 # 保留\n  uids: [12345, 67890]\n  fan_club_level: 21\n  wealth_level: 45\nfuture: 保留\n",
             File.ReadAllText(Settings.FilePath(h.DataDirectory)));
     }
 
@@ -270,7 +270,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
             ["welcome_danmaku.enabled"] = "true", ["welcome_danmaku.texts"] = Settings.TextListText(["欢迎{大航海}{昵称}"]),
             ["welcome_danmaku.guard"] = "2"
         });
-        var expected = before.Replace("false", "true").Replace("['欢迎{昵称}']", "[\"欢迎{大航海}{昵称}\"]")
+        var expected = SettingsTests.Marked + before.Replace("false", "true").Replace("['欢迎{昵称}']", "[\"欢迎{大航海}{昵称}\"]")
             .Replace("guard: 1", "guard: 2");
         Assert.Equal(expected, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         var loaded = Settings.Load(h.DataDirectory);

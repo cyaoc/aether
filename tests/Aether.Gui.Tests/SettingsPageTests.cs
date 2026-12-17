@@ -1171,7 +1171,8 @@ public sealed class SettingsPageTests
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, window.FindControl<ComboBox>("LogLevelInput")!.SelectedItem);
             var after = File.ReadAllText(path);
-            Assert.StartsWith("# 外部修改\nlog:\n  retention_days: 7\n  level: Warning\n", after);
+            // (the save marks a file with no format_version the current format)
+            Assert.StartsWith("# 设置文件格式版本，由程序维护\nformat_version: 5\n\n# 外部修改\nlog:\n  retention_days: 7\n  level: Warning\n", after);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(after, File.ReadAllText(path));
 

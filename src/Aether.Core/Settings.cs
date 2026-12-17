@@ -291,6 +291,8 @@ public sealed partial class Settings
     private string source = "";
     private Encoding encoding = Encoding.UTF8;
     private YamlMappingNode? root;
+    // The format_version the file was read with, 0 for none; SettingsUpgrade.AsCurrent marks what is written to an older one.
+    private int formatVersion;
 
     public static string FilePath(string dataDirectory) => Path.Combine(dataDirectory, "aether.yml");
 

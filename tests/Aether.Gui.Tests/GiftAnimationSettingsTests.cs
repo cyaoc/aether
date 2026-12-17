@@ -132,6 +132,32 @@ public sealed class GiftAnimationSettingsTests
         return true;
     }, TestContext.Current.CancellationToken);
 
+    // A file from before the 送礼动画 had a volume of its own, which no upgrade step changes: the save marks it the current format, or
+    // the page's reload after it would have the step write the entry animation's volume over the one just saved.
+    [Fact]
+    public Task A_volume_saved_into_a_file_of_the_format_before_is_what_the_page_shows_once_it_has_read_the_file_again() =>
+        HeadlessApp.Session.Dispatch(async () =>
+    {
+        using var h = new GuiHarness();
+        Directory.CreateDirectory(h.DataDirectory);
+        File.WriteAllText(Settings.FilePath(h.DataDirectory), "format_version: 4\nentry_animation:\n  volume: 80\n");
+        var page = new GiftAnimationSettingsPage(h.DataDirectory);
+        var window = new Window { Content = page, Width = 1040, Height = 600 };
+        window.Show();
+        try
+        {
+            GuiHarness.Flush();
+            Volume(page).Value = 17;
+            await GuiHarness.SaveAsync(page);
+            GuiHarness.Flush();
+            Assert.Equal(17.0, Volume(page).Value);
+            var saved = Settings.Load(h.DataDirectory);
+            Assert.Equal((17, 80), (saved.GiftAnimationVolume.Value, saved.EntryAnimationVolume.Value));
+        }
+        finally { window.Close(); GuiHarness.Flush(); }
+        return true;
+    }, TestContext.Current.CancellationToken);
+
     // Canvas GF9–GF11: each box is red with what is wrong under it until fixed. That the boxes line up with the thresholds needs real
     // fonts: see VisualReviewTests.
     [Fact]

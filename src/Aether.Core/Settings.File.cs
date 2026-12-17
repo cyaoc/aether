@@ -52,7 +52,8 @@ public sealed partial class Settings
         var path = FilePath(dataDirectory);
         foreach (var (name, value) in changes)
             if (Validate(definitions, name, value) is { } reason) throw new SettingsException(path, 1, name, reason);
-        var current = Load(dataDirectory, definitions);
+        // Upgraded first, as Load upgrades it: what is written below marks the file the current format.
+        var current = Read(dataDirectory, definitions, null, upgrade: true);
         if (current.Error is { } error) throw error;
         // A value the file or the snapshot already holds is no change, and keeps its spelling: '7', 007 and 7 are the same.
         var resolved = changes.Select(change =>
@@ -74,6 +75,7 @@ public sealed partial class Settings
         // Later offsets first so earlier ones stay valid; inserts at one offset keep the order they were added in.
         foreach (var (_, edit) in edits.Index().OrderByDescending(edit => edit.Item.Start).ThenByDescending(edit => edit.Index))
             text = text.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Value);
+        text = SettingsUpgrade.AsCurrent(text, current.formatVersion, path);
         var document = new YamlStream();
         document.Load(new StringReader(text));
         if (ValidateAcross((YamlMappingNode)document.Documents[0].RootNode, path) is { } acrossError) throw acrossError;
@@ -199,15 +201,18 @@ public sealed partial class Settings
         }
         try
         {
-            AtomicFile.Write(FilePath(dataDirectory), [.. settings.encoding.GetPreamble(), .. settings.encoding.GetBytes(settings.source + appended)]);
+            var path = FilePath(dataDirectory);
+            AtomicFile.Write(path, [.. settings.encoding.GetPreamble(),
+                .. settings.encoding.GetBytes(SettingsUpgrade.AsCurrent(settings.source + appended, settings.formatVersion, path))]);
             // Refresh node offsets as well as values, so Save can edit the appended defaults in place.
             var refreshed = Load(dataDirectory, Definitions);
             refreshed.UpgradedFromVersion = settings.UpgradedFromVersion;
             return refreshed;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SettingsException)
         {
-            // The defaults already apply, so a read-only file or directory must not stop watching or file logging.
+            // The defaults already apply, so a read-only file or directory, or a format_version no line edit can mark, must not
+            // stop watching or file logging.
             logger?.LogWarning("设置文件缺少的分组未能补写，按默认值运行：{Error}", error.Message);
             return settings;
         }
@@ -320,6 +325,7 @@ public sealed partial class Settings
                 if (version > SettingsUpgrade.CurrentVersion)
                     throw new SettingsException(path, value.Start.Line, "format_version", "文件版本高于当前程序，请使用更新版本的 Aether。");
             }
+            settings.formatVersion = version;
             var original = settings.source;
             if (upgrade && version < SettingsUpgrade.CurrentVersion)
             {

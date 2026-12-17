@@ -54,6 +54,11 @@ internal static class SettingsUpgrade
         return source == original ? source : WithVersion(source, path);
     }
 
+    /// <summary>What the program writes to a file it read as format <paramref name="version"/>, its steps run: marked the current
+    /// format. A file no step changed keeps its older format, and its steps run at every read; they would take what was written
+    /// to it since, in the current format, for that older one's.</summary>
+    internal static string AsCurrent(string source, int version, string path) => version < CurrentVersion ? WithVersion(source, path) : source;
+
     private static string UpgradeV0(string source, string path)
     {
         var root = RootOf(source);
@@ -299,8 +304,8 @@ internal static class SettingsUpgrade
         }
     }
 
-    /// <summary>Marks a file the steps changed as the current format: its format_version, or one above the comments that lead its
-    /// first group, as in Template, so they stay with the group they describe.</summary>
+    /// <summary>Marks a file the steps changed, or the program writes to, as the current format: its format_version, or one above
+    /// the comments that lead its first group, as in Template, so they stay with the group they describe.</summary>
     private static string WithVersion(string source, string path)
     {
         var root = RootOf(source);
