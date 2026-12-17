@@ -118,9 +118,11 @@ function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
   const font=n===1?154:portrait?(columns===1?92:72):n===2?110:n===3?92:n<=6?64:n<=8?59:53;
   g.font=font+'px WenKai, KaiTi, serif';
   if ('letterSpacing' in g) g.letterSpacing=joint?'2px':'9px';
+  // Each of several names shrinks to its own cell. Portrait also sizes its row by the names as they are; landscape keeps the
+  // row of the design, sized for names of four characters.
   const limit=columns===1?910:spacing-30;
-  const widths=portrait && joint?names.map(name=>g.measureText(name).width):null;
-  const cell=widths?Math.min(limit,Math.max(...widths)):font*4+8;
+  const widths=joint?names.map(name=>g.measureText(name).width):null;
+  const cell=widths && portrait?Math.min(limit,Math.max(...widths)):font*4+8;
   const w=joint?spacing*(columns-1)+cell:g.measureText(names[0]).width;
   const scale=fit(w);
   g.translate(0,190+extra/2);g.scale(scale,scale);
@@ -136,10 +138,8 @@ function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
     if(joint){
       const row=Math.floor(i/columns), width=Math.min(columns,n-row*columns);
       g.translate((i%columns-(width-1)/2)*spacing,portrait?row*90-rowExtra/2:n<=3?0:row?40:-39);
-      if(portrait){
-        const fit=Math.min(1,limit/widths[i]);
-        g.scale(fit,fit);
-      }
+      const fit=Math.min(1,limit/widths[i]);
+      g.scale(fit,fit);
     }
     g.lineWidth=7;g.strokeText(name,0,0);
     g.fillStyle=g.strokeStyle=ink;g.lineWidth=joint?1:2.3;
@@ -152,7 +152,7 @@ function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
   nib[0]=960-w*scale/2;nib[2]=960+w*scale/2;
   if(tier===40){
     // Perch on the topmost stroke in the last glyph instead of its bounding box.
-    const end=widths?spacing*(columns-1)+Math.min(limit,widths[columns-1]):w;
+    const end=widths && portrait?spacing*(columns-1)+Math.min(limit,widths[columns-1]):w;
     const right=Math.round(740+end*scale/2);
     const span=Math.round(Math.min(w,144)*scale);
     const y=81+(extra-rowExtra)/2;

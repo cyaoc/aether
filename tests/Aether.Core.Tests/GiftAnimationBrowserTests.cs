@@ -262,6 +262,37 @@ public sealed class GiftAnimationBrowserTests
         Assert.Empty(browser.Errors);
     }
 
+    // Several viewers' names keep each to its own cell however long they are, in a row of two and in rows of more, wide and
+    // tall: none reaches the name beside it, and none leaves the text area, 1320 of the paper's 1480 across, 924 in portrait.
+    [Theory]
+    [InlineData(1920, 1080, 2)]
+    [InlineData(1920, 1080, 7)]
+    [InlineData(1080, 1920, 2)]
+    [InlineData(1080, 1920, 7)]
+    public async Task Long_names_of_several_viewers_keep_to_their_own_cells(int width, int height, int viewers)
+    {
+        await using var h = new WatchHarness();
+        await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"));
+        await using var browser = await OpenAsync(h, Probe + Writing, width, height);
+        var margin = height > width ? 278 : 80;
+        End(h, 10000, [.. Enumerable.Range(1, viewers).Select(i => $"昵称很长的观众第{i}位")]);
+        var lit = await browser.EvaluateAsync($$"""
+            advanceUntil(()=>playing).then(()=>{
+              const g=paper.getContext('2d'), faint=x=>g.getImageData(x,0,{{margin}},paper.height).data.every((v,i)=>i%4!==3 || v<128);
+              return {names:test.groups[0].names.map(name=>placed[name]),faint:faint(0) && faint(paper.width-{{margin}})};
+            })
+            """);
+        var names = lit.GetProperty("names").EnumerateArray().Select(name => (Left: name.GetProperty("left").GetDouble(),
+            Right: name.GetProperty("right").GetDouble(), Row: name.GetProperty("row").GetInt32())).ToArray();
+        Assert.Equal(viewers, names.Length);
+        Assert.All(names, name => Assert.InRange(name.Right - name.Left, 100, 1480 - 2 * margin));
+        Assert.All(names, name => Assert.True(name.Left >= margin && name.Right <= 1480 - margin, $"{name} leaves the text area"));
+        foreach (var row in names.GroupBy(name => name.Row).Select(row => row.OrderBy(name => name.Left).ToArray()))
+            Assert.All(row.Zip(row.Skip(1)), pair => Assert.True(pair.First.Right < pair.Second.Left, $"{pair.First} reaches {pair.Second}"));
+        Assert.True(lit.GetProperty("faint").GetBoolean());
+        Assert.Empty(browser.Errors);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -474,12 +505,19 @@ public sealed class GiftAnimationBrowserTests
         })()
         """;
 
-    // Every text the page writes on a canvas, in order.
+    // Every text the page writes on a canvas, in order, and where each stands as it was last written: its left and right edges
+    // and its row, in the canvas's pixels.
     private const string Writing = """
 
         window.written=[];
+        window.placed={};
         const fillText=CanvasRenderingContext2D.prototype.fillText;
-        CanvasRenderingContext2D.prototype.fillText=function(text,...rest){ written.push(text); return fillText.call(this,text,...rest); };
+        CanvasRenderingContext2D.prototype.fillText=function(text,...rest){
+          const at=this.getTransform(), box=this.measureText(text);
+          written.push(text);
+          placed[text]={left:at.e-box.actualBoundingBoxLeft*at.a,right:at.e+box.actualBoundingBoxRight*at.a,row:Math.round(at.f)};
+          return fillText.call(this,text,...rest);
+        };
         """;
 
     // Plays the next run on the probe's clock from its first frame: it stops on each batch's lit moment until Core answers, hashes
