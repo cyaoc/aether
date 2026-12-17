@@ -264,10 +264,11 @@ internal static class SettingsUpgrade
         && percent is >= 0 and <= 100 ? percent : null;
 
     /// <summary>The Template's comment right above entry_animation.volume, written as format 4 wrote it, says it covers the 进场动画 and
-    /// 欢迎动画 only; a comment the user changed stays.</summary>
+    /// 欢迎动画 only; a comment the user changed stays, and so does that of a group shared through an anchor, whose text stands
+    /// under another key as well.</summary>
     private static string WithoutGiftInVolumeComment(string source, string path)
     {
-        if (Settings.ChildOf(RootOf(source), "entry_animation") is not YamlMappingNode group
+        if (Settings.ChildOf(RootOf(source), "entry_animation") is not YamlMappingNode { Anchor.IsEmpty: true } group
             || group.Children.Keys.FirstOrDefault(key => key is YamlScalarNode { Value: "volume" }) is not { } key) return source;
         var tokens = Settings.Scan(source);
         var comment = CommentAbove(tokens, source, LineStart(source, WrittenAt(tokens, group, key, path)), V4VolumeComment);

@@ -500,6 +500,21 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Contains("  # 音量，0 到 100，0 表示静音；只管送礼动画\n  volume: 80\n", File.ReadAllText(SettingsPath));
     }
 
+    // ADR 0011 keeps what the program does not know (#436): shared through an anchor, the entry animation's group stands under
+    // another key as well, here one of no setting, and the comment on its volume is not the Template's to write over.
+    [Theory]
+    [InlineData("extra: &shared\n" + V4VolumeComment + "\n  volume: 35\nentry_animation: *shared\n")]
+    [InlineData("entry_animation: &shared\n" + V4VolumeComment + "\n  volume: 35\nextra: *shared\n")]
+    public void Upgrade_leaves_the_comment_on_the_volume_of_an_entry_animation_group_an_anchor_shares(string groups)
+    {
+        Write("format_version: 4\n" + groups);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 35, 35), (settings.Error, settings.UpgradedFromVersion, settings.EntryAnimationVolume.Value, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith("format_version: 5\n" + groups + "gift_animation:\n  volume: 35\n", File.ReadAllText(SettingsPath));
+    }
+
     // A file no step changes keeps its format, and its steps run at every load: what the program writes into it since marks it
     // the current format, or the next load would take a value saved there for one of the format before.
     [Theory]
