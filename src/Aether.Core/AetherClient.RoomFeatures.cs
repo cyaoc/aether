@@ -72,6 +72,10 @@ public sealed partial class AetherClient
                 rounds.Clear();
                 tids.Clear();
             }
+            // The frame is all in: the rounds its gifts joined wait out their three seconds, or, the frame handled that late, end
+            // now, together.
+            if (e is FrameTaken)
+                foreach (var round in rounds.Values.ToArray()) round.Timer.Taken();
             if (e is not DanmakuProtocol.GiftsReceived received) return;
             var fresh = received.Gifts.Where(gift => gift.Tid is not { } tid || tids.Add(tid)).ToArray();
             foreach (var guard in fresh.Where(gift => gift.GuardLevel > 0))
@@ -104,7 +108,7 @@ public sealed partial class AetherClient
             return round;
         }
 
-        /// <summary>Ends <paramref name="due"/>, whose timer is due, and the rounds due at that same moment, each in turn in the
+        /// <summary>Ends <paramref name="due"/>, whose quiet is over, and the rounds due at that same moment, each in turn in the
         /// order they began, and hands them to the 送礼动画 together: viewers whose rounds end at the same moment open a run
         /// together (#436), which rounds handed over one by one would not, the first opening it before the next arrives. Told by
         /// when each last received, not by which are quiet by now: a room connection behind on its steps runs this late, and a
@@ -173,6 +177,7 @@ public sealed partial class AetherClient
     {
         public void Handle(RoomEvent e)
         {
+            if (e is FrameTaken) sendQueue.Taken();
             // ponytail: a synchronous SQLite write in a step the receive loop waits for (busy waits up to Microsoft.Data.Sqlite's
             // 30 s command timeout, well inside the 60 s idle deadline); hand it to a background writer if a room ever stalls on it.
             if (e is DanmakuProtocol.GiftsReceived { Gifts: var gifts, ReceivedTimestamp: var receivedAt, PeriodOf: var periodOf })
@@ -253,6 +258,9 @@ public sealed partial class AetherClient
                     pk?.Take(received);
                     End();
                     silence.Reset(received.ReceivedTimestamp);
+                    break;
+                case FrameTaken:
+                    silence.Taken();
                     break;
                 case TransportDisconnected:
                     End();

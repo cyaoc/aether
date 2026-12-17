@@ -171,7 +171,8 @@ public sealed partial class AetherClient
                 yield return update;
         }
 
-        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for.</summary>
+        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for, and so is the end of each
+        /// frame.</summary>
         private async IAsyncEnumerable<WatchUpdate> ReceiveUpdatesAsync(long realRoomId, BilibiliApi api, DateTimeOffset? checkedAt,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -205,38 +206,43 @@ public sealed partial class AetherClient
                     var bytes = await ReceiveMessageAsync(socket, idleTimeout, connectionStop.Token);
                     var receivedAt = client.timeProvider.GetLocalNow();
                     var receivedTimestamp = client.timeProvider.GetTimestamp();
-                    foreach (var decoded in decoder!.Decode(bytes, receivedAt, connected, receivedTimestamp))
+                    try
                     {
-                        connectionStop.Token.ThrowIfCancellationRequested();
-                        if (decoded is DanmakuProtocol.AuthenticationReply auth)
+                        foreach (var decoded in decoder!.Decode(bytes, receivedAt, connected, receivedTimestamp))
                         {
-                            if (!auth.Success)
-                                throw new InvalidOperationException("弹幕服务器认证失败。");
-                            if (!connected)
+                            connectionStop.Token.ThrowIfCancellationRequested();
+                            if (decoded is DanmakuProtocol.AuthenticationReply auth)
                             {
-                                connected = true;
-                                heartbeat = SendHeartbeatsAsync(socket, connectionStop);
-                                credentialChecks = RefreshCredentialWhileConnectedAsync(checkedAt, connectionStop, cancellationToken);
-                                client.logger.LogInformation("已连接弹幕服务器 {Server}", connection.Server);
-                                await region.Run(s => s.Handle(new TransportConnected(danmakuLengthLimit, connection.Mid)));
-                                yield return new Connected(realRoomId, broadcasterUid);
-                                // After Connected, so a send queue left over from before a reconnect reports nothing ahead of it.
-                                sending = SendRepliesAsync(realRoomId, connectionStop);
+                                if (!auth.Success)
+                                    throw new InvalidOperationException("弹幕服务器认证失败。");
+                                if (!connected)
+                                {
+                                    connected = true;
+                                    heartbeat = SendHeartbeatsAsync(socket, connectionStop);
+                                    credentialChecks = RefreshCredentialWhileConnectedAsync(checkedAt, connectionStop, cancellationToken);
+                                    client.logger.LogInformation("已连接弹幕服务器 {Server}", connection.Server);
+                                    await region.Run(s => s.Handle(new TransportConnected(danmakuLengthLimit, connection.Mid)));
+                                    yield return new Connected(realRoomId, broadcasterUid);
+                                    // After Connected, so a send queue left over from before a reconnect reports nothing ahead of it.
+                                    sending = SendRepliesAsync(realRoomId, connectionStop);
+                                }
                             }
-                        }
-                        else if (decoded is RoomEvent roomEvent)
-                        {
-                            if (roomEvent is DanmakuProtocol.DanmakuReceived danmaku)
+                            else if (decoded is RoomEvent roomEvent)
                             {
-                                // Reported first, so a shell sees the keyword before the 盲盒查询 it queues.
-                                yield return danmaku.Danmaku;
+                                if (roomEvent is DanmakuProtocol.DanmakuReceived danmaku)
+                                {
+                                    // Reported first, so a shell sees the keyword before the 盲盒查询 it queues.
+                                    yield return danmaku.Danmaku;
+                                }
+                                // On the board first, and waited for: the database neither delays nor decides what the 礼物榜页 shows.
+                                if (roomEvent is DanmakuProtocol.GiftsReceived gifts)
+                                    roomEvent = gifts with { PeriodOf = await client.GiftBoard.TakeAsync(realRoomId, gifts.Gifts) };
+                                await region.Run(s => s.Handle(roomEvent));
                             }
-                            // On the board first, and waited for: the database neither delays nor decides what the 礼物榜页 shows.
-                            if (roomEvent is DanmakuProtocol.GiftsReceived gifts)
-                                roomEvent = gifts with { PeriodOf = await client.GiftBoard.TakeAsync(realRoomId, gifts.Gifts) };
-                            await region.Run(s => s.Handle(roomEvent));
                         }
                     }
+                    // Also of a frame cut short: what its messages reset would otherwise wait for an end that never comes.
+                    finally { await region.Run(s => s.Handle(new FrameTaken())); }
                 }
             }
             finally

@@ -65,6 +65,26 @@ public sealed class GiftRoundTests
             () => Assert.Equal([(10001L, false), (20002L, false), (10001L, true), (20002L, false), (20002L, true)], told));
     }
 
+    // A round waits for the rest of the frame that brought its gift (#436), and here the rest never comes: held up for a minute
+    // after 甲's gift, the room connection has idled out by the time it gets to the frame's second message. The frame ends there,
+    // so 甲's round, quiet for longer than three seconds, ends before the reconnect, not never.
+    [Fact]
+    public async Task A_round_ends_though_the_frame_that_brought_its_gift_is_cut_short()
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.LoginAsync();
+        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
+        var held = h.Logger.Hold = new("\"b1\"");
+        await h.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"),
+            BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b1"));
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromSeconds(60));
+        held.Release.SetResult();
+        var ended = Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
+        Assert.Equal((10001L, 1500L), (ended.Uid, ended.Spend));
+        Assert.IsType<Reconnecting>(await h.NextAsync(updates));
+    }
+
     [Fact]
     public async Task A_guard_purchase_joins_the_viewers_round_and_counts_once_when_pushed_twice()
     {

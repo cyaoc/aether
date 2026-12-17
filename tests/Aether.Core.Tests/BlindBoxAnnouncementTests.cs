@@ -138,6 +138,28 @@ public sealed class BlindBoxAnnouncementTests
         await AssertNoSendAsync(sent);
     }
 
+    // One frame carries two of a viewer's 盲盒 with a danmaku between them (#436), and the room connection, behind, gets to it
+    // three seconds after it was received. Quiet by then, the 一轮盲盒 is still queued only once the whole frame is in, after the
+    // danmaku, so no send's turn finds it with the first box alone.
+    [Fact]
+    public async Task Boxes_of_one_frame_handled_late_are_one_round_queued_once_the_whole_frame_is_in()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync(includeSendQueueUpdates: true);
+        var first = Gift(h.Time.GetUtcNow());
+        var held = h.Logger.Hold = new(first);
+        await h.Server.PushRoomMessagesAsync(first, """{"cmd":"DANMU_MSG","info":[[],"中间",[0,"观众"]]}""", Gift(h.Time.GetUtcNow()));
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        held.Release.SetResult();
+        Assert.Equal("中间", Assert.IsType<Danmaku>(await h.NextAsync(updates)).Content);
+        var queued = Assert.IsType<SendQueueUpdate>(await h.NextAsync(updates));
+        Assert.Equal((SendQueueItemKind.BlindBoxAnnouncement, SendQueueItemState.Queued), (queued.Kind, queued.State));
+        AssertAnnouncement(await NextSendAsync(sent), "本次投入100电池 亏70电池");
+    }
+
     [Theory]
     [InlineData(5000, 6000, "本次投入50电池 赚10电池")]
     [InlineData(5000, 5000, "本次投入50电池 不赚不亏")]

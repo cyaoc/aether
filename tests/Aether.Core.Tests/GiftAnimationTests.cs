@@ -100,6 +100,45 @@ public sealed class GiftAnimationTests
         Assert.Equal(names, (await s.Page.NextAsync()).Names);
     }
 
+    // One frame carries 甲's two gifts of 50 电池 and 乙's of 100 (#436), and the room connection, behind, gets to the message
+    // logged as heldAt only `late` ms after the frame was received: before any of it, or between 甲's two. The three seconds
+    // count from when the frame was received, and no round ends until all of it is in: 甲's two gifts are one round of 100, which
+    // ends with 乙's in one step, so both open the run; the 桌宠 is told each round's end once, after the frame's gifts.
+    [Theory]
+    [InlineData("a1", 0)]
+    [InlineData("a1", 2999)]
+    [InlineData("a1", 3000)]
+    [InlineData("a1", 3100)]
+    [InlineData("a2", 3000)]
+    public async Task Gifts_of_one_frame_join_their_rounds_before_any_of_them_ends_however_late_the_frame_is_handled(string heldAt, int late)
+    {
+        await using var s = await Session.StartAsync(On, ("desktop_pet.enabled", "true"));
+        using var pet = await DesktopPetEvents.OpenAsync(s.H);
+        var held = s.H.Logger.Hold = new($"\"{heldAt}\"");
+        await s.H.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "a1"),
+            BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "a2"),
+            BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 10000, tid: "b1"));
+        await held.Reached.Task;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(late));
+        // A check that came due meanwhile runs before the rest of the frame is handled.
+        await s.H.Client.IdleAsync();
+        held.Release.SetResult();
+        var ended = await s.H.PushAndCollectAsync(s.Updates);
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        await s.H.Client.IdleAsync();
+        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
+
+        var told = new List<(long Uid, bool Ended)>();
+        while (told.Count < 5)
+            if (await pet.NextAsync<GiftRoundProgress>(DesktopPet.Gift) is var round) told.Add((round.Uid, round.Ended));
+        var first = await s.Page.NextAsync();
+        Assert.Multiple(
+            () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)],
+                ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend))),
+            () => Assert.Equal(["甲", "乙"], first.Names),
+            () => Assert.Equal([(10001L, false), (10001L, false), (20002L, false), (10001L, true), (20002L, true)], told));
+    }
+
     [Theory]
     [InlineData(13, 10000, "10,3")]
     [InlineData(4, 200000, "3,1")]
