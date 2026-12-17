@@ -375,6 +375,16 @@ if(process.argv.includes('--browser')){
       for(let c=0;c<2;c++)for(const x of audio.getChannelData(c).subarray(i,i+rateHz/10))power+=x*x;
       check(power/(rateHz/5)>10**(-43/10),'quiet flower cut '+i);
     }
+    // A flower opening a run 0.1 s after a tree's has ended plays its own first note 0.31 s in: until then the tree's last
+    // bell, which would ring on for a second yet, is not heard again.
+    const runs=arrange();
+    runs.begin(60,['树']);runs.last();
+    const later=runs.follow(30,['花'],.1).scene.start;
+    runs.last();
+    const quiet=new OfflineAudioContext(2,rateHz/4,rateHz);
+    concert(quiet,runs.timeline.scenes,{offset:later}).advance(later);
+    const opening=await quiet.startRendering();
+    for(let c=0;c<2;c++)check(opening.getChannelData(c).every(x=>x===0),'the tree rings again in the flower after it');
     const rate=$('#frameRate');
     check(rate.value==='30','default fps');
     // Pausing, seeking and reaching the last frame must leave both loops asleep.

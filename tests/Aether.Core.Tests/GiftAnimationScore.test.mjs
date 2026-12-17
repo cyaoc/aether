@@ -190,3 +190,26 @@ test('a run plays no further than its lit names until its last batch is answered
   several.batch(40, names(1));
   near(page.playable(several.timeline), several.timeline.scenes[1].start + 5.11);
 });
+
+// A run opening within the score's rest of the one before goes on with its beat, on its timeline. The run before has ended and
+// its music with it: the concert the new run starts with plays none of its notes, though its last bell would ring on for a
+// second yet. Joined again midway, the same concert still takes up the run's own notes where they ring.
+test('a run that follows another keeps its beat and sounds none of the notes of the run before', () => {
+  const s = score(), run = s.open(60, names(1)), tree = run.timeline.scenes[0];
+  run.last();
+  const flower = run.follow(30, names(1), .1).scene;
+  run.last();
+  const enter = s.page.musician(), rings = (n, at) => n.at < at && n.at + n.length > at;
+  assert.ok(enter(tree).some(n => rings(n, flower.start)), 'nothing of the tree rings into the flower');
+  const own = enter(flower);
+  s.ctx.currentTime = flower.start;
+  s.page.concert(s.ctx, run.timeline.scenes, { offset: flower.start }).advance(flower.end);
+  assert.deepEqual(sorted(s.played), sorted(own));
+  // The tree's bars, 2.5 s apart from 0.12 s, not bars of its own from 9.22 s.
+  assert.ok(s.played.filter(n => n.part === 'cello' && n.key <= 45).every(n => Math.abs((n.at - .12) / 2.5 - Math.round((n.at - .12) / 2.5)) < 1e-9));
+  const midway = flower.shown + 1;
+  s.played.length = 0;
+  s.page.concert(s.ctx, run.timeline.scenes, { offset: midway }).advance(midway);
+  assert.ok(s.played.some(n => rings(n, midway)), 'the flower does not ring on where it is joined');
+  assert.ok(s.played.every(n => n.at >= flower.start), 'the tree sounds again');
+});

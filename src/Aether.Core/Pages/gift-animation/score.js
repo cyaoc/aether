@@ -257,10 +257,13 @@ function voice(ctx,output,pan){
 }
 
 // A seek rebuilds musical state, but only schedules notes still ringing at the cursor. A scene still open, its last batch
-// not known to be the last, is played up to where that batch is lit and again from there as it grows (#450).
+// not known to be the last, is played up to where that batch is lit and again from there as it grows (#450). The runs before
+// the one at the cursor have ended, and their music with them: their scenes only rebuild the state, and no note of theirs is
+// scheduled, however long it would ring.
 function concert(ctx,groups,{offset=0,speed=1,destination=ctx.destination}={}){
   const output=ctx.createGain(), voices=new Map(), enter=musician();
   const now=ctx.currentTime, zero=now-offset/speed;
+  const first=groups.findLastIndex(group=>group.opening && group.start<=offset);
   let finish=zero+groups.at(-1).end/speed, fadeAt;
   output.connect(destination);
   output.gain.setValueAtTime(0,now);
@@ -294,6 +297,7 @@ function concert(ctx,groups,{offset=0,speed=1,destination=ctx.destination}={}){
         // The notes begun before the answer, which a 星愿之树 linked to the next scene lets ring past its end, ring to their new length.
         perform(ctx,output,regrown(before,notes,heard),zero,speed,cursor,voices);
       }
+      if(i<first)continue;
       // What follows the batch lit last is known once the page is answered: until then an open scene plays as if it closes, up to
       // the lit moment, and the note shaped by the answer to its first batch waits.
       const asked=group.open && group.pages.length===1 ? notes.find(n=>n.answer)?.at??Infinity : Infinity;

@@ -52,13 +52,19 @@ function closeScene(scene,linked,tail){
 // turning the page in the scene of its 送礼档 or opening a scene of its own from the stardust, as a 星愿之树 always does; turn
 // adds one to the scene playing whatever its 送礼档, for the demo's same-tier stress test; last says nothing follows, its names
 // staying as Core's do or `tail` seconds longer than in the solo, as the stress test's whole scenes do none. A scene stays open
-// while its last batch may not be the last, and each batch's page says when its names are lit.
+// while its last batch may not be the last, and each batch's page says when its names are lit. A run's first scene is marked
+// as opening it: its music sounds nothing of the runs before (concert in score.js).
 function arrange(){
   const timeline={scenes:[],groups:[],rounds:[],total:0};
   function open(tier,start){
     const scene=openScene(tier,start);
     timeline.scenes.push(scene);
     return scene;
+  }
+  function openRun(tier,start,names){
+    const scene=open(tier,start);
+    scene.opening=true;
+    return light(scene,names);
   }
   function light(scene,names){
     const page=addPage(scene,names);
@@ -70,8 +76,8 @@ function arrange(){
   }
   return {
     timeline,
-    begin:(tier,names,at=0)=>light(open(tier,at),names),
-    follow:(tier,names,gap)=>light(open(tier,timeline.total+gap),names),
+    begin:(tier,names,at=0)=>openRun(tier,at,names),
+    follow:(tier,names,gap)=>openRun(tier,timeline.total+gap,names),
     turn:names=>light(timeline.scenes.at(-1),names),
     batch(tier,names){
       const scene=timeline.scenes.at(-1);
