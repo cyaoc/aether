@@ -15,10 +15,9 @@ internal sealed class Frames(StepTimers timers)
 
     public bool Handling { get; private set; }
 
-    /// <summary>What an outside flow awaits until the frame being handled is all in, done at once between frames. Only the wait
-    /// goes out.</summary>
-    public Func<CancellationToken, Task> WaitForEnd => Handling
-        ? (ended ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync : _ => Task.CompletedTask;
+    /// <summary>What an outside flow awaits, amid a frame, until it is all in. Only the wait goes out.</summary>
+    public Func<CancellationToken, Task> WaitForEnd() =>
+        (ended ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync;
 
     public void Begin() => Handling = true;
 

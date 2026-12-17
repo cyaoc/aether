@@ -29,10 +29,11 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
     internal sealed record Welcome(long Id, long Uid, string Nickname, long ReceivedAt, WelcomeResult Result)
         : Item(Id, Uid, Nickname);
 
-    /// <summary>A send's turn: its text as it stands, and how long the pacing rules still hold it back. A turn that waits sends
-    /// nothing; the turn after the wait can bring another text. An announcement's turn reports the first Reported boxes of its
-    /// 一轮盲盒; a query's text is of the Tally it read.</summary>
-    internal sealed record Turn(Item Item, int? Reported, string Text, TimeSpan Wait, BlindBoxTally? Tally);
+    /// <summary>A send's turn: its text as it stands, and what the sending loop awaits outside the region while it is still held
+    /// back, by the pacing rules or, for a 盲盒播报, by the frame being handled, which may bring more of its boxes. A turn that
+    /// waits sends nothing; the turn after the wait can bring another text. An announcement's turn reports the first Reported
+    /// boxes of its 一轮盲盒; a query's text is of the Tally it read.</summary>
+    internal sealed record Turn(Item Item, int? Reported, string Text, Func<CancellationToken, Task>? Wait, BlindBoxTally? Tally);
 
     private sealed class Round(Announcement item)
     {
@@ -190,9 +191,9 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
         return dropped;
     }
 
-    /// <summary>The next send's turn, null when there is none, an expired welcome was dropped instead, or a 盲盒播报 waits for
-    /// the frame being handled, which may bring more of its boxes, to be all in; a turn that need not wait is reported as
-    /// Sending. <paramref name="tally"/> reads a query's 盲盒统计, and its failure ends the room connection.</summary>
+    /// <summary>The next send's turn, null when there is none or an expired welcome was dropped instead; a turn that need not
+    /// wait is reported as Sending. <paramref name="tally"/> reads a query's 盲盒统计, and its failure ends the room connection.
+    /// </summary>
     public Turn? TakeTurn(Func<Query, BlindBoxTally?> tally)
     {
         // Peek, and take the item off only once its send has ended: a reconnect keeps an interrupted one, the end of
@@ -201,12 +202,6 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
         int? reported = null;
         if (item is Announcement)
         {
-            if (frames.Handling)
-            {
-                logger.LogDebug("[发送队列 {ItemId}，{Kind}] 数据包还没处理完，处理完再播报观众 {Nickname}（{Uid}）",
-                    item.Id, Describe(item).Name, item.Nickname, item.Uid);
-                return null;
-            }
             var round = rounds[item.Uid];
             (item, reported) = (round.Item, round.Boxes.Count);
         }
@@ -217,8 +212,8 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
             Welcome welcome => welcome.Result.Text,
             _ => BlindBoxTally.Announcement(BlindBoxTally.Of(rounds[item.Uid].Boxes))
         };
-        var wait = TurnWait(text);
-        if (wait == TimeSpan.Zero) Report(item, SendQueueItemState.Sending, text);
+        var wait = TurnWait(item, text);
+        if (wait is null) Report(item, SendQueueItemState.Sending, text);
         return new(item, reported, text, wait, tallied);
     }
 
@@ -263,15 +258,22 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
         return true;
     }
 
-    private TimeSpan TurnWait(string text)
+    private Func<CancellationToken, Task>? TurnWait(Item item, string text)
     {
+        if (item is Announcement && frames.Handling)
+        {
+            logger.LogDebug("[发送队列 {ItemId}，{Kind}] 数据包还没处理完，处理完再播报观众 {Nickname}（{Uid}）",
+                item.Id, Describe(item).Name, item.Nickname, item.Uid);
+            return frames.WaitForEnd();
+        }
         var remaining = lastSendEnded is { } last ? interval - time.GetElapsedTime(last) : TimeSpan.Zero;
         if (sendEndedByText.TryGetValue(text, out var previousEnd))
         {
             var sameTextRemaining = SameTextWindow - time.GetElapsedTime(previousEnd);
             if (sameTextRemaining > remaining) remaining = sameTextRemaining;
         }
-        return TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, MaxWait.Ticks));
+        var wait = TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, MaxWait.Ticks));
+        return wait == TimeSpan.Zero ? null : cancel => Task.Delay(wait, time, cancel);
     }
 
     private BlindBoxResult? Finish(Item item, int? reported, SendQueueItemState outcome, string? text = null, string? reason = null,
