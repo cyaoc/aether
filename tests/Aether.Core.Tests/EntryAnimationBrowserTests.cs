@@ -108,9 +108,7 @@ public sealed class EntryAnimationBrowserTests
         await using var updates=h.Client.WebService.GetUpdatesAsync(h.Stop.Token).GetAsyncEnumerator(h.Stop.Token);
         Assert.True(await updates.MoveNextAsync());
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value,"测试昵称");
-        do { Assert.True(await updates.MoveNextAsync()); }
-        while(updates.Current is not SourcePlayback {State:PlaybackState.Failed});
-        Assert.Equal(frameFailure ? "frame failed" : "推流软件不支持 WebGL",((SourcePlayback)updates.Current).Reason);
+        Assert.Equal(frameFailure ? "frame failed" : "推流软件不支持 WebGL",(await NextAsync(updates,PlaybackState.Failed)).Reason);
         await browser.EvaluateAsync("if(window.originalContext)HTMLCanvasElement.prototype.getContext=originalContext;document.querySelector('video').muted=true;document.querySelector('video').loop=true;true");
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
         await browser.WaitAsync("document.querySelector('video').style.visibility==='visible'");
