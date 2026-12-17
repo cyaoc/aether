@@ -273,7 +273,9 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
             if (sameTextRemaining > remaining) remaining = sameTextRemaining;
         }
         var wait = TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, MaxWait.Ticks));
-        return wait == TimeSpan.Zero ? null : cancel => Task.Delay(wait, time, cancel);
+        // Only the clock goes out with the wait, not the queue (ADR 0017).
+        var clock = time;
+        return wait == TimeSpan.Zero ? null : cancel => Task.Delay(wait, clock, cancel);
     }
 
     private BlindBoxResult? Finish(Item item, int? reported, SendQueueItemState outcome, string? text = null, string? reason = null,
