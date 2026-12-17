@@ -552,9 +552,10 @@ async function loadParts(tall) {
   for(const value of tiers.filter(value=>!scenes[value])){
     host.step(value);
     await new Promise(requestAnimationFrame);
-    // The shaders a build listed for the names' ink go with it when it breaks off.
+    // The shaders a build listed for the names' ink go with it when it breaks off, and let go of the paper they share. The rest
+    // of the build was never drawn and nothing shared holds it.
     const inks=inkShaders.length;
-    try{preload(value);}catch(error){inkShaders.length=inks;throw error;}
+    try{preload(value);}catch(error){for(const shader of inkShaders.splice(inks))shader.destroy();throw error;}
   }
   host.step();
   await (tuned??=loadInstruments().catch(error=>{tuned=undefined;throw error;}));

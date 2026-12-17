@@ -366,11 +366,12 @@ public sealed class GiftAnimationBrowserTests
     // A scene's build breaks off as the page loads, and again for each of the next two runs (#436): each attempt fails the run
     // that waited for it and leaves nothing of itself on the page. The run after builds that scene and those after it, the one
     // before it built once, and plays; the page then holds the layers, the shaders drawing the names' ink and the textures Pixi
-    // keeps that a page loaded with nothing breaking holds.
+    // keeps that a page loaded with nothing breaking holds, and as many listeners on the paper the names are inked on, which
+    // the caption and every ink shader read.
     [Fact]
     public async Task A_scene_whose_build_breaks_off_leaves_nothing_behind_for_the_run_that_builds_it()
     {
-        const string held = "[app.stage.children.length,inkShaders.length,PIXI.Cache._cache.size].join()";
+        const string held = "[app.stage.children.length,inkShaders.length,PIXI.Cache._cache.size,caption.texture.source.listenerCount('change')].join()";
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "0"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
