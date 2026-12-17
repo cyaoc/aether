@@ -190,9 +190,9 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
         return dropped;
     }
 
-    /// <summary>The next send's turn, null when there is none or an expired welcome was dropped instead; a turn that need not
-    /// wait is reported as Sending. <paramref name="tally"/> reads a query's 盲盒统计, and its failure ends the room connection.
-    /// </summary>
+    /// <summary>The next send's turn, null when there is none, an expired welcome was dropped instead, or a 盲盒播报 waits for
+    /// the frame being handled, which may bring more of its boxes, to be all in; a turn that need not wait is reported as
+    /// Sending. <paramref name="tally"/> reads a query's 盲盒统计, and its failure ends the room connection.</summary>
     public Turn? TakeTurn(Func<Query, BlindBoxTally?> tally)
     {
         // Peek, and take the item off only once its send has ended: a reconnect keeps an interrupted one, the end of
@@ -201,6 +201,12 @@ internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval
         int? reported = null;
         if (item is Announcement)
         {
+            if (frames.Handling)
+            {
+                logger.LogDebug("[发送队列 {ItemId}，{Kind}] 数据包还没处理完，处理完再播报观众 {Nickname}（{Uid}）",
+                    item.Id, Describe(item).Name, item.Nickname, item.Uid);
+                return null;
+            }
             var round = rounds[item.Uid];
             (item, reported) = (round.Item, round.Boxes.Count);
         }

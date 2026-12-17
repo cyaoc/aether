@@ -282,7 +282,12 @@ public sealed partial class AetherClient
                     var api = client.Api(await client.account.LoadAsync());
                     if (await region.Run(s => s.SendQueue.TakeTurn(query =>
                             client.stores.Value.BlindBoxes.Tally(roomId, query.Uid, query.Trigger.ReceivedAt, query.Period)))
-                        is not { } turn) continue;
+                        is not { } turn)
+                    {
+                        // An announcement takes its turn again once the frame being handled is all in; between frames, at once.
+                        await (await region.Run(s => s.Frames.WaitForEnd))(stop.Token);
+                        continue;
+                    }
                     // Waiting can change a query's tally or an announcement's round; the next turn takes the new text.
                     if (turn.Wait > TimeSpan.Zero)
                     {

@@ -191,6 +191,34 @@ public sealed class BlindBoxAnnouncementTests
             new[] { first, await NextSendAsync(sent) }.Select(form => (form["reply_mid"], form["msg"])).Order());
     }
 
+    // A 盲盒播报 waits out the send interval (#436), and meanwhile a frame brings two more of its viewer's boxes, which the room
+    // connection, behind, handles with the announcement's turn coming between them. It takes its boxes only once the frame is
+    // all in, and sends all three at once.
+    [Fact]
+    public async Task An_announcement_whose_turn_comes_amid_a_frame_takes_its_boxes_once_the_frame_is_all_in()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["send.interval_seconds"] = "5" });
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync();
+        await DanmakuAsync(h, updates, uid: 20002);
+        await NextSendAsync(sent);
+        await h.WaitForLogAsync("发送弹幕成功：回复");
+        await h.PushAndSyncAsync(updates, Gift(h.Time.GetUtcNow()));
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
+        string[] frame = [Gift(h.Time.GetUtcNow()), Gift(h.Time.GetUtcNow())];
+        var held = h.Logger.Hold = new(frame[1]);
+        await h.Server.PushRoomMessagesAsync(frame);
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromSeconds(2));
+        // Its turn: taken amid the frame, or put off until the frame is all in.
+        await Eventually.TrueAsync(() => h.Logger.Entries.Any(e => e.Message.Contains("开始发送：播报") || e.Message.Contains("处理完再播报")));
+        held.Release.SetResult();
+        AssertAnnouncement(await NextSendAsync(sent), "本次投入150电池 亏105电池");
+    }
+
     [Theory]
     [InlineData(5000, 6000, "本次投入50电池 赚10电池")]
     [InlineData(5000, 5000, "本次投入50电池 不赚不亏")]
