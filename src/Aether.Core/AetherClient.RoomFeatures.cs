@@ -98,13 +98,13 @@ public sealed partial class AetherClient
         }
 
         /// <summary>The round a gift received at <paramref name="receivedAt"/> joins: one already quiet by then ends first, as its
-        /// check would have ended it had it run in time, and the gift begins a new one.</summary>
+        /// check would have ended it had it run in time, after the rounds due before it, and the gift begins a new one.</summary>
         private Round RoundOf(long uid, long receivedAt)
         {
             if (rounds.TryGetValue(uid, out var round))
             {
                 if (!round.Timer.IsOverBy(receivedAt)) return round;
-                EndWith(round);
+                frames.EndBy(round.Timer, receivedAt);
             }
             round = new(uid);
             rounds.Add(uid, round);

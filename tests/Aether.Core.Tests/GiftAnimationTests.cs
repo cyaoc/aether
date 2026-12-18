@@ -243,6 +243,30 @@ public sealed class GiftAnimationTests
             () => Assert.Equal(["甲"], first.Names));
     }
 
+    // 乙 gives 100 电池 at 0 ms and 甲 at 1 (#436), their checks both held up past 3.5 s, when 甲 gives 50 more. 甲's round, over by
+    // then, ends before the gift starts a new one, but after 乙's, due a millisecond earlier: 乙 alone opens the run.
+    [Fact]
+    public async Task A_gift_received_after_its_round_is_over_ends_it_after_the_rounds_due_before_it()
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Viewer(20002, "乙"));
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await s.PushAsync(Viewer(10001, "甲"));
+        s.H.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+        s.H.Time.Advance(TimeSpan.FromMilliseconds(3499));
+        var ended = await s.H.PushAndCollectAsync(s.Updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "again"));
+        s.H.Time.HoldCallbacksFor = null;
+        s.H.Time.RunHeldCallbacks();
+        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
+        var first = await s.Page.NextAsync();
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        ended.Add(await s.H.NextAsync(s.Updates));
+
+        Assert.Multiple(
+            () => Assert.Equal([(20002L, 10000L), (10001L, 10000L), (10001L, 5000L)], Spends(ended)),
+            () => Assert.Equal(["乙"], first.Names));
+    }
+
     private static IEnumerable<(long Uid, long Spend)> Spends(IEnumerable<WatchUpdate> ended) =>
         ended.Select(update => Assert.IsType<GiftRoundEnded>(update)).Select(round => (round.Uid, round.Spend));
 

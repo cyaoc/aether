@@ -58,15 +58,16 @@ internal sealed class Frames(StepTimers timers)
         }
         var remaining = timer.RemainingAt(now);
         if (remaining > TimeSpan.Zero) timer.Arm(remaining);
-        else EndDue(now, remaining);
+        else EndBy(timer, now);
     }
 
-    /// <summary>Ends the waiting timers with at most <paramref name="remaining"/> left at <paramref name="now"/>, the earliest due
-    /// first: a round whose check is late still ends before one due after it (#436). None due later, as such a round may have a
-    /// gift received in time waiting its turn behind this step.</summary>
-    private void EndDue(long now, TimeSpan remaining)
+    /// <summary>Ends <paramref name="over"/>, its window over by <paramref name="at"/>, after the waiting timers due before it, the
+    /// earliest due first: a round whose check is late still ends before one due after it (#436). None due later, as such a round
+    /// may have a gift received in time waiting its turn behind this step.</summary>
+    public void EndBy(QuietTimer over, long at)
     {
-        foreach (var timer in waiting.Where(timer => timer.RemainingAt(now) <= remaining).OrderBy(timer => timer.RemainingAt(now)).ToArray())
+        var remaining = over.RemainingAt(at);
+        foreach (var timer in waiting.Where(timer => timer.RemainingAt(at) <= remaining).OrderBy(timer => timer.RemainingAt(at)).ToArray())
             // One that ended with another, as rounds last given at the same moment do, is gone by its turn.
             if (waiting.Remove(timer)) timer.End();
     }
