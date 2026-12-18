@@ -49,6 +49,32 @@ public sealed class QuietTimerTests
         Assert.Equal([("甲", TimeSpan.FromMilliseconds(3050)), ("乙", TimeSpan.FromMilliseconds(5900))], ended);
     }
 
+    // As above, with steps queued as a region queues them, and 甲's round taking until 6050 ms to end, past 乙's due at 5900 (#436).
+    // 乙's round ends then, in that same step, not by a check that queues behind the next frame and waits for it to be all in.
+    [Fact]
+    public void A_round_due_while_the_round_before_it_ends_ends_in_that_step_not_behind_the_next_frame()
+    {
+        Queue<Action> steps = new();
+        var frames = new Frames(new(time, steps.Enqueue));
+        List<string> ended = [];
+        using var first = new QuietTimer(frames, () =>
+        {
+            ended.Add("甲");
+            time.Advance(TimeSpan.FromMilliseconds(3000));
+        });
+        using var second = new QuietTimer(frames, () => ended.Add("乙"));
+        Frame(frames, first);
+        time.Advance(TimeSpan.FromMilliseconds(2900));
+        frames.Begin();
+        second.Reset(time.GetTimestamp());
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        while (steps.TryDequeue(out var step)) step();
+        frames.End();
+        frames.Begin();
+        while (steps.TryDequeue(out var step)) step();
+        Assert.Equal(["甲", "乙"], ended);
+    }
+
     /// <summary>A frame received now, which resets <paramref name="reset"/>.</summary>
     private void Frame(Frames frames, params QuietTimer[] reset)
     {

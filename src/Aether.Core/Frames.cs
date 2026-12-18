@@ -34,20 +34,7 @@ internal sealed class Frames(StepTimers timers)
     public void Forget(QuietTimer timer) => waiting.Remove(timer);
 
     /// <summary>Ends <paramref name="timer"/> once its window is over, after the waiting ones due before it.</summary>
-    public void Check(QuietTimer timer) => Check(timer, timers.Time.GetTimestamp());
-
-    public void End()
-    {
-        Handling = false;
-        // One moment for all, so the order they were due in does not shift as the clock moves on.
-        var now = timers.Time.GetTimestamp();
-        foreach (var timer in checks.OrderBy(timer => timer.RemainingAt(now))) Check(timer, now);
-        checks.Clear();
-        ended?.SetResult();
-        ended = null;
-    }
-
-    private void Check(QuietTimer timer, long now)
+    public void Check(QuietTimer timer)
     {
         // A check posted before the timer was over or disposed still runs while the region does.
         if (!waiting.Contains(timer)) return;
@@ -56,8 +43,23 @@ internal sealed class Frames(StepTimers timers)
             checks.Add(timer);
             return;
         }
-        if (timer.RemainingAt(now) > TimeSpan.Zero) timer.Arm();
+        var now = timers.Time.GetTimestamp();
+        var remaining = timer.RemainingAt(now);
+        if (remaining > TimeSpan.Zero) timer.Arm(remaining);
         else EndBy(timer, now, waiting);
+    }
+
+    public void End()
+    {
+        Handling = false;
+        // In the order they were due by one reading of the clock, which the clock moving on does not shift; each then checked by
+        // the clock at its turn, so a round that ended before it neither puts it off nor leaves it to a check queued behind the
+        // next frame (#436).
+        var now = timers.Time.GetTimestamp();
+        foreach (var timer in checks.OrderBy(timer => timer.RemainingAt(now))) Check(timer);
+        checks.Clear();
+        ended?.SetResult();
+        ended = null;
     }
 
     /// <summary>Ends <paramref name="over"/>, its window over by <paramref name="at"/>, after those of <paramref name="among"/> still

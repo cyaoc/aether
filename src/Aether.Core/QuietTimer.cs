@@ -40,13 +40,8 @@ internal sealed class QuietTimer : IDisposable
         frames.Watch(this);
     }
 
-    /// <summary>Checks again once the window is over by the clock as it is now, not as it was when <see cref="Frames"/> found it
-    /// not over: what ended before it meanwhile does not put it off (#436).</summary>
-    public void Arm()
-    {
-        var remaining = RemainingAt(time.GetTimestamp());
-        timer.Change(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-    }
+    /// <summary>Checks again once <paramref name="remaining"/> has passed.</summary>
+    public void Arm(TimeSpan remaining) => timer.Change(remaining, Timeout.InfiniteTimeSpan);
 
     /// <summary>The window is over, as <see cref="Frames"/> found.</summary>
     public void End() => quiet();
