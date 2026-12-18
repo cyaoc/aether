@@ -104,7 +104,8 @@ public sealed partial class AetherClient
             if (rounds.TryGetValue(uid, out var round))
             {
                 if (!round.Timer.IsOverBy(receivedAt)) return round;
-                frames.EndBy(round.Timer, receivedAt);
+                // Only rounds: amid a frame, the PK's and the 一轮盲盒's quiet wait for their own checks (#436).
+                frames.EndBy(round.Timer, receivedAt, rounds.Values.Select(each => each.Timer));
             }
             round = new(uid);
             rounds.Add(uid, round);
