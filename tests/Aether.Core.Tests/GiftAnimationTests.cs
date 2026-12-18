@@ -120,8 +120,7 @@ public sealed class GiftAnimationTests
             BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 10000, tid: "b1"));
         await held.Reached.Task;
         s.H.Time.Advance(TimeSpan.FromMilliseconds(late));
-        // A check that came due meanwhile runs before the rest of the frame is handled.
-        await s.H.Client.IdleAsync();
+        // A check that came due meanwhile, queued as it did, runs before the rest of the frame is handled.
         held.Release.SetResult();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
         // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
@@ -161,7 +160,6 @@ public sealed class GiftAnimationTests
         await s.H.Server.PushRoomMessagesAsync(Frame(2));
         await held.Reached.Task;
         s.H.Time.Advance(TimeSpan.FromMilliseconds(pause));
-        await s.H.Client.IdleAsync();
         held.Release.SetResult();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
         // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
@@ -231,7 +229,6 @@ public sealed class GiftAnimationTests
         s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
         s.H.Time.HoldCallbacksFor = null;
         s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await s.H.Client.IdleAsync();
         held?.Release.SetResult();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
         s.H.Time.RunHeldCallbacks();

@@ -179,7 +179,6 @@ public sealed class BlindBoxAnnouncementTests
         await h.Server.PushRoomMessagesAsync(second);
         await held.Reached.Task;
         h.Time.Advance(TimeSpan.FromMilliseconds(200));
-        await h.Client.IdleAsync();
         held.Release.SetResult();
         await h.PushAndSyncAsync(updates);
         h.Time.Advance(TimeSpan.FromSeconds(3));
@@ -627,6 +626,9 @@ public sealed class BlindBoxAnnouncementTests
     {
         await using var h = new WatchHarness();
         await h.LoginAsync();
+        // Should a frame's end have queued it first, its send never comes back, and the room connection's end still drops it.
+        CaptureSends(h);
+        HoldSends(h, attempt: 1);
         await using (var updates = await h.WatchConnectedAsync())
         {
             await h.PushAndSyncAsync(updates, Gift(h.Time.GetUtcNow()));

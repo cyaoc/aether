@@ -68,8 +68,8 @@ internal sealed class WatchHarness : IAsyncDisposable
         return updates;
     }
 
-    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives: every earlier message has been
-    /// handled, and reported nothing.</summary>
+    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives and its frame is all in: every earlier
+    /// message has been handled, and reported nothing.</summary>
     public async Task PushAndSyncAsync(IAsyncEnumerator<WatchUpdate> updates, params string[] messages) =>
         Assert.Empty(await PushAndCollectAsync(updates, messages));
 
@@ -82,7 +82,12 @@ internal sealed class WatchHarness : IAsyncDisposable
         while (true)
         {
             var update = await NextAsync(updates);
-            if (update is Danmaku { Content: "同步" }) return earlier;
+            if (update is Danmaku { Content: "同步" })
+            {
+                // Reported before its frame's steps run, among them the frame's end, which may end rounds over by then.
+                await Client.IdleAsync();
+                return earlier;
+            }
             earlier.Add(update);
         }
     }

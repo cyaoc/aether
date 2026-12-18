@@ -16,9 +16,22 @@ internal sealed class Regions(TimeProvider time, ILogger logger)
     /// <param name="state">Makes the region's state, given the timers it may post its steps with.</param>
     public Region<TState> Create<TState>(Func<StepTimers, TState> state) => new(state, time, pending, logger);
 
-    /// <summary>Waits until every region has run the steps queued so far, and those they queue for each other. It does not wait
-    /// for outside flows, such as a network request.</summary>
+    /// <summary>Waits until every region has run the steps queued so far, and those they queue for each other, among them the
+    /// steps of a frame still being handled. It does not wait for outside flows, such as a network request.</summary>
     public Task IdleAsync() => pending.IdleAsync();
+
+    /// <summary>Counts a frame a room connection handles as a step still to run, from before it is stamped until it ends: its
+    /// steps come one by one, and a moment between them is no idle.</summary>
+    public IDisposable Handling()
+    {
+        pending.Add();
+        return new Handled(pending);
+    }
+
+    private sealed class Handled(PendingSteps pending) : IDisposable
+    {
+        public void Dispose() => pending.Remove();
+    }
 }
 
 /// <summary>ADR 0017: one region's state, run one step at a time in the order the steps came. A step is a synchronous function

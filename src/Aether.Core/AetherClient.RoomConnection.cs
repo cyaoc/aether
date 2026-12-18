@@ -206,6 +206,7 @@ public sealed partial class AetherClient
                 while (true)
                 {
                     var bytes = await ReceiveMessageAsync(socket, idleTimeout, connectionStop.Token);
+                    using var handling = client.regions.Handling();
                     // Queued before the stamp, so a check due once the frame was received waits for all of it.
                     region.Post(s => s.Frames.Begin());
                     var receivedAt = client.timeProvider.GetLocalNow();

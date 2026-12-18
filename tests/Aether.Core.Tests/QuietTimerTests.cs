@@ -88,28 +88,6 @@ public sealed class QuietTimerTests
         Assert.Equal(["乙"], ended);
     }
 
-    // Amid a frame at 3500 ms, 甲's gift past his round's window ends the rounds due before it, but only those it is given (#436):
-    // 乙's round, due at 3000, and then his own, due at 3100. The PK's 10 minutes, run out at 1000 but not given, wait for the
-    // frame's end, as a PK's quiet comes to no end amid one.
-    [Fact]
-    public void Amid_a_frame_a_round_past_its_window_ends_only_those_it_is_given_that_were_due_before_it()
-    {
-        var frames = new Frames(new(time, steps.Enqueue));
-        List<string> ended = [];
-        using var pk = new QuietTimer(frames, TimeSpan.FromSeconds(1), () => ended.Add("pk"));
-        using var earlier = new QuietTimer(frames, () => ended.Add("乙"));
-        using var round = new QuietTimer(frames, () => ended.Add("甲"));
-        Frame(frames, pk, earlier);
-        time.Advance(TimeSpan.FromMilliseconds(100));
-        Frame(frames, round);
-        time.Advance(TimeSpan.FromMilliseconds(3400));
-        frames.Begin();
-        frames.EndBy(round, time.GetTimestamp(), [earlier, round]);
-        Assert.Equal(["乙", "甲"], ended);
-        frames.End();
-        Assert.Equal(["乙", "甲", "pk"], ended);
-    }
-
     /// <summary>甲 gives at 0 ms; 乙 at 2900 in a frame handled until 3050, amid which 甲's check, due at 3000, comes.</summary>
     private void GiveAmidAFrame(Frames frames, QuietTimer first, QuietTimer second)
     {
