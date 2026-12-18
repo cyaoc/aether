@@ -52,11 +52,14 @@ internal sealed class Frames(StepTimers timers)
     public void End()
     {
         Handling = false;
-        // In the order they were due by one reading of the clock, which the clock moving on does not shift; each then checked by
-        // the clock at its turn, so a round that ended before it neither puts it off nor leaves it to a check queued behind the
-        // next frame (#436).
+        // Those checked amid the frame, and those over by now whose checks have not come: all received is handled, so none waits
+        // for a check that may queue behind the next frame (#436). In the order they were due by one reading of the clock, which
+        // the clock moving on does not shift; each then checked by the clock at its turn, so a round that ended before it does
+        // not put it off.
         var now = timers.Time.GetTimestamp();
-        foreach (var timer in checks.OrderBy(timer => timer.RemainingAt(now))) Check(timer);
+        foreach (var timer in waiting.Where(timer => checks.Contains(timer) || timer.RemainingAt(now) <= TimeSpan.Zero)
+                     .OrderBy(timer => timer.RemainingAt(now)).ToArray())
+            Check(timer);
         checks.Clear();
         ended?.SetResult();
         ended = null;

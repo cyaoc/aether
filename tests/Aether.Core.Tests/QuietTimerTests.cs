@@ -2,10 +2,13 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Aether.Core.Tests;
 
-/// <summary>A room connection region's quiet timers (#436), without the region: each step runs as it is posted.</summary>
+/// <summary>A room connection region's quiet timers (#436), without the region: each step runs as it is posted, or as the test runs
+/// those it queued.</summary>
 public sealed class QuietTimerTests
 {
     private readonly FakeTimeProvider time = new();
+    // Steps queued as a region queues them, for the frames made with steps.Enqueue.
+    private readonly Queue<Action> steps = new();
 
     // The PK's 10 minutes end it once, though a round ends after them and the frames go on, and a timer never reset, as the PK's
     // is until a PK message comes, never ends.
@@ -39,11 +42,7 @@ public sealed class QuietTimerTests
             time.Advance(TimeSpan.FromMilliseconds(80));
         });
         using var second = new QuietTimer(frames, () => ended.Add(("乙", time.GetElapsedTime(start))));
-        Frame(frames, first);
-        time.Advance(TimeSpan.FromMilliseconds(2900));
-        frames.Begin();
-        second.Reset(time.GetTimestamp());
-        time.Advance(TimeSpan.FromMilliseconds(150));
+        GiveAmidAFrame(frames, first, second);
         frames.End();
         time.Advance(TimeSpan.FromMilliseconds(5900) - time.GetElapsedTime(start));
         Assert.Equal([("甲", TimeSpan.FromMilliseconds(3050)), ("乙", TimeSpan.FromMilliseconds(5900))], ended);
@@ -54,7 +53,6 @@ public sealed class QuietTimerTests
     [Fact]
     public void A_round_due_while_the_round_before_it_ends_ends_in_that_step_not_behind_the_next_frame()
     {
-        Queue<Action> steps = new();
         var frames = new Frames(new(time, steps.Enqueue));
         List<string> ended = [];
         using var first = new QuietTimer(frames, () =>
@@ -63,16 +61,69 @@ public sealed class QuietTimerTests
             time.Advance(TimeSpan.FromMilliseconds(3000));
         });
         using var second = new QuietTimer(frames, () => ended.Add("乙"));
+        GiveAmidAFrame(frames, first, second);
+        frames.End();
+        frames.Begin();
+        RunSteps();
+        Assert.Equal(["甲", "乙"], ended);
+    }
+
+    // 乙 gives at 2900 ms in a frame of its own, the round due at 5900, and its check comes late (#436): a frame handled from 5899
+    // to 5902 ends before the check is posted. 乙's round, over by then, ends as that frame ends, not by its check queued behind the
+    // next frame.
+    [Fact]
+    public void A_round_over_as_a_frame_ends_ends_then_though_its_check_has_not_come()
+    {
+        var frames = new Frames(new(time, steps.Enqueue));
+        List<string> ended = [];
+        using var round = new QuietTimer(frames, () => ended.Add("乙"));
+        time.Advance(TimeSpan.FromMilliseconds(2900));
+        Frame(frames, round);
+        time.Advance(TimeSpan.FromMilliseconds(2999));
+        frames.Begin();
+        time.Advance(TimeSpan.FromMilliseconds(3));
+        frames.End();
+        frames.Begin();
+        RunSteps();
+        Assert.Equal(["乙"], ended);
+    }
+
+    // Amid a frame at 3500 ms, 甲's gift past his round's window ends the rounds due before it, but only those it is given (#436):
+    // 乙's round, due at 3000, and then his own, due at 3100. The PK's 10 minutes, run out at 1000 but not given, wait for the
+    // frame's end, as a PK's quiet comes to no end amid one.
+    [Fact]
+    public void Amid_a_frame_a_round_past_its_window_ends_only_those_it_is_given_that_were_due_before_it()
+    {
+        var frames = new Frames(new(time, steps.Enqueue));
+        List<string> ended = [];
+        using var pk = new QuietTimer(frames, TimeSpan.FromSeconds(1), () => ended.Add("pk"));
+        using var earlier = new QuietTimer(frames, () => ended.Add("乙"));
+        using var round = new QuietTimer(frames, () => ended.Add("甲"));
+        Frame(frames, pk, earlier);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        Frame(frames, round);
+        time.Advance(TimeSpan.FromMilliseconds(3400));
+        frames.Begin();
+        frames.EndBy(round, time.GetTimestamp(), [earlier, round]);
+        Assert.Equal(["乙", "甲"], ended);
+        frames.End();
+        Assert.Equal(["乙", "甲", "pk"], ended);
+    }
+
+    /// <summary>甲 gives at 0 ms; 乙 at 2900 in a frame handled until 3050, amid which 甲's check, due at 3000, comes.</summary>
+    private void GiveAmidAFrame(Frames frames, QuietTimer first, QuietTimer second)
+    {
         Frame(frames, first);
         time.Advance(TimeSpan.FromMilliseconds(2900));
         frames.Begin();
         second.Reset(time.GetTimestamp());
         time.Advance(TimeSpan.FromMilliseconds(150));
+        RunSteps();
+    }
+
+    private void RunSteps()
+    {
         while (steps.TryDequeue(out var step)) step();
-        frames.End();
-        frames.Begin();
-        while (steps.TryDequeue(out var step)) step();
-        Assert.Equal(["甲", "乙"], ended);
     }
 
     /// <summary>A frame received now, which resets <paramref name="reset"/>.</summary>

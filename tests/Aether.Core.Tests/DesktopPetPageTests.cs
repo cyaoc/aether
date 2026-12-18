@@ -399,33 +399,6 @@ public sealed class DesktopPetPageTests
         Assert.False(InPk(await reopened.NextAsync("state")));
     }
 
-    // A PK's 10 minutes run out at 600 s, their check held up (#436), and 甲, who gave at 598 s, gives again at 601.5 s, after his
-    // round was due to end. The frame of that gift ends his round before starting a new one, but not the PK, which waits for its
-    // own check: amid a frame, a PK's quiet comes to no end.
-    [Fact]
-    public async Task A_gift_after_its_round_was_due_to_end_leaves_the_pk_to_its_own_check()
-    {
-        await using var h = new WatchHarness();
-        var (updates, pet) = await DesktopPetEvents.WatchAsync(h);
-        await h.PushAndSyncAsync(updates, Pk("PK_BATTLE_START_NEW"));
-        Assert.True(InPk(await pet.NextAsync("state")));
-        // Closed while the clock jumps: a write to it still in flight would outlast its 5-second timeout and drop the page.
-        pet.Dispose();
-        await h.AdvanceAsync(updates, TimeSpan.FromSeconds(598));
-        await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"));
-        // A quiet timer is made unarmed: held, the PK's check at 600 s and that of 甲's round at 601 s wait to be posted.
-        h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
-        h.Time.Advance(TimeSpan.FromMilliseconds(3500));
-        var ended = await h.PushAndCollectAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a2"));
-        using var reopened = await DesktopPetEvents.OpenAsync(h);
-        Assert.Equal(10001, Assert.IsType<GiftRoundEnded>(Assert.Single(ended)).Uid);
-        Assert.True(InPk(await reopened.NextAsync("state")));
-        h.Time.HoldCallbacksFor = null;
-        h.Time.RunHeldCallbacks();
-
-        Assert.False(InPk(await reopened.NextAsync("state")));
-    }
-
     private static string Pk(string command) => $$"""{"cmd":"{{command}}"}""";
 
     private static bool InPk(JsonElement state) => state.GetProperty("pk").GetBoolean();

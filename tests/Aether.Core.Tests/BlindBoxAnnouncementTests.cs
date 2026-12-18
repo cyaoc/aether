@@ -634,10 +634,13 @@ public sealed class BlindBoxAnnouncementTests
             h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
             h.Time.Advance(TimeSpan.FromSeconds(3));
         }
+        // A frame that ended after the window was over may have queued it already; the check posted from here on queues nothing.
+        var ended = h.Logger.Entries.Count;
         h.Time.HoldCallbacksFor = null;
         h.Time.RunHeldCallbacks();
         await h.Client.IdleAsync();
-        Assert.DoesNotContain(h.Logger.Entries, e => e.Message.Contains("盲盒播报] 进队") || e.Level == LogLevel.Error);
+        Assert.DoesNotContain(h.Logger.Entries.Skip(ended), e => e.Message.Contains("盲盒播报] 进队"));
+        Assert.DoesNotContain(h.Logger.Entries, e => e.Level == LogLevel.Error);
         Assert.Contains(h.Logger.Entries, e => e.Message.Contains("直播间连接结束，发送队列丢掉 1 条待发弹幕"));
     }
 
