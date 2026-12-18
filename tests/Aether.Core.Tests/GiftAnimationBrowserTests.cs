@@ -861,7 +861,6 @@ public sealed class GiftAnimationBrowserTests
         {
             h.Time.Advance(start + TimeSpan.FromMilliseconds(Math.Round(at * 1000)) - h.Time.GetUtcNow());
             await h.PushAndCollectAsync(updates, message is null ? [] : [message]);
-            await h.Client.IdleAsync();
             clock = at;
         }
     }

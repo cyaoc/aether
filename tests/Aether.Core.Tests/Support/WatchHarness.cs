@@ -15,6 +15,8 @@ internal sealed class WatchHarness : IAsyncDisposable
     public const string SyncDanmaku = """{"cmd":"DANMU_MSG","info":[[],"同步",[0,"观众"]]}""";
     public AetherClient Client { get; }
     private readonly List<AetherClient> sharing = [];
+    // The client each watch is on, whose regions a sync waits for.
+    private readonly Dictionary<IAsyncEnumerator<WatchUpdate>, AetherClient> watched = [];
     /// <summary>Whether the room connection runs the 直播画面功能, as the GUI's does.</summary>
     public bool EnableStreamOverlay { get; set; }
 
@@ -46,8 +48,13 @@ internal sealed class WatchHarness : IAsyncDisposable
     }
 
     /// <summary>Watches room 6 on <paramref name="client"/> (this harness's own by default) until <see cref="Stop"/>.</summary>
-    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false) =>
-        WatchUpdates(client ?? Client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false)
+    {
+        client ??= Client;
+        var updates = WatchUpdates(client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+        watched.Add(updates, client);
+        return updates;
+    }
 
     // Tests of receiving and sending HTTP keep their existing stream; progress tests opt into the full stream.
     private async IAsyncEnumerable<WatchUpdate> WatchUpdates(AetherClient client, bool includeSendQueueUpdates, bool includeGiftRounds)
@@ -85,7 +92,7 @@ internal sealed class WatchHarness : IAsyncDisposable
             if (update is Danmaku { Content: "同步" })
             {
                 // Reported before its frame's steps run, among them the frame's end, which may end rounds over by then.
-                await Client.IdleAsync();
+                await watched[updates].IdleAsync();
                 return earlier;
             }
             earlier.Add(update);

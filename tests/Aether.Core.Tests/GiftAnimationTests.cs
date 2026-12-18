@@ -671,7 +671,6 @@ public sealed class GiftAnimationTests
         {
             s.H.Time.Advance(start.AddMilliseconds(at) - s.H.Time.GetUtcNow());
             await s.H.PushAndCollectAsync(s.Updates, gift is null ? [] : [gift]);
-            await s.H.Client.IdleAsync();
             if (gift is not null) continue;
             if (at == moments[^1]) await s.Page.ReportAsync(new { @event = "ended", run = batches[^1].Run });
             else if (batches is [.., var lit]) await s.Page.LitAsync(lit);

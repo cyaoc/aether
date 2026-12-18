@@ -46,13 +46,14 @@ public sealed class PoolLotteryTests
         await h.Client.Lottery.StartAsync(Prizes, "停", 42);
         await gui.DisposeAsync();
         using var cli = h.ClientSharingData(h.Server.ConnectAsync);
-        await using (var watch = cli.WatchAsync(6, h.Stop.Token).GetAsyncEnumerator(h.Stop.Token))
+        // Watched as the CLI does, without the 直播画面功能.
+        h.EnableStreamOverlay = false;
+        await using (var watch = await h.WatchConnectedAsync(cli))
         {
-            Assert.IsType<Connecting>(await h.NextAsync(watch));
-            Assert.IsType<Connected>(await h.NextAsync(watch));
             await h.PushAndCollectAsync(watch, Message(42, "小明", "停"));
             Assert.Null(cli.Lottery.State.Lottery);
         }
+        h.EnableStreamOverlay = true;
         await using var restored = await h.WatchConnectedAsync();
         await h.Client.IdleAsync();
         Assert.Equal(PoolLotteryPhase.Spinning, Assert.IsType<PoolLottery>(h.Client.Lottery.State.Lottery).Phase);
