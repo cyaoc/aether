@@ -25,6 +25,30 @@ public sealed class QuietTimerTests
         Assert.Equal(["pk", "round"], ended);
     }
 
+    // 甲 gives at 0 ms and 乙 at 2900 in a frame handled until 3050 (#436): once it is all in, 甲's round ends first, and takes 80
+    // ms to. 乙's round still ends at 5900, 3 s after its gift was received, not 80 ms later.
+    [Fact]
+    public void A_round_ends_three_seconds_after_its_last_gift_however_long_the_round_before_it_takes_to_end()
+    {
+        var frames = new Frames(new(time, step => step()));
+        var start = time.GetTimestamp();
+        List<(string Who, TimeSpan At)> ended = [];
+        using var first = new QuietTimer(frames, () =>
+        {
+            ended.Add(("甲", time.GetElapsedTime(start)));
+            time.Advance(TimeSpan.FromMilliseconds(80));
+        });
+        using var second = new QuietTimer(frames, () => ended.Add(("乙", time.GetElapsedTime(start))));
+        Frame(frames, first);
+        time.Advance(TimeSpan.FromMilliseconds(2900));
+        frames.Begin();
+        second.Reset(time.GetTimestamp());
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        frames.End();
+        time.Advance(TimeSpan.FromMilliseconds(5900) - time.GetElapsedTime(start));
+        Assert.Equal([("甲", TimeSpan.FromMilliseconds(3050)), ("乙", TimeSpan.FromMilliseconds(5900))], ended);
+    }
+
     /// <summary>A frame received now, which resets <paramref name="reset"/>.</summary>
     private void Frame(Frames frames, params QuietTimer[] reset)
     {

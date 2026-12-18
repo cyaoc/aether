@@ -56,8 +56,7 @@ internal sealed class Frames(StepTimers timers)
             checks.Add(timer);
             return;
         }
-        var remaining = timer.RemainingAt(now);
-        if (remaining > TimeSpan.Zero) timer.Arm(remaining);
+        if (timer.RemainingAt(now) > TimeSpan.Zero) timer.Arm();
         else EndBy(timer, now, waiting);
     }
 
