@@ -215,14 +215,28 @@ public sealed class GiftAnimationBrowserTests
         await using var h = new WatchHarness();
         await h.ApplySettingsAsync(("gift_animation.volume", "0"), ("gift_animation.enabled", "true"));
         await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
-        // On the probe's clock, the page loads only as the test moves it.
-        await using var browser = await OpenAsync(h, Probe + Recorder);
+        // On the probe's clock, the page loads only as the test moves it. delivered is what its event stream has handed it.
+        await using var browser = await OpenAsync(h, Probe + Recorder + """
+
+            window.delivered=[];
+            const Source=EventSource;
+            window.EventSource=class extends Source{
+              constructor(...rest){
+                super(...rest);
+                this.addEventListener('message',event=>delivered.push(JSON.parse(event.data).batch));
+                this.addEventListener('last',()=>delivered.push('last'));
+              }
+            };
+            """);
         await browser.EvaluateAsync(PlayRun);
         using var other = await FakePage<JsonElement>.ConnectAsync(h, "gift-animation", (_, _, data, _) => Task.FromResult(data.Clone()));
         End(h, 10000, Thirteen);
         for (var batch = 1; batch <= 2; batch++)
             await other.ReportAsync(new { @event = "lit", run = (await other.NextAsync()).GetProperty("run").GetString(), batch });
         await other.NextAsync("last");
+        // All of it reaches the page before the clock moves, while it still loads.
+        await browser.WaitAsync("delivered.join()==='1,2,last'");
+        Assert.False((await browser.EvaluateAsync("playing")).GetBoolean());
         Assert.Equal("false,10,3", (await browser.EvaluateAsync(
             "advanceUntil(()=>playing).then(()=>test.scenes.map(scene=>[scene.open,...scene.pages.map(page=>page.names.length)]).join())")).GetString());
         AssertThirteen(await browser.EvaluateAsync("playRun(smartLabel)"), "wide");
