@@ -108,10 +108,12 @@ public sealed partial class AetherClient
             region = client.regions.Create(timers => CreateState(realRoomId, timers, animationStop));
         }
 
-        /// <summary>The region's state: the 发送队列, and the features in the order they handle each event.</summary>
+        /// <summary>The region's state: the frame being handled, the 发送队列, and the features in the order they handle each
+        /// event.</summary>
         private RoomConnectionState CreateState(long realRoomId, StepTimers timers, CancellationToken animationStop)
         {
-            var sendQueue = new SendQueue(timers, client.logger, TimeSpan.FromSeconds(Settings.SendIntervalSeconds.Value), output);
+            var frames = new Frames(timers);
+            var sendQueue = new SendQueue(frames, client.logger, TimeSpan.FromSeconds(Settings.SendIntervalSeconds.Value), output);
             List<IRoomFeature> features = [];
             if (enableStreamOverlay)
             {
@@ -123,17 +125,17 @@ public sealed partial class AetherClient
                 realRoomId, Settings.BlindBoxEnabled.Value), sendQueue, Settings.BlindBoxAnnounce.Value));
             if (enableStreamOverlay)
             {
-                features.Add(new GiftRoundFeature(timers, client.logger, realRoomId, new(
-                    round => { client.WebService.PlayGiftRound(round, animationStop); output.TryWrite(round); },
+                features.Add(new GiftRoundFeature(frames, client.logger, realRoomId, new(
+                    round => output.TryWrite(round), rounds => client.GiftAnimation.Enqueue(rounds, animationStop),
                     client.WebService.TellDesktopPet, Settings.BlindBoxEnabled.Value && Settings.BlindBoxAnnounce.Value ? null
                         : (BlindBoxResult boxes) => client.WebService.TellDesktopPet(DesktopPet.BlindBox, boxes))));
                 features.Add(new EntryAnimationFeature(client.WebService, animationStop));
                 features.Add(new DesktopPetFeature(client.WebService));
-                features.Add(new PkFeature(timers, client.WebService, realRoomId,
+                features.Add(new PkFeature(frames, client.WebService, realRoomId,
                     matched => client.GetOpponentCardAsync(matched, animationStop)));
             }
             if (Settings.WelcomeEnabled.Value) features.Add(new WelcomeFeature(Settings, sendQueue));
-            return new(sendQueue, features);
+            return new(frames, sendQueue, features);
         }
 
         /// <summary>Clears the 发送队列 and tells the features the room connection has ended, then stops the region: a timer
@@ -171,7 +173,8 @@ public sealed partial class AetherClient
                 yield return update;
         }
 
-        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for.</summary>
+        /// <summary>Decodes outside the region; each event is one step of it, which the loop waits for. A frame begins with a step
+        /// queued as it is stamped and ends with one the loop waits for (<see cref="Frames"/>).</summary>
         private async IAsyncEnumerable<WatchUpdate> ReceiveUpdatesAsync(long realRoomId, BilibiliApi api, DateTimeOffset? checkedAt,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -203,40 +206,48 @@ public sealed partial class AetherClient
                 while (true)
                 {
                     var bytes = await ReceiveMessageAsync(socket, idleTimeout, connectionStop.Token);
+                    using var handling = client.regions.Handling();
+                    // Queued before the stamp, so a check due once the frame was received waits for all of it.
+                    region.Post(s => s.Frames.Begin());
                     var receivedAt = client.timeProvider.GetLocalNow();
                     var receivedTimestamp = client.timeProvider.GetTimestamp();
-                    foreach (var decoded in decoder!.Decode(bytes, receivedAt, connected, receivedTimestamp))
+                    try
                     {
-                        connectionStop.Token.ThrowIfCancellationRequested();
-                        if (decoded is DanmakuProtocol.AuthenticationReply auth)
+                        foreach (var decoded in decoder!.Decode(bytes, receivedAt, connected, receivedTimestamp))
                         {
-                            if (!auth.Success)
-                                throw new InvalidOperationException("弹幕服务器认证失败。");
-                            if (!connected)
+                            connectionStop.Token.ThrowIfCancellationRequested();
+                            if (decoded is DanmakuProtocol.AuthenticationReply auth)
                             {
-                                connected = true;
-                                heartbeat = SendHeartbeatsAsync(socket, connectionStop);
-                                credentialChecks = RefreshCredentialWhileConnectedAsync(checkedAt, connectionStop, cancellationToken);
-                                client.logger.LogInformation("已连接弹幕服务器 {Server}", connection.Server);
-                                await region.Run(s => s.Handle(new TransportConnected(danmakuLengthLimit, connection.Mid)));
-                                yield return new Connected(realRoomId, broadcasterUid);
-                                // After Connected, so a send queue left over from before a reconnect reports nothing ahead of it.
-                                sending = SendRepliesAsync(realRoomId, connectionStop);
+                                if (!auth.Success)
+                                    throw new InvalidOperationException("弹幕服务器认证失败。");
+                                if (!connected)
+                                {
+                                    connected = true;
+                                    heartbeat = SendHeartbeatsAsync(socket, connectionStop);
+                                    credentialChecks = RefreshCredentialWhileConnectedAsync(checkedAt, connectionStop, cancellationToken);
+                                    client.logger.LogInformation("已连接弹幕服务器 {Server}", connection.Server);
+                                    await region.Run(s => s.Handle(new TransportConnected(danmakuLengthLimit, connection.Mid)));
+                                    yield return new Connected(realRoomId, broadcasterUid);
+                                    // After Connected, so a send queue left over from before a reconnect reports nothing ahead of it.
+                                    sending = SendRepliesAsync(realRoomId, connectionStop);
+                                }
                             }
-                        }
-                        else if (decoded is RoomEvent roomEvent)
-                        {
-                            if (roomEvent is DanmakuProtocol.DanmakuReceived danmaku)
+                            else if (decoded is RoomEvent roomEvent)
                             {
-                                // Reported first, so a shell sees the keyword before the 盲盒查询 it queues.
-                                yield return danmaku.Danmaku;
+                                if (roomEvent is DanmakuProtocol.DanmakuReceived danmaku)
+                                {
+                                    // Reported first, so a shell sees the keyword before the 盲盒查询 it queues.
+                                    yield return danmaku.Danmaku;
+                                }
+                                // On the board first, and waited for: the database neither delays nor decides what the 礼物榜页 shows.
+                                if (roomEvent is DanmakuProtocol.GiftsReceived gifts)
+                                    roomEvent = gifts with { PeriodOf = await client.GiftBoard.TakeAsync(realRoomId, gifts.Gifts) };
+                                await region.Run(s => s.Handle(roomEvent));
                             }
-                            // On the board first, and waited for: the database neither delays nor decides what the 礼物榜页 shows.
-                            if (roomEvent is DanmakuProtocol.GiftsReceived gifts)
-                                roomEvent = gifts with { PeriodOf = await client.GiftBoard.TakeAsync(realRoomId, gifts.Gifts) };
-                            await region.Run(s => s.Handle(roomEvent));
                         }
                     }
+                    // Also of a frame cut short: what waits for its end would otherwise wait for an end that never comes.
+                    finally { await region.Run(s => s.Frames.End()); }
                 }
             }
             finally
@@ -274,9 +285,9 @@ public sealed partial class AetherClient
                             client.stores.Value.BlindBoxes.Tally(roomId, query.Uid, query.Trigger.ReceivedAt, query.Period)))
                         is not { } turn) continue;
                     // Waiting can change a query's tally or an announcement's round; the next turn takes the new text.
-                    if (turn.Wait > TimeSpan.Zero)
+                    if (turn.Wait is { } wait)
                     {
-                        await Task.Delay(turn.Wait, client.timeProvider, stop.Token);
+                        await wait(stop.Token);
                         continue;
                     }
                     Exception? failure = null;

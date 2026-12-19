@@ -8,111 +8,6 @@ namespace Aether.Core.Tests;
 
 public sealed class WelcomeAnimationTests
 {
-    [Fact]
-    public async Task Gift_rounds_use_settings_at_completion_and_same_viewer_can_queue_twice()
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h);
-        using var page = await Page.ConnectAsync(h);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        static string Gift(string tid) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = 10000; data["tid"] = tid; });
-        await h.PushAndSyncAsync(updates, Gift("t1"));
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true", ["gift_animation.tier_30_spend"] = "50" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        var first = await page.NextAsync();
-        await h.PushAndSyncAsync(updates, Gift("t2"));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        await page.AssertNoPlayAsync();
-        await page.ReportAsync(first);
-        var second = await page.NextAsync();
-        Assert.Equal("general-30", second.Content);
-        Assert.NotEqual(first.Id, second.Id);
-        await page.ReportAsync(second);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "false" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        await h.PushAndSyncAsync(updates, Gift("t3"));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        await page.AssertNoPlayAsync();
-    }
-
-    [Theory]
-    [InlineData(30000, true)]
-    [InlineData(30001, false)]
-    public async Task Gift_queue_timeout_starts_when_round_ends(int milliseconds, bool plays)
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h, 10001);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "true" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        await h.Client.WebService.TestPlayWelcomeAsync(10001);
-        var first = await page.NextAsync();
-        await h.PushAndSyncAsync(updates, BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = 10000; }));
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        h.Time.Advance(TimeSpan.FromMilliseconds(milliseconds));
-        await page.ReportAsync(first);
-        if (plays) Assert.Equal("general-30", (await page.NextAsync()).Content);
-        else
-        {
-            await observed.WaitAsync(update => update is SourcePlayback { Source: "送礼动画", Reason: "排队超过 30 秒" });
-            await page.AssertNoPlayAsync();
-        }
-    }
-
-    [Fact]
-    public async Task Gift_animation_test_play_ignores_switch_and_can_stop()
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await Start(h);
-        using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
-        await h.Client.WebService.TestPlayGiftAsync(EntryTier.All[0], "试播昵称");
-        var play = await page.NextAsync();
-        await observed.WaitAsync(update => update is SourcePlayback { Source: "送礼动画", State: PlaybackState.Playing });
-        await h.Client.WebService.StopTestPlayAsync(play.Id);
-        Assert.Equal(play.Id, await page.NextStopAsync());
-    }
-
-    [Theory]
-    [InlineData(9999, null)]
-    [InlineData(10000, "general-30")]
-    [InlineData(50000, "general-40")]
-    [InlineData(200001, "general-50")]
-    [InlineData(1000000, "general-60")]
-    public Task Gift_animation_uses_exact_spend_and_ignores_entry_list(long coins, string? expected) =>
-        AssertGiftAnimationAsync(BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; }), expected);
-
-    // 198000 金瓜子 is 1980 电池: past the default 500 of tier 40, short of the 2000 of tier 50.
-    [Fact]
-    public Task A_guard_purchase_plays_the_gift_animation_for_what_it_cost() =>
-        AssertGiftAnimationAsync(UserToastFixture.Message(), "general-40");
-
-    private static async Task AssertGiftAnimationAsync(string gift, string? expected)
-    {
-        await using var h = new WatchHarness(enableStreamOverlay: true);
-        await h.LoginAsync();
-        await Start(h);
-        Settings.Save(h.DataDirectory, new Dictionary<string, string> {
-            ["gift_animation.enabled"] = "true", ["entry_animation_viewers.10001"] = "0" });
-        await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
-        using var page = await Page.ConnectAsync(h);
-        await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        await h.PushAndSyncAsync(updates, gift);
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
-        if (expected is null) await page.AssertNoPlayAsync();
-        else { var play = await page.NextAsync(); Assert.Equal(expected, play.Content); await page.ReportAsync(play); }
-    }
-
     [Theory]
     [InlineData(29, null, null, 0)]
     [InlineData(39, null, "general-30", 0)]
@@ -162,7 +57,7 @@ public sealed class WelcomeAnimationTests
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await Start(h, 10001);
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
         var first = await page.NextAsync();
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value, "测试");
@@ -194,7 +89,7 @@ public sealed class WelcomeAnimationTests
         Assert.Equal("10001", second.Content);
         Assert.Equal(0, second.Volume);
         await page.ReportAsync(second);
-        await using var playingObserved = new Observations(h);
+        await using var playingObserved = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(40)!.Value, "测试");
         var third = await page.NextAsync();
         await playingObserved.WaitAsync(update => update is SourcePlayback { State: PlaybackState.Playing } playing && playing.Id == third.Id);
@@ -240,7 +135,7 @@ public sealed class WelcomeAnimationTests
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await h.LoginAsync();
         await Start(h, 10001, 20002);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         using var page = await Page.ConnectAsync(h);
         using var otherPage = await Page.ConnectAsync(h);
         await using var updates = await h.WatchConnectedAsync();
@@ -296,7 +191,7 @@ public sealed class WelcomeAnimationTests
         Assert.Equal(0, h.Client.WebService.Status.VideoConnections);
         Assert.Equal(1, h.Client.WebService.Status.LotteryConnections);
         using var video = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await observed.WaitAsync(update => update is WebServiceStatus { VideoConnections: 1, LotteryConnections: 1 });
         foreach (var enabled in new[] { false, true })
         {
@@ -355,7 +250,7 @@ public sealed class WelcomeAnimationTests
         using var video = await http.GetAsync("/video/events", HttpCompletionOption.ResponseHeadersRead, h.Stop.Token);
         await using var videoStream = await video.Content.ReadAsStreamAsync(h.Stop.Token);
         await AssertFrameAsync(videoStream, "retry: 2000\n\n");
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
         await observed.WaitAsync(update => update is SourcePlayback { State: PlaybackState.Playing });
         var id = Assert.Single(observed.Items.OfType<SourcePlayback>(), update => update.State == PlaybackState.Playing).Id;
@@ -401,7 +296,7 @@ public sealed class WelcomeAnimationTests
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var time = new PausedTimerProvider(() => { entered.SetResult(); release.Wait(); });
-        var service = new WebServiceFacade(new Regions(time, h.Logger), h.DataDirectory, h.Client.Lottery, h.Client.GiftBoard);
+        var service = new WebServiceFacade(new Regions(time, h.Logger), h.DataDirectory, new(h.Client.Lottery, h.Client.GiftBoard, h.Client.GiftAnimation));
         var ports = new HashSet<int>();
         while (ports.Count < 3) ports.Add(FreePort());
         var candidates = ports.ToArray();
@@ -444,7 +339,7 @@ public sealed class WelcomeAnimationTests
         await Start(h);
         File.WriteAllText(Path.Combine(h.DataDirectory, "videos", "shared.webm"), "shared bytes");
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await h.Client.WebService.PlayVideoAsync("shared.webm", "抽奖");
         var playback = await page.NextAsync();
         Assert.Equal("shared bytes", playback.Content);
@@ -501,7 +396,7 @@ public sealed class WelcomeAnimationTests
         await h.LoginAsync();
         await Start(h, 10001, 20002);
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await using var updates = await h.WatchConnectedAsync();
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(), EntryV2Fixture.Message(uid: 20002));
         var first = await page.NextAsync();
@@ -523,7 +418,7 @@ public sealed class WelcomeAnimationTests
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await h.LoginAsync();
         await Start(h, 10001);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await using var updates = await h.WatchConnectedAsync();
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message());
         await h.WaitForLogAsync("没有推流软件连着");
@@ -549,7 +444,7 @@ public sealed class WelcomeAnimationTests
         await h.LoginAsync();
         await Start(h, 10001);
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await using var updates = await h.WatchConnectedAsync();
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
         var trial = await page.NextAsync();
@@ -575,14 +470,14 @@ public sealed class WelcomeAnimationTests
         await h.LoginAsync();
         await Start(h, 10001);
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await using var updates = await h.WatchConnectedAsync();
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message());
         var first = await page.NextAsync();
         if (timeout)
         {
             await h.Time.WaitForTimerAsync(TimeSpan.FromMinutes(2));
-            await AdvanceAsync(h, updates, TimeSpan.FromMinutes(2));
+            await h.AdvanceAsync(updates, TimeSpan.FromMinutes(2));
         }
         else await page.ReportAsync(first, false, "格式不支持");
         await observed.WaitAsync(u => u is SourcePlayback p && p.Id == first.Id
@@ -604,7 +499,7 @@ public sealed class WelcomeAnimationTests
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(), EntryV2Fixture.Message(uid: 20002));
         var first = await page.NextAsync();
         await page.AssertNoPlayAsync();
-        await AdvanceAsync(h, updates, TimeSpan.FromMilliseconds(milliseconds));
+        await h.AdvanceAsync(updates, TimeSpan.FromMilliseconds(milliseconds));
         await page.ReportAsync(first);
         if (plays) Assert.Equal("20002", (await page.NextAsync()).Content);
         else
@@ -621,7 +516,7 @@ public sealed class WelcomeAnimationTests
     {
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await Start(h, 10001, 20002);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         using var firstPage = await Page.ConnectAsync(h);
         using var secondPage = await Page.ConnectAsync(h);
         await observed.WaitAsync(u => u is WebServiceStatus { VideoConnections: 2 });
@@ -646,7 +541,7 @@ public sealed class WelcomeAnimationTests
     {
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await Start(h, 10001, 20002);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         var page = await Page.ConnectAsync(h);
         await observed.WaitAsync(u => u is WebServiceStatus { VideoConnections: 1 });
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
@@ -673,7 +568,7 @@ public sealed class WelcomeAnimationTests
     {
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await Start(h, 10001);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         using var page = await Page.ConnectAsync(h);
         await h.Client.WebService.TestPlayWelcomeAsync(10001);
         await page.NextAsync();
@@ -692,7 +587,7 @@ public sealed class WelcomeAnimationTests
         await h.LoginAsync();
         await Start(h, 10001, 20002);
         using var page = await Page.ConnectAsync(h);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         Play playing;
         await using (var updates = await h.WatchConnectedAsync())
         {
@@ -724,7 +619,7 @@ public sealed class WelcomeAnimationTests
         {
             ["entry_animation.enabled"] = "true", ["web_service.port"] = port.ToString()
         });
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         await h.Client.WebService.ApplySettingsAsync(Settings.Load(h.DataDirectory));
         // Each platform reports a taken port with its own error code; an unrecognised one would fall back to the raw error.
         await observed.WaitAsync(u => u is WebServiceStatus { Running: false } status && status.Error == $"端口 {port} 被别的程序占用");
@@ -738,7 +633,7 @@ public sealed class WelcomeAnimationTests
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await h.LoginAsync();
         await Start(h, 10001);
-        await using var observed = new Observations(h);
+        await using var observed = new Observations<WebServiceUpdate>(h, h.Client.WebService.GetUpdatesAsync);
         using (var page = await Page.ConnectAsync(h))
         await using (var updates = await h.WatchConnectedAsync())
         {
@@ -818,36 +713,6 @@ public sealed class WelcomeAnimationTests
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
     }
 
-    private static async Task AdvanceAsync(WatchHarness h, IAsyncEnumerator<WatchUpdate> updates, TimeSpan duration)
-    {
-        while (duration > TimeSpan.Zero)
-        {
-            var step = duration > TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(20) : duration;
-            h.Time.Advance(step);
-            await h.PushAndSyncAsync(updates);
-            duration -= step;
-        }
-    }
-
-    private sealed class Observations : IAsyncDisposable
-    {
-        public System.Collections.Concurrent.ConcurrentQueue<WebServiceUpdate> Items { get; } = new();
-        private readonly CancellationTokenSource stop;
-        private readonly Task reading;
-        public Observations(WatchHarness h)
-        {
-            stop = CancellationTokenSource.CreateLinkedTokenSource(h.Stop.Token);
-            reading = ReadAsync(h.Client.WebService);
-        }
-        private async Task ReadAsync(WebServiceFacade page)
-        {
-            try { await foreach (var item in page.GetUpdatesAsync(stop.Token)) Items.Enqueue(item); }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        }
-        public Task WaitAsync(Func<WebServiceUpdate, bool> match) => Eventually.TrueAsync(() => Items.Any(match));
-        public async ValueTask DisposeAsync() { await stop.CancelAsync(); await reading; stop.Dispose(); }
-    }
-
     internal static int FreePort()
     {
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -884,68 +749,25 @@ public sealed class WelcomeAnimationTests
 
     private sealed record Play(string Id, string Content, int Volume = 80, string? Nickname = null);
 
-    private sealed class Page(HttpClient http, HttpResponseMessage response, StreamReader reader) : IDisposable
+    /// <summary>The video page: each play with its video fetched as it arrives, as the page fetches it, and each stop by its
+    /// play's id.</summary>
+    private sealed class Page(FakePage<Play> page) : IDisposable
     {
-        private readonly System.Threading.Channels.Channel<Play> received = System.Threading.Channels.Channel.CreateUnbounded<Play>();
-        private readonly System.Threading.Channels.Channel<string> stopped = System.Threading.Channels.Channel.CreateUnbounded<string>();
-        private readonly CancellationTokenSource stop = new();
-        private Task reading = Task.CompletedTask;
+        public static async Task<Page> ConnectAsync(WatchHarness h) => new(await FakePage<Play>.ConnectAsync(h, "video", ReadAsync));
 
-        public static async Task<Page> ConnectAsync(WatchHarness h)
+        private static async Task<Play> ReadAsync(HttpClient http, string kind, JsonElement root, CancellationToken token)
         {
-            var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(h.Client.WebService.Status.Origin) };
-            var response = await http.GetAsync("/video/events", HttpCompletionOption.ResponseHeadersRead, h.Stop.Token);
-            response.EnsureSuccessStatusCode();
-            var reader = new StreamReader(await response.Content.ReadAsStreamAsync(h.Stop.Token));
-            Assert.StartsWith("retry:", await reader.ReadLineAsync(h.Stop.Token));
-            var page = new Page(http, response, reader);
-            page.reading = page.ReadAsync();
-            return page;
+            var id = root.GetProperty("id").GetString()!;
+            if (kind == "stop") return new(id, "");
+            var animation = root.TryGetProperty("animation", out var identifier);
+            return new(id, animation ? identifier.GetString()! : await http.GetStringAsync("/video/files/" + id, token),
+                root.GetProperty("volume").GetInt32(), animation ? root.GetProperty("nickname").GetString() : null);
         }
 
-        private async Task ReadAsync()
-        {
-            try
-            {
-                var stopEvent = false;
-                while (await reader.ReadLineAsync(stop.Token) is { } line)
-                    if (line == "event: stop") stopEvent = true;
-                    else if (line.StartsWith("data: "))
-                    {
-                        using var payload = JsonDocument.Parse(line[6..]);
-                        Assert.False(payload.RootElement.TryGetProperty("uid", out _));
-                        var id = payload.RootElement.GetProperty("id").GetString()!;
-                        if (stopEvent) stopped.Writer.TryWrite(id);
-                        else
-                        {
-                            var root = payload.RootElement;
-                            var animation = root.TryGetProperty("animation", out var identifier);
-                            Assert.False(root.TryGetProperty("isTest", out _));
-                            received.Writer.TryWrite(new(id, animation ? identifier.GetString()! : await http.GetStringAsync("/video/files/" + id, stop.Token),
-                                root.GetProperty("volume").GetInt32(), animation ? root.GetProperty("nickname").GetString() : null));
-                        }
-                        stopEvent = false;
-                    }
-            }
-            catch (Exception error) when (error is OperationCanceledException or IOException or ObjectDisposedException) { }
-            finally { received.Writer.TryComplete(); }
-        }
-
-        public Task<Play> NextAsync() => received.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-        public Task<string> NextStopAsync() => stopped.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-
-        public async Task AssertNoPlayAsync()
-        {
-            try { Assert.False(await received.Reader.WaitToReadAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromMilliseconds(80))); }
-            catch (TimeoutException) { }
-        }
-
-        public async Task ReportAsync(Play play, bool success = true, string? reason = null)
-        {
-            using var result = await http.PostAsJsonAsync("/video/report", new { id = play.Id, success, reason }, TestContext.Current.CancellationToken);
-            Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
-        }
-
-        public void Dispose() { stop.Cancel(); response.Dispose(); http.Dispose(); reading.GetAwaiter().GetResult(); reader.Dispose(); stop.Dispose(); }
+        public Task<Play> NextAsync() => page.NextAsync();
+        public async Task<string> NextStopAsync() => (await page.NextAsync("stop")).Id;
+        public Task AssertNoPlayAsync() => page.AssertNoneAsync();
+        public Task ReportAsync(Play play, bool success = true, string? reason = null) => page.ReportAsync(new { id = play.Id, success, reason });
+        public void Dispose() => page.Dispose();
     }
 }

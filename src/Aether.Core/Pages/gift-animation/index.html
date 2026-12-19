@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether 送礼动画页</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+@font-face {font-family:WenKai;src:url('/video/lib/name-font.woff2') format('woff2');}
+canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidden;}
+</style>
+<canvas width="1920" height="1080" aria-hidden="true"></canvas>
+<script src="/video/lib/pixi.js"></script>
+<script src="/video/lib/context-loss.js"></script>
+<script src="/gift-animation/whale.js"></script>
+<script src="/gift-animation/instruments.js"></script>
+<script src="/gift-animation/score.js"></script>
+<script src="/gift-animation/ocean.js"></script>
+<script src="/gift-animation/garden.js"></script>
+<script src="/gift-animation/tree.js"></script>
+<script src="/gift-animation/timeline.js"></script>
+<script src="/gift-animation/player.js"></script>
+<script>
+// In a function of its own: the player's and the scenes' scripts share the global scope.
+(() => {
+  const canvas = document.querySelector('canvas');
+  // The run Core is playing here, by its id; a page that never saw it begin leaves it alone. ended is when the last run here
+  // played to its end.
+  let run, ready, ended = -Infinity;
+  function report(body) {
+    fetch('/gift-animation/report', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).catch(() => { /* SSE reconnects; Core also gives up on a run that never answers. */ });
+  }
+  function clear() {
+    const playing = run?.playing;
+    run = undefined;
+    canvas.style.visibility = 'hidden';
+    if (!playing) return;
+    ended = -Infinity;
+    giftPlayer.stop();
+  }
+  function fail(error) {
+    const failed = run;
+    clear();
+    // Core's WebServer.ReasonLength.
+    report({ event: 'failed', run: failed.id, reason: String(error?.message ?? error).slice(0, 300) });
+  }
+  const host = {
+    step() {},
+    // Reports each batch lit as its names are, in the order told. Also called for the frames the player draws as it loads,
+    // when a run that came early waits for it.
+    frame(at) {
+      if (!run?.playing) return;
+      while (run.unlit[0]?.page.shown <= at) report({ event: 'lit', run: run.id, batch: run.unlit.shift().batch });
+    },
+    run(on) {
+      if (!run) return;
+      if (on) run.playing = true;
+      else if (run.playing) {
+        report({ event: 'ended', run: run.id });
+        run = undefined;
+        ended = performance.now();
+        canvas.style.visibility = 'hidden';
+      }
+    },
+  };
+  // Portrait while the browser source is taller than wide, as on the 抽奖页, turning whenever the streamer reshapes it.
+  let tall = innerWidth < innerHeight;
+  async function load() {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) throw new Error('推流软件不支持 WebGL');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    await giftPlayer.load(canvas, tall, host);
+  }
+  // A failed load fails only the run that waited for it; the next run loads again.
+  function prepare() {
+    return ready ??= load().catch(error => { ready = undefined; throw error; });
+  }
+  prepare().catch(() => {});
+  addEventListener('resize', () => {
+    if (tall === innerWidth < innerHeight) return;
+    tall = !tall;
+    ready?.then(() => giftPlayer.setPortrait(tall), () => {});
+  });
+  async function start(message) {
+    const current = run = { id: message.run, playing: false, told: [] };
+    let followed;
+    try {
+      await prepare();
+      if (run !== current) return;
+      giftPlayer.setFps(message.fps);
+      giftPlayer.setWords(message);
+      giftPlayer.setSound(message.volume > 0);
+      giftPlayer.setVolume(message.volume / 100);
+      // A run coming within the score's rest after the last one played out goes on its timeline, so the music keeps the beat.
+      const idle = (performance.now() - ended) / 1000;
+      if (idle <= rest) followed = giftPlayer.follow(message.tier, message.names, idle);
+      const first = followed ?? giftPlayer.begin(message.tier, message.names);
+      // The batches still to be lit here, in order: this one, then those told while the page loaded, which go on the timeline
+      // as they would have one by one, and each told from now on. The run plays from its first.
+      current.unlit = [{ batch: message.batch, page: first }];
+      for (const step of current.told) step();
+      giftPlayer.paint(first.start);
+      canvas.style.visibility = 'visible';
+      giftPlayer.play();
+    } catch (error) {
+      if (run !== current) return;
+      // The next run soon after keeps the beat of the one that played out; one that began its own timeline leaves it to the next.
+      if (followed) giftPlayer.drop(followed);
+      fail(error);
+    }
+  }
+  const events = new EventSource('/gift-animation/events');
+  events.onerror = clear;
+  events.addEventListener('stop', event => {
+    if (run?.id === JSON.parse(event.data).run) clear();
+  });
+  // What the run here is told after its first batch, in order; while it still loads, once it has begun.
+  function later(message, step) {
+    if (run?.id !== message.run) return;
+    if (run.unlit) step();
+    else run.told.push(step);
+  }
+  // Nothing follows the batch lit last: the run closes after it.
+  events.addEventListener('last', event => later(JSON.parse(event.data), () => giftPlayer.last()));
+  // A run's first batch starts it here; each later one is lit in turn.
+  events.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.batch === 1) {
+      clear();
+      start(message);
+    } else later(message, () => run.unlit.push({ batch: message.batch, page: giftPlayer.batch(message.tier, message.names) }));
+  };
+  // The player draws in animation frames, where start cannot catch what goes wrong, and a lost context is no error at all.
+  addEventListener('error', event => { if (run) fail(event.error ?? event.message); });
+  onContextLost(canvas, reason => { if (run) fail(reason); });
+})();
+</script>
+</html>

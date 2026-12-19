@@ -19,6 +19,7 @@ public sealed partial class AetherClient : IDisposable
     public WebServiceFacade WebService { get; }
     public LotteryFacade Lottery { get; }
     public GiftBoardFacade GiftBoard { get; }
+    public GiftAnimationFacade GiftAnimation { get; }
     public GuiStateFacade GuiState { get; }
     private readonly AccountFacade account;
     private readonly Lazy<Stores> stores;
@@ -42,7 +43,8 @@ public sealed partial class AetherClient : IDisposable
         regions = new(timeProvider, logger);
         Lottery = new(regions, () => stores.Value.Lotteries, random ?? Random.Shared);
         GiftBoard = new(regions, () => stores.Value.GiftBoards, uid => Api(credential: null).GetFaceAsync(uid, CancellationToken.None));
-        WebService = new(regions, dataDirectory, Lottery, GiftBoard);
+        GiftAnimation = new(regions);
+        WebService = new(regions, dataDirectory, new(Lottery, GiftBoard, GiftAnimation));
         GuiState = new(regions, () => stores.Value.GuiStates);
         account = new(regions, () => stores.Value.Credentials);
     }
@@ -311,7 +313,7 @@ public sealed partial class AetherClient : IDisposable
         catch { socket.Dispose(); throw; }
     }
 
-    public void Dispose() { WebService.Stop(); Lottery.Stop(); GiftBoard.Stop(); GuiState.Stop(); account.Stop(); http.Dispose(); }
+    public void Dispose() { WebService.Stop(); GiftAnimation.Stop(); Lottery.Stop(); GiftBoard.Stop(); GuiState.Stop(); account.Stop(); http.Dispose(); }
 }
 
 public static class AetherHosting

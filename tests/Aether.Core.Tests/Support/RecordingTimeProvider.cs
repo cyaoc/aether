@@ -20,9 +20,10 @@ internal sealed class RecordingTimeProvider(DateTimeOffset start) : FakeTimeProv
         return timer;
     }
 
-    public void RunHeldCallbacks()
+    /// <summary>Runs the callbacks held so far in the order they came due, only the first <paramref name="count"/> when given.</summary>
+    public void RunHeldCallbacks(int count = int.MaxValue)
     {
-        while (heldCallbacks.TryDequeue(out var callback)) callback();
+        while (count-- > 0 && heldCallbacks.TryDequeue(out var callback)) callback();
     }
 
     // A background loop can report its status before it arms its delay; advancing sooner shifts the timer's deadline.

@@ -11,6 +11,7 @@ video { width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
 </style>
 <video playsinline></video>
 <canvas width="1920" height="1080" aria-hidden="true"></canvas>
+<script src="/video/lib/context-loss.js"></script>
 <script>
 const video = document.querySelector('video');
 let active;
@@ -40,6 +41,8 @@ video.addEventListener('ended', () => { if (active && !active.animation) finish(
 video.addEventListener('error', () => {
   if (active && !active.animation) finish(active, false, '视频无法播放，请换成 H.264 编码的 MP4 或 VP9 WebM');
 });
+// Only an animation is drawn on the canvas: a video file plays on.
+onContextLost(document.querySelector('canvas'), reason => { if (active?.animation) finish(active, false, reason); });
 const events = new EventSource('/video/events');
 events.onerror = clear;
 events.addEventListener('stop', event => {
@@ -65,6 +68,7 @@ events.onmessage = async event => {
     await video.play();
     if (active === item) video.style.visibility = 'visible';
   } catch (error) {
+    // Core's WebServer.ReasonLength.
     if (active === item) finish(item, false, String(error.message).slice(0, 300));
   }
 };

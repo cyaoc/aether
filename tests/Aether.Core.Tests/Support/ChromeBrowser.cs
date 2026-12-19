@@ -46,6 +46,25 @@ internal sealed class ChromeBrowser : IAsyncDisposable
             """);
     }
 
+    /// <summary>What a page reports for the animation playing as its canvas loses the WebGL context (video/lib/context-loss.js).</summary>
+    public const string ContextLost = "推流软件丢失了 WebGL 上下文，动画没有播完";
+
+    /// <summary>Takes the WebGL context of the page's canvas away, as a browser may at any time; the page has been told.</summary>
+    public Task LoseContextAsync() =>
+        ContextAsync("(window.contextLoss=canvas.getContext('webgl2').getExtension('WEBGL_lose_context')).loseContext()", "webglcontextlost");
+
+    /// <summary>Gives the page's canvas the WebGL context back that <see cref="LoseContextAsync"/> took; the page has been told.</summary>
+    public Task RestoreContextAsync() => ContextAsync("contextLoss.restoreContext()", "webglcontextrestored");
+
+    private Task<JsonElement> ContextAsync(string change, string told) => EvaluateAsync($$"""
+        (async()=>{
+          const canvas=document.querySelector('canvas'), heard=new Promise(resolve=>canvas.addEventListener('{{told}}',resolve,{once:true}));
+          {{change}};
+          await heard;
+          return true;
+        })()
+        """);
+
     public async Task OpenAsync(string directory, string url, int width = 1920, int height = 1080)
     {
         var executable = Environment.GetEnvironmentVariable("AETHER_TEST_CHROME");

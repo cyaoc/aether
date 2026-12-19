@@ -5,31 +5,33 @@ using Microsoft.Extensions.Logging;
 namespace Aether.Core;
 
 /// <summary>The web service region's state (ADR 0017): the listener, the streaming software connected to each page, the video
-/// queue and the animations feeding it. <see cref="WebServer"/> runs everything that waits, and hands it a step to touch any of
-/// this.</summary>
+/// queue and the animations feeding it; the 送礼动画 region is told the settings and its page's connections. <see cref="WebServer"/>
+/// runs everything that waits, and hands it a step to touch any of this.</summary>
 internal sealed class WebService
 {
     /// <summary>Why the 抽奖页 cannot show an example while the service is not running and reports no error of its own.</summary>
     public const string NotRunning = "网页服务没有运行，请先在通用设置中打开网页服务。";
 
     private readonly ILogger logger;
-    private readonly Action<string?> examplePage;
+    private readonly Outlets outlets;
     private readonly HashSet<Connection> connections = [];
     private (HttpListener Listener, CancellationTokenSource Stop)? serving;
     private Task running = Task.CompletedTask;
 
-    /// <param name="examplePage">Tells the lottery region whether the 抽奖页 can show an example, and why not.</param>
     /// <param name="character">The current character, whose lines the 桌宠 says.</param>
-    public WebService(ChannelWriter<VideoQueue.Playback> queue, TimeProvider timeProvider, ILogger logger, Action<string?> examplePage, Character character)
+    public WebService(StepTimers timers, ILogger logger, Character character, Outlets outlets)
     {
         this.logger = logger;
-        this.examplePage = examplePage;
-        Video = new(this, queue, timeProvider);
-        WelcomeAnimation = new(this, timeProvider, logger);
-        EntryAnimation = new(this, WelcomeAnimation, timeProvider, logger);
-        GiftAnimation = new(this, timeProvider, logger);
+        this.outlets = outlets;
+        Video = new(this, outlets.Videos, timers.Time);
+        WelcomeAnimation = new(this, timers.Time, logger);
+        EntryAnimation = new(this, WelcomeAnimation, timers.Time, logger);
         DesktopPet = new(this, character);
     }
+
+    /// <summary>Where the region hands out what it does not keep: the videos <see cref="VideoPage"/> plays, whether the lottery
+    /// region's 抽奖页 can show an example and why not, and the settings and page connections the 送礼动画 region plays by.</summary>
+    public sealed record Outlets(ChannelWriter<VideoQueue.Playback> Videos, Action<string?> ExamplePage, GiftAnimationFacade GiftAnimation);
 
     /// <summary>One streaming software's event stream to a page. Only its write lock is taken outside a step.</summary>
     public sealed class Connection(HttpListenerResponse response, WebPage page)
@@ -46,7 +48,6 @@ internal sealed class WebService
     public VideoQueue Video { get; }
     public WelcomeAnimation WelcomeAnimation { get; }
     public EntryAnimation EntryAnimation { get; }
-    public GiftAnimation GiftAnimation { get; }
     public DesktopPet DesktopPet { get; }
     public WebServiceStatus Status { get; private set; } = new(false, Settings.WebPort.Initial.Value, 0, 0, 0);
 
@@ -57,6 +58,7 @@ internal sealed class WebService
     public void Apply(Settings settings)
     {
         Settings = settings;
+        outlets.GiftAnimation.Apply(settings);
         DesktopPet.Applied();
     }
 
@@ -99,7 +101,8 @@ internal sealed class WebService
         foreach (var connection in connections) Abort(connection.Response);
         listener.Close();
         connections.Clear();
-        Report(Status with { Running = false, VideoConnections = 0, LotteryConnections = 0, GiftBoardConnections = 0, DesktopPetConnections = 0 });
+        Report(Status with { Running = false, VideoConnections = 0, LotteryConnections = 0, GiftBoardConnections = 0, DesktopPetConnections = 0,
+            GiftAnimationConnections = 0 });
         DesktopPet.ConnectionsChanged();
         return running;
     }
@@ -147,15 +150,14 @@ internal sealed class WebService
     {
         WelcomeAnimation.StopTestPlay(id);
         EntryAnimation.StopTestPlay(id);
-        GiftAnimation.StopTestPlay(id);
     }
 
     private void ConnectionsChanged()
     {
         var status = Status with { VideoConnections = Count<VideoPage>(), LotteryConnections = Count<LotteryPage>(),
-            GiftBoardConnections = Count<GiftBoardPage>(), DesktopPetConnections = Count<DesktopPetPage>() };
-        logger.LogInformation("网页服务：视频页 {VideoCount} 个推流软件，抽奖页 {LotteryCount} 个推流软件，礼物榜页 {GiftBoardCount} 个推流软件，桌宠页 {DesktopPetCount} 个推流软件",
-            status.VideoConnections, status.LotteryConnections, status.GiftBoardConnections, status.DesktopPetConnections);
+            GiftBoardConnections = Count<GiftBoardPage>(), DesktopPetConnections = Count<DesktopPetPage>(), GiftAnimationConnections = Count<GiftAnimationPage>() };
+        logger.LogInformation("网页服务：视频页 {VideoCount} 个推流软件，送礼动画页 {GiftAnimationCount} 个推流软件，抽奖页 {LotteryCount} 个推流软件，礼物榜页 {GiftBoardCount} 个推流软件，桌宠页 {DesktopPetCount} 个推流软件",
+            status.VideoConnections, status.GiftAnimationConnections, status.LotteryConnections, status.GiftBoardConnections, status.DesktopPetConnections);
         Report(status);
         if (status.VideoConnections == 0) Video.Disconnected();
         DesktopPet.ConnectionsChanged();
@@ -168,9 +170,10 @@ internal sealed class WebService
         // Posted from the step that starts or stops the service: an example play ordered after a stop is refused, and one before it
         // is stopped, as when both ran under one lock.
         if (status.Running != Status.Running || status.Error != Status.Error)
-            examplePage(WhyNotRunning(status));
+            outlets.ExamplePage(WhyNotRunning(status));
         Status = status;
         Subscribers.Publish(status);
+        outlets.GiftAnimation.SetPage(status);
     }
 
     /// <summary>Why nothing can be shown on a page while <paramref name="status"/> holds; null while the service runs.</summary>

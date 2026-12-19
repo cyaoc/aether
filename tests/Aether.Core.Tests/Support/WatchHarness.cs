@@ -15,6 +15,8 @@ internal sealed class WatchHarness : IAsyncDisposable
     public const string SyncDanmaku = """{"cmd":"DANMU_MSG","info":[[],"同步",[0,"观众"]]}""";
     public AetherClient Client { get; }
     private readonly List<AetherClient> sharing = [];
+    // The client each watch is on, whose regions a sync waits for.
+    private readonly Dictionary<IAsyncEnumerator<WatchUpdate>, AetherClient> watched = [];
     /// <summary>Whether the room connection runs the 直播画面功能, as the GUI's does.</summary>
     public bool EnableStreamOverlay { get; set; }
 
@@ -46,13 +48,20 @@ internal sealed class WatchHarness : IAsyncDisposable
     }
 
     /// <summary>Watches room 6 on <paramref name="client"/> (this harness's own by default) until <see cref="Stop"/>.</summary>
-    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false) =>
-        WatchUpdates(client ?? Client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false)
+    {
+        client ??= Client;
+        var updates = WatchUpdates(client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+        watched.Add(updates, client);
+        return updates;
+    }
 
     // Tests of receiving and sending HTTP keep their existing stream; progress tests opt into the full stream.
     private async IAsyncEnumerable<WatchUpdate> WatchUpdates(AetherClient client, bool includeSendQueueUpdates, bool includeGiftRounds)
     {
-        await foreach (var update in client.WatchAsync(6, EnableStreamOverlay, Stop.Token))
+        // Without the 直播画面功能 through the CLI's own overload, which leaves them off (ADR 0003).
+        var watch = EnableStreamOverlay ? client.WatchAsync(6, enableStreamOverlay: true, Stop.Token) : client.WatchAsync(6, Stop.Token);
+        await foreach (var update in watch)
             if ((includeSendQueueUpdates || update is not SendQueueUpdate)
                 && (includeGiftRounds || update is not GiftRoundEnded)) yield return update;
     }
@@ -68,8 +77,8 @@ internal sealed class WatchHarness : IAsyncDisposable
         return updates;
     }
 
-    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives: every earlier message has been
-    /// handled, and reported nothing.</summary>
+    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives and its frame is all in: every earlier
+    /// message has been handled, and reported nothing.</summary>
     public async Task PushAndSyncAsync(IAsyncEnumerator<WatchUpdate> updates, params string[] messages) =>
         Assert.Empty(await PushAndCollectAsync(updates, messages));
 
@@ -82,7 +91,12 @@ internal sealed class WatchHarness : IAsyncDisposable
         while (true)
         {
             var update = await NextAsync(updates);
-            if (update is Danmaku { Content: "同步" }) return earlier;
+            if (update is Danmaku { Content: "同步" })
+            {
+                // Reported before its frame's steps run, among them the frame's end, which may end rounds over by then.
+                await watched[updates].IdleAsync();
+                return earlier;
+            }
             earlier.Add(update);
         }
     }
@@ -106,6 +120,19 @@ internal sealed class WatchHarness : IAsyncDisposable
             }
         }
         return updates.Current;
+    }
+
+    /// <summary>Moves the clock on by <paramref name="duration"/> in steps of at most 20 seconds, each synced with the room, so the
+    /// room connection's heartbeats keep it up.</summary>
+    public async Task AdvanceAsync(IAsyncEnumerator<WatchUpdate> updates, TimeSpan duration)
+    {
+        while (duration > TimeSpan.Zero)
+        {
+            var step = duration > TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(20) : duration;
+            Time.Advance(step);
+            await PushAndSyncAsync(updates);
+            duration -= step;
+        }
     }
 
     /// <summary>Saves <paramref name="changes"/> to the settings file and applies it the way a shell does after a save. The web

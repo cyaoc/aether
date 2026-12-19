@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using System.Threading.Channels;
 
 namespace Aether.Core;
@@ -38,16 +37,16 @@ internal sealed class VideoPage(WebServer server, ChannelReader<VideoQueue.Playb
                 ? new { id = item.Id, animation = animation.Identifier, nickname = animation.Nickname, volume }
                 : new { id = item.Id, volume };
             var sent = await server.BroadcastAsync(this, new(null, payload), token);
-            if (sent == 0) { Report(item, PlaybackState.Skipped, "没有推流软件连着"); return; }
+            if (sent == 0) { Report(item, PlaybackState.Skipped, PlaybackSource.NoPage); return; }
             Report(item, PlaybackState.Playing);
             try
             {
-                var (state, reason) = await report.Task.WaitAsync(TimeSpan.FromMinutes(2), server.Time, token);
+                var (state, reason) = await report.Task.WaitAsync(PlaybackSource.ReportWait, server.Time, token);
                 if (state == PlaybackState.Stopped)
                     await server.BroadcastAsync(this, new("stop", new { id = item.Id }), token);
                 Report(item, state, reason);
             }
-            catch (TimeoutException) { Report(item, PlaybackState.NoReport, "等了 2 分钟"); }
+            catch (TimeoutException) { Report(item, PlaybackState.NoReport, PlaybackSource.NoReport); }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { Report(item, PlaybackState.Skipped, "视频页已停止"); }
         finally { server.Region.Post(s => s.Video.Played()); }
@@ -83,23 +82,10 @@ internal sealed class VideoPage(WebServer server, ChannelReader<VideoQueue.Playb
 
     private async Task ReceiveReportAsync(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token)
     {
-        if (!server.FromItsPage(request)) { response.StatusCode = 403; return; }
-        if (!request.HasEntityBody || request.ContentLength64 > 4096
-            || request.ContentType?.Split(';')[0] != "application/json") { response.StatusCode = 400; return; }
-        try
-        {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), server.Time);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
-            var body = new byte[4097];
-            var length = await request.InputStream.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, timeout.Token);
-            if (length > 4096) { response.StatusCode = 400; return; }
-            var result = JsonSerializer.Deserialize<PageReport>(body.AsSpan(0, length), WebServer.Json);
-            if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > 300)
-            { response.StatusCode = 400; return; }
-            var (state, reason) = success ? (PlaybackState.Completed, null) : (PlaybackState.Failed, result.Reason ?? "视频页播放失败");
-            server.Region.Post(s => s.Video.End(id, state, reason));
-            response.StatusCode = 204;
-        }
-        catch (JsonException) { response.StatusCode = 400; }
+        if (await server.ReadReportAsync<PageReport>(request, response, token) is not { } result) return;
+        if (result is not { Id: { } id, Success: { } success } || result.Reason?.Length > WebServer.ReasonLength) { response.StatusCode = 400; return; }
+        var (state, reason) = success ? (PlaybackState.Completed, null) : (PlaybackState.Failed, result.Reason ?? "视频页播放失败");
+        server.Region.Post(s => s.Video.End(id, state, reason));
+        response.StatusCode = 204;
     }
 }

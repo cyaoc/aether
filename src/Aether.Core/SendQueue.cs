@@ -7,9 +7,9 @@ namespace Aether.Core;
 
 /// <summary>One room connection's 发送队列: blind box queries, announcements and welcomes, paced to avoid B站's rate limits.
 /// Reconnects keep it, pacing included; the end of the room connection clears it. Part of the room connection region's state
-/// (ADR 0017): only its steps touch it, the sending loop's included, and its quiet-window <paramref name="timers"/> post theirs.
-/// </summary>
-internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan interval, ChannelWriter<WatchUpdate> output)
+/// (ADR 0017): only its steps touch it, the sending loop's included, and its quiet windows post theirs with the timers of
+/// <paramref name="frames"/>.</summary>
+internal sealed class SendQueue(Frames frames, ILogger logger, TimeSpan interval, ChannelWriter<WatchUpdate> output)
 {
     private static readonly TimeSpan SameTextWindow = TimeSpan.FromSeconds(5);
     // A timer accepts at most uint.MaxValue - 1 milliseconds, even for a valid longer setting.
@@ -17,7 +17,7 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
     private static readonly TimeSpan WelcomeLifetime = TimeSpan.FromSeconds(30);
     // Process-wide, so a shell that keeps items across room connections never sees an id twice.
     private static long nextId;
-    private readonly TimeProvider time = timers.Time;
+    private readonly TimeProvider time = frames.Timers.Time;
 
     /// <summary>One queued send, addressed to a viewer.</summary>
     internal abstract record Item(long Id, long Uid, string Nickname);
@@ -29,10 +29,11 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
     internal sealed record Welcome(long Id, long Uid, string Nickname, long ReceivedAt, WelcomeResult Result)
         : Item(Id, Uid, Nickname);
 
-    /// <summary>A send's turn: its text as it stands, and how long the pacing rules still hold it back. A turn that waits sends
-    /// nothing; the turn after the wait can bring another text. An announcement's turn reports the first Reported boxes of its
-    /// 一轮盲盒; a query's text is of the Tally it read.</summary>
-    internal sealed record Turn(Item Item, int? Reported, string Text, TimeSpan Wait, BlindBoxTally? Tally);
+    /// <summary>A send's turn: its text as it stands, and what the sending loop awaits outside the region while it is still held
+    /// back, by the pacing rules or, for a 盲盒播报, by the frame being handled, which may bring more of its boxes. A turn that
+    /// waits sends nothing; the turn after the wait can bring another text. An announcement's turn reports the first Reported
+    /// boxes of its 一轮盲盒; a query's text is of the Tally it read.</summary>
+    internal sealed record Turn(Item Item, int? Reported, string Text, Func<CancellationToken, Task>? Wait, BlindBoxTally? Tally);
 
     private sealed class Round(Announcement item)
     {
@@ -164,7 +165,7 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
         {
             round = new(new(Interlocked.Increment(ref nextId), box.Uid, box.Nickname));
             rounds.Add(box.Uid, round);
-            round.Timer = new QuietTimer(timers, () =>
+            round.Timer = new QuietTimer(frames, () =>
             {
                 if (!round.Queued)
                 {
@@ -211,8 +212,8 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
             Welcome welcome => welcome.Result.Text,
             _ => BlindBoxTally.Announcement(BlindBoxTally.Of(rounds[item.Uid].Boxes))
         };
-        var wait = TurnWait(text);
-        if (wait == TimeSpan.Zero) Report(item, SendQueueItemState.Sending, text);
+        var wait = TurnWait(item, text);
+        if (wait is null) Report(item, SendQueueItemState.Sending, text);
         return new(item, reported, text, wait, tallied);
     }
 
@@ -257,15 +258,24 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
         return true;
     }
 
-    private TimeSpan TurnWait(string text)
+    private Func<CancellationToken, Task>? TurnWait(Item item, string text)
     {
+        if (item is Announcement && frames.Handling)
+        {
+            logger.LogDebug("[发送队列 {ItemId}，{Kind}] 数据包还没处理完，处理完再播报观众 {Nickname}（{Uid}）",
+                item.Id, Describe(item).Name, item.Nickname, item.Uid);
+            return frames.WaitForEnd();
+        }
         var remaining = lastSendEnded is { } last ? interval - time.GetElapsedTime(last) : TimeSpan.Zero;
         if (sendEndedByText.TryGetValue(text, out var previousEnd))
         {
             var sameTextRemaining = SameTextWindow - time.GetElapsedTime(previousEnd);
             if (sameTextRemaining > remaining) remaining = sameTextRemaining;
         }
-        return TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, MaxWait.Ticks));
+        var wait = TimeSpan.FromTicks(Math.Clamp(remaining.Ticks, 0, MaxWait.Ticks));
+        // Only the clock goes out with the wait, not the queue (ADR 0017).
+        var clock = time;
+        return wait == TimeSpan.Zero ? null : cancel => Task.Delay(wait, clock, cancel);
     }
 
     private BlindBoxResult? Finish(Item item, int? reported, SendQueueItemState outcome, string? text = null, string? reason = null,
@@ -290,7 +300,8 @@ internal sealed class SendQueue(StepTimers timers, ILogger logger, TimeSpan inte
                 // Gifts received while the request was in flight start the next round.
                 round.Item = round.Item with { Id = Interlocked.Increment(ref nextId) };
                 round.Queued = false;
-                round.Timer.Check();
+                // Their quiet may have come in flight and queued nothing: it is waited out again from the last of them.
+                round.Timer.Reset(round.Timer.LastReceived);
             }
             return BlindBoxResult.Of(item.Uid, item.Nickname, done);
         }

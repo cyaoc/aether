@@ -20,7 +20,12 @@ public sealed class DesktopPetSettingsTests
     [InlineData("desktop_pet.daily_max_seconds", "60")]
     [InlineData("desktop_pet.mishap_percent", "0")]
     [InlineData("desktop_pet.lines.1.bigGift", """["谢谢{昵称}"]""")]
-    public Task A_desktop_pet_setting_changed_in_the_file_reaches_the_web_service(string name, string value) => HeadlessApp.Session.Dispatch(async () =>
+    [InlineData("gift_animation.volume", "30")]
+    [InlineData("gift_animation.fps", "60")]
+    [InlineData("gift_animation.thanks_single", "感谢老板")]
+    [InlineData("gift_animation.thanks_joint", "感谢各位老板")]
+    [InlineData("gift_animation.blessing_60", "新年快乐")]
+    public Task A_web_page_setting_changed_in_the_file_reaches_the_web_service(string name, string value) => HeadlessApp.Session.Dispatch(async () =>
     {
         using var harness = new GuiHarness();
         harness.SaveSettings();

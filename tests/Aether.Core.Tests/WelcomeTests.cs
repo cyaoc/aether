@@ -190,6 +190,38 @@ public sealed class WelcomeTests
         }
     }
 
+    [Fact]
+    public async Task A_welcome_dropped_as_expired_amid_a_frame_lets_the_next_welcome_go_at_once()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        Enable(h);
+        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["send.interval_seconds"] = "30" });
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync();
+        await DanmakuAsync(h, updates);
+        await NextSendAsync(sent);
+        await h.WaitForLogAsync(LogLevel.Information, "发送弹幕成功：回复");
+        // The 30 s the sending loop then waits for 甲 is armed before the clock moves; the heartbeat's, also 30 s, already was.
+        var waits = h.Time.TimerCount(TimeSpan.FromSeconds(30));
+        await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(nickname: "甲"));
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(30), waits + 1);
+        h.Time.Advance(TimeSpan.FromMilliseconds(100));
+        await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(uid: 20002, nickname: "乙"));
+        h.Time.Advance(TimeSpan.FromMilliseconds(29890));
+        var held = h.Logger.Hold = new("WATCHED_CHANGE");
+        await h.Server.PushRoomMessageAsync("{\"cmd\":\"WATCHED_CHANGE\",\"data\":{\"num\":1}}");
+        await held.Reached.Task;
+        h.Time.Advance(TimeSpan.FromMilliseconds(10));
+        try
+        {
+            await h.WaitForLogAsync("欢迎已过期，进场已满 30 秒，已丢弃：欢迎观众 甲");
+            Assert.Equal("欢迎舰长乙", (await NextSendAsync(sent))["msg"]);
+        }
+        finally { held.Release.SetResult(); }
+        await h.WaitForLogAsync(LogLevel.Information, "发送弹幕成功：欢迎观众 乙");
+    }
+
     [Theory]
     [InlineData(29999, true)]
     [InlineData(30000, false)]
