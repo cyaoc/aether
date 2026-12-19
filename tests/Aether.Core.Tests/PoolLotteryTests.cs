@@ -46,7 +46,7 @@ public sealed class PoolLotteryTests
         await h.Client.Lottery.StartAsync(Prizes, "停", 42);
         await gui.DisposeAsync();
         using var cli = h.ClientSharingData(h.Server.ConnectAsync);
-        // Watched as the CLI does, without the 直播画面功能.
+        // Watched as the CLI does, through its overload without the 直播画面功能.
         h.EnableStreamOverlay = false;
         await using (var watch = await h.WatchConnectedAsync(cli))
         {

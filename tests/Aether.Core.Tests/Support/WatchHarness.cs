@@ -59,7 +59,9 @@ internal sealed class WatchHarness : IAsyncDisposable
     // Tests of receiving and sending HTTP keep their existing stream; progress tests opt into the full stream.
     private async IAsyncEnumerable<WatchUpdate> WatchUpdates(AetherClient client, bool includeSendQueueUpdates, bool includeGiftRounds)
     {
-        await foreach (var update in client.WatchAsync(6, EnableStreamOverlay, Stop.Token))
+        // Without the 直播画面功能 through the CLI's own overload, which leaves them off (ADR 0003).
+        var watch = EnableStreamOverlay ? client.WatchAsync(6, enableStreamOverlay: true, Stop.Token) : client.WatchAsync(6, Stop.Token);
+        await foreach (var update in watch)
             if ((includeSendQueueUpdates || update is not SendQueueUpdate)
                 && (includeGiftRounds || update is not GiftRoundEnded)) yield return update;
     }
