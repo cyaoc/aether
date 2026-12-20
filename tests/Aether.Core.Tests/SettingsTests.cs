@@ -450,6 +450,10 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("", "gift_animation:\n  volume: 35\n\n")]
     // (a key written as an alias stands in the group's place, its anchor in another group's)
     [InlineData("extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  enabled: true\n", "extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  volume: 35\n  enabled: true\n")]
+    // (the group's tag, beside its key or on a line of its own below it, stays above what the group holds)
+    [InlineData("gift_animation: !!map\n  enabled: true\n", "gift_animation: !!map\n  volume: 35\n  enabled: true\n")]
+    [InlineData("gift_animation:\n  !!map\n  enabled: true\n", "gift_animation:\n  !!map\n  volume: 35\n  enabled: true\n")]
+    [InlineData("gift_animation:\n  !!map  # 分组\n  # 开关\n  enabled: true\n", "gift_animation:\n  !!map  # 分组\n  volume: 35\n  # 开关\n  enabled: true\n")]
     public void Upgrade_writes_the_gift_animation_volume_first_in_an_empty_group_a_block_one_or_a_new_one(string group, string upgraded)
     {
         Write("format_version: 4\nentry_animation:\n  volume: 35\n" + group);
@@ -460,18 +464,22 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.StartsWith("format_version: 5\nentry_animation:\n  volume: 35\n" + upgraded, File.ReadAllText(SettingsPath));
     }
 
-    // (format 4 read no gift_animation.volume: one a file has all the same was no one's choice)
+    // (format 4 read no gift_animation.volume: one a file has all the same was no one's choice, and so is one left empty, which
+    // has no scalar to replace and is written after its colon)
     [Theory]
-    [InlineData(0, "97", "0")]
-    [InlineData(35, "97  # 我的", "35  # 我的")]
+    [InlineData(0, "volume: 97\n", "volume: 0\n")]
+    [InlineData(35, "volume: 97  # 我的\n", "volume: 35  # 我的\n")]
+    [InlineData(35, "volume:\n", "volume: 35\n")]
+    [InlineData(35, "volume:  # 保留\n  fps: 60\n", "volume: 35  # 保留\n  fps: 60\n")]
+    [InlineData(35, "volume:", "volume: 35")]
     public void Upgrade_writes_the_entry_animation_volume_over_a_gift_animation_volume_the_file_already_has(int entry, string gift, string upgraded)
     {
-        Write($"format_version: 4\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  volume: {gift}\n");
+        Write($"format_version: 4\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  {gift}");
 
         var settings = Settings.Load(harness.DataDirectory);
 
         Assert.Equal((null, 4, entry), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
-        Assert.StartsWith($"format_version: 5\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  volume: {upgraded}\n", File.ReadAllText(SettingsPath));
+        Assert.StartsWith($"format_version: 5\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  {upgraded}", File.ReadAllText(SettingsPath));
     }
 
     // (an explicit key, its colon a line below it: no line can be written first in such a group, yet a volume it has is replaced
@@ -616,6 +624,8 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n", 4)]
     // (a volume the file already has, in a group an anchor shares)
     [InlineData("format_version: 4\nentry_animation:\n  volume: 35\nother: &shared { volume: 97 }\ngift_animation: *shared\n", 4)]
+    // (a volume left empty but for its tag, which a volume written after the colon would come before)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: !!str\n", 5)]
     // (an anchored format_version, which no line edit marks, in a file a step must change: unlike one no step changes, which
     // reads with its defaults)
     [InlineData("format_version: &v 4\nentry_animation:\n  volume: 35\ngift_animation:\n  enabled: true\n", 1)]

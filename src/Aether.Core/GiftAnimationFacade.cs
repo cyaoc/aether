@@ -8,7 +8,7 @@ namespace Aether.Core;
 public sealed class GiftAnimationFacade
 {
     private readonly Region<GiftAnimation> region;
-    private readonly Channel<SseEvent> pushes = Channel.CreateUnbounded<SseEvent>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Channel<GiftAnimationPush> pushes = Channel.CreateUnbounded<GiftAnimationPush>(new UnboundedChannelOptions { SingleReader = true });
 
     internal GiftAnimationFacade(Regions regions) =>
         region = regions.Create(timers => new GiftAnimation(timers, regions.Logger, pushes.Writer));
@@ -23,7 +23,7 @@ public sealed class GiftAnimationFacade
     public Task StopTestPlayAsync(string id) => region.Run(s => s.StopTestPlay(id));
 
     /// <summary>What the 送礼动画页 is to be told, in order.</summary>
-    internal ChannelReader<SseEvent> Pushes => pushes.Reader;
+    internal ChannelReader<GiftAnimationPush> Pushes => pushes.Reader;
 
     /// <summary>Posted from the room connection, which never waits for this region (ADR 0017): the rounds it ended in one step,
     /// as one step here.</summary>
@@ -32,8 +32,12 @@ public sealed class GiftAnimationFacade
     /// <summary>Posted by the web service from the step that applies the settings.</summary>
     internal void Apply(Settings settings) => region.Post(s => s.Apply(settings));
 
-    /// <summary>Posted by the web service from each step that changes its status, the 送礼动画页's connections among it.</summary>
-    internal void SetPage(WebServiceStatus status) => region.Post(s => s.SetPage(status));
+    /// <summary>Posted by the web service from each step that changes its status, the 送礼动画页's connections among it, with
+    /// their generation by then (<see cref="WebService.GiftAnimationGeneration"/>).</summary>
+    internal void SetPage(WebServiceStatus status, int generation) => region.Post(s => s.SetPage(status, generation));
+
+    /// <summary>Posted by the web service once the streaming software sent <paramref name="run"/>'s first batch have all gone.</summary>
+    internal void PagesGone(string run) => region.Post(s => s.PagesGone(run));
 
     internal void Lit(string run, int batch) => region.Post(s => s.Lit(run, batch));
 

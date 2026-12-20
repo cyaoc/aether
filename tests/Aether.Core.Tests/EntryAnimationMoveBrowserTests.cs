@@ -15,8 +15,7 @@ public sealed class EntryAnimationMoveBrowserTests
     {
         await using var h = new WatchHarness();
         await using var browser = await ChromeBrowser.OpenVideoPageAsync(h);
-        await browser.CommandAsync("Input.dispatchMouseEvent", new { type = "mousePressed", x = 10, y = 10, button = "left", clickCount = 1 });
-        await browser.CommandAsync("Input.dispatchMouseEvent", new { type = "mouseReleased", x = 10, y = 10, button = "left", clickCount = 1 });
+        await browser.ClickAsync();
         await browser.WatchFramesAsync($"general-{tier}", $$"""
             if(t>=860 && t<={{capEnd}})check(scene.S.capName,'caption',t);
             if(t>={{nameStart}} && t<={{nameEnd}})check(scene.S.nameT,'name',t);

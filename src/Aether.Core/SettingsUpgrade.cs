@@ -158,12 +158,16 @@ internal static class SettingsUpgrade
         return source.Insert(at, lead + text);
 
         // Below the line the root writes the group's key on, an alias where it is one. The colon of an explicit key (? name)
-        // stands a line below it, where a line written between them would join the key: that one is refused.
+        // stands a line below it, where a line written between them would join the key: that one is refused. A tag of the
+        // group's may stand on a line of its own below the key, above what the group holds: the line goes below that.
         int AfterGroupKey()
         {
             var key = root.Children.Keys.First(key => key is YamlScalarNode { Value: var name } && name == groupName);
             int written = WrittenAt(tokens, root, key, path), below = LineEnd(source, written);
-            return tokens.Any(token => token is Tokens.Value && token.Start.Index >= written && token.Start.Index < below) ? below : throw CannotEdit(path, key);
+            var colon = tokens.FindIndex(token => token is Tokens.Value && token.Start.Index >= written && token.Start.Index < below);
+            if (colon < 0) throw CannotEdit(path, key);
+            var tag = tokens.Skip(colon + 1).TakeWhile(token => token is Tokens.Tag or Tokens.Comment).OfType<Tokens.Tag>().LastOrDefault();
+            return tag is null ? below : LineEnd(source, (int)tag.Start.Index);
         }
     }
 
@@ -314,12 +318,16 @@ internal static class SettingsUpgrade
         tokens.OfType<Tokens.Comment>().FirstOrDefault(token => token.End.Index < from && LineEnd(source, (int)token.End.Index) == from
             && source[LineStart(source, (int)token.Start.Index)..(int)token.End.Index].TrimStart(' ') == text);
 
-    /// <summary>Replaces only <paramref name="node"/>'s scalar token, keeping its tag and the whitespace around it.</summary>
+    /// <summary>Replaces only <paramref name="node"/>'s scalar token, keeping its tag and the whitespace around it. A value left
+    /// empty has none: it is where its colon ends, and <paramref name="value"/> is written there, before any comment on its
+    /// line.</summary>
     private static (int Start, int Length, string Value) ScalarEdit(List<Tokens.Token> tokens, YamlNode node, string value, string path)
     {
         // Alias nodes point at their anchor definition, which may belong to an unrelated setting.
         if (!node.Anchor.IsEmpty) throw CannotEdit(path, node);
         var scalar = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Settings.Within(token, node));
+        if (scalar is null && tokens.OfType<Tokens.Value>().Any(colon => colon.End.Index == node.Start.Index))
+            return ((int)node.Start.Index, 0, " " + value);
         if (scalar is null || scalar.Start.Line != scalar.End.Line) throw CannotEdit(path, node);
         return ((int)scalar.Start.Index, (int)(scalar.End.Index - scalar.Start.Index), value);
     }

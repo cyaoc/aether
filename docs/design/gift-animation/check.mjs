@@ -116,8 +116,8 @@ assert.equal(tips.size,16);
 for(const tip of tips)assert(rays.has(tip),'detached burst');
 
 const demo=['crowds','mixed'].map(name=>readFileSync(new URL(name+'.js',import.meta.url),'utf8')).join('\n');
-const {crowdShow,settle,mixedShow,mixedProgress,extraTime,arrange}=runInNewContext(source+demo+
-  '\n({crowdShow,settle,mixedShow,mixedProgress,extraTime,arrange})');
+const {crowdShow,settle,mixedShow,mixedProgress,extraTime,lengths,arrange}=runInNewContext(source+demo+
+  '\n({crowdShow,settle,mixedShow,mixedProgress,extraTime,lengths,arrange})');
 // A run of the demo's, its batches handed to the arrangement the player draws, here without drawing it.
 const arranged=(show,...args)=>{
   const run=arrange();
@@ -175,7 +175,7 @@ for(const [tier,seconds,reveal] of [[30,5,1.91],[40,6,2.54],[50,8,3.97],[60,9,4.
   }
 }
 
-const mix=arranged(mixedShow,{30:5,40:6,50:8,60:9},reveals,'original');
+const mix=arranged(mixedShow,'original');
 const byName=name=>mix.rounds.find(r=>r.name===name);
 assert.equal(byName('栗子').spend,100);
 assert.equal(byName('栗子').ready,5);
@@ -221,7 +221,7 @@ function checkShow(show){
 }
 checkShow(mix);
 // Thirteen flowers turn one page, the tree cuts in, eight butterflies turn one, and a lone whale is joined by two.
-const relay=arranged(mixedShow,{30:5,40:6,50:8,60:9},reveals,'relay');
+const relay=arranged(mixedShow,'relay');
 checkShow(relay);
 assert.deepEqual(Array.from(relay.scenes,s=>[s.tier,...s.pages.map(p=>p.names.length)]),[[30,10,3],[60,1],[40,6,2],[50,1,2]]);
 assert.deepEqual(Array.from(relay.scenes,s=>s.linked),[true,true,false,false]);
@@ -245,11 +245,11 @@ assert.deepEqual(Array.from(split,r=>[r.uid,r.spend]),[[1,100],[2,100],[1,100]])
 
 // The next gift is unknown when each bar is started. All tier pairs share the same clock.
 const musician=runInNewContext(source+'\nmusician');
-const lengths={30:5,40:6,50:8,60:9};
-const scene=(tier,start,extra=0)=>({tier,start,end:start+lengths[tier]+extra,shown:start+reveals[tier]+1.23,extra});
+// A scene by itself, linked into the one after it or closing.
+const scene=(tier,start,extra=0,linked=false)=>({tier,start,end:start+lengths[tier]+extra,shown:start+reveals[tier]+1.23,extra,linked});
 for(const tier of [30,40,50,60]){
   for(const next of [30,40,50,60]){
-    const a=scene(tier,0,1.3), b=scene(next,a.end), enter=musician(b.end);
+    const a=scene(tier,0,1.3,true), b=scene(next,a.end), enter=musician();
     const opening=enter(a), follow=enter(b);
     assert(Math.max(...opening.map(n=>n.at+n.length))>=Math.min(...follow.map(n=>n.at)),
       'silent cut '+tier+' to '+next);
@@ -268,14 +268,15 @@ for(const tier of [30,40,50,60]){
     }
   }
 }
+// Each scene linked into the next, the last one closing.
 function sequenceOf(tiers){
   const groups=[];
-  for(const tier of tiers)groups.push(scene(tier,groups.at(-1)?.end??0,extraTime[tier]));
+  for(const [i,tier] of tiers.entries())groups.push(scene(tier,groups.at(-1)?.end??0,extraTime[tier],i+1<tiers.length));
   return groups;
 }
 // The whale, tree and last flower used to put a pluck 70–105 ms from the piano.
 for(const order of [[30,60,50,40,30],[50,60,30,40,30]]){
-  const groups=sequenceOf(order), enter=musician(groups.at(-1).end);
+  const groups=sequenceOf(order), enter=musician();
   for(const group of groups){
     const notes=enter(group);
     for(const n of notes){
@@ -289,32 +290,32 @@ for(const order of [[30,60,50,40,30],[50,60,30,40,30]]){
   }
 }
 const moonTree=sequenceOf([40,60,30,30,50]);
-const treeStart=moonTree.map(musician(moonTree.at(-1).end))[1];
+const treeStart=moonTree.map(musician())[1];
 const pluck=treeStart.find(n=>n.part==='harp' && n.key===62);
 assert(!treeStart.some(n=>n.part==='key' && Math.abs(n.at-pluck.at)<.13),'double attack on the water');
 assert(treeStart.some(n=>n.part==='cello' && Math.abs(n.at-pluck.at)<.13),'lost the downbeat');
 for(const order of [[30,30,50,60,40],[30,30,60,50,40]]){
-  const groups=sequenceOf(order), moon=groups.map(musician(groups.at(-1).end)).at(-1);
+  const groups=sequenceOf(order), moon=groups.map(musician()).at(-1);
   const wing=moon.find(n=>n.part==='harp' && n.key===66);
   assert(!moon.some(n=>n.part==='string' && Math.abs(n.key-wing.key)===1 && n.at<wing.at && n.at+n.length>wing.at),
     'semitone against the first wing');
 }
 const whaleMoon=sequenceOf([50,40]);
-const whale=musician(whaleMoon.at(-1).end)(whaleMoon[0]);
+const whale=musician()(whaleMoon[0]);
 assert(whale.some(n=>n.part==='cello' && n.key===50 && n.at+n.length>whaleMoon[1].start+.8),
   'the whale should still be singing under the first wing');
 // Each solo has its own lead at the reveal, even with the same pulse underneath.
 for(const [tier,part,key] of [[30,'key',74],[40,'harp',76],[50,'key',69],[60,'key',81]]){
-  const one=scene(tier,0), notes=musician(one.end)(one);
+  const one=scene(tier,0), notes=musician()(one);
   assert(notes.some(n=>n.part===part && n.key===key && Math.abs(n.at-one.shown)<.16 && n.gain>.25));
 }
 // Holding the page extends accompaniment alone, including when the fireworks have already fired.
 for(const [tier,part,key,times] of [[30,'harp',81,[2.3075]],[40,'silk',66,[2.68]],[40,'silk',64,[2.98]],[50,'bell',81,[4.495]]]){
-  const notes=musician()(scene(tier,0,23.75));
+  const notes=musician()(scene(tier,0,23.75,true));
   assert.deepEqual(Array.from(notes.filter(n=>n.part===part && n.key===key),n=>n.at),times);
   assert(!notes.some(n=>n.part==='burst' || n.part==='embers'),'reserve the boom for the tree');
 }
-const long=musician()(scene(60,0,23.75));
+const long=musician()(scene(60,0,23.75,true));
 const finale=notes=>Array.from(notes.filter(n=>n.part==='burst' || n.part==='embers'),n=>[n.part,n.at]);
 assert.deepEqual(finale(long),[['burst',6.57],['embers',6.79]]);
 assert.deepEqual(Array.from(long.filter(n=>n.part==='bell'),n=>n.at),[4.15,8.56+23.75]);
@@ -322,19 +323,19 @@ assert.equal(long.filter(n=>n.part==='key' && n.gain>.3).length,1);
 const ringing=long.filter(n=>n.at<=4 && n.at+n.length>4);
 assert.deepEqual(Array.from(ringing,n=>n.part),['harp'],'leave only the last pluck before the star');
 assert(long.some(n=>n.part==='key' && n.at>15 && n.key>=69),'missing melody during long hold');
-const butterfly=musician()(scene(40,0)).filter(n=>n.at<2.3 && n.part==='harp');
+const butterfly=musician()(scene(40,0,0,true)).filter(n=>n.at<2.3 && n.part==='harp');
 assert(butterfly.some(n=>n.pan>.25) && butterfly.some(n=>n.pan<-.25),'butterflies cross the stereo field');
 const flowers=mix.scenes.map(musician()).filter((_,i)=>mix.scenes[i].tier===30);
 const melody=notes=>Array.from(notes.filter(n=>n.part==='key' && n.gain>=.2 && n.key>=69),n=>n.key);
 assert.deepEqual(melody(flowers[0]),[69,74,74]);
 assert.deepEqual(melody(flowers[1]),[76,74,69]);
-const peaks=arranged(mixedShow,lengths,reveals,'peaks');
+const peaks=arranged(mixedShow,'peaks');
 assert.deepEqual(Array.from(peaks.scenes,s=>s.tier),[60,60,60,30]);
 checkShow(peaks);
 assert(peaks.scenes.slice(0,3).every(s=>s.linked));
 const repeated=peaks.scenes.flatMap(musician());
 assert.deepEqual(finale(repeated),[['burst',3+6.57],['embers',3+6.79]]);
-const pause=arranged(mixedShow,lengths,reveals,'pause');
+const pause=arranged(mixedShow,'pause');
 checkShow(pause);
 assert.deepEqual(Array.from(pause.scenes,s=>s.linked),[false,false,true,false]);
 for(const [i,gap] of [[1,1.2],[2,5]]){
@@ -349,13 +350,13 @@ const resume=pause.scenes.map(musician());
 assert(resume[0].some(n=>n.part==='harp' && n.key===66 && near(n.at,3+5.12)));
 assert(near(resume[1].find(n=>n.part==='cello' && n.key<=45).at,10.62));
 assert.equal(resume[2].find(n=>n.part==='cello' && n.key<=45).at,pause.scenes[2].start+.12);
-const shuffled=arranged(mixedShow,lengths,reveals,'shuffle');
+const shuffled=arranged(mixedShow,'shuffle');
 assert.deepEqual(Array.from(shuffled.groups,g=>g.tier).sort(),[30,30,40,50,60]);
 checkShow(shuffled);
 // Two flowers in a row share one scene. Every other neighbour is joined by stardust.
 assert(shuffled.scenes.slice(0,-1).every(s=>s.linked) && shuffled.scenes.every(s=>s.pages.length===1 || s.tier===30));
 for(let i=0;i<200;i++){
-  const any=arranged(mixedShow,lengths,reveals,'shuffle');
+  const any=arranged(mixedShow,'shuffle');
   assert(any.scenes.slice(0,-1).every(s=>s.linked) && any.groups.length===5);
 }
 assert.equal(mixedProgress(shuffled,shuffled.total).thanked,5);
@@ -405,12 +406,12 @@ if(process.argv.includes('--browser')){
     check(idle(),'initial pause');
     run(true);run(true);
     check(PIXI.Ticker.system.started && [...queued.values()].filter(f=>f===tick).length===1,'duplicate playback loop');
-    $('#seek').value=test.total-.1;
+    $('#seek').value=timeline.total-.1;
     $('#seek').oninput({target:$('#seek')});
     check(idle(),'seek while playing');
     run(true);
     tick(then+200);
-    check(idle() && elapsed===test.total,'mixed completion');
+    check(idle() && elapsed===timeline.total,'mixed completion');
     $('#replay').click();
     check(playing && elapsed===0 && [...queued.values()].includes(tick),'replay after completion');
     run(false);
@@ -482,14 +483,14 @@ if(process.argv.includes('--browser')){
     const full=glow(4.85);
     check(full>0 && glow(6.3)===full,'aurora faded before the main burst');
     for(const at of [6.54,7.5])check(Math.abs(glow(at)/full-.3)<.001,'aurora during burst '+at);
-    check(glow(8)===full && glow(test.total-1)===full && glow(test.total-.4)===0,
+    check(glow(8)===full && glow(timeline.total-1)===full && glow(timeline.total-.4)===0,
       'aurora must stay until the last page departs');
     choose(60,0);run(false);
     check(glow(8)===full && glow(8.3)<full && glow(8.3)>0 && glow(8.6)===0,'solo aurora exit');
     const snapshot=()=>[paper.toDataURL(),...nib,...perch].join();
     for(const value of [30,40,50,60]){
       choose(value,100);
-      const first=snapshot(), next=test.groups[1].start;
+      const first=snapshot(), next=timeline.groups[1].start;
       for(let i=0;i<16;i++)paint(1+i/30);
       check(upcoming.span>0 && snapshot()===first,'draft changed visible page '+value);
       paint(next);
@@ -513,7 +514,7 @@ if(process.argv.includes('--browser')){
       setView(tall);
       for(const value of [30,40,50,60])for(const count of [11,13]){
         choose(value,count);run(false);
-        const next=test.groups[1], top=Math.round(pageBox[0]), height=pageBox[1];
+        const next=timeline.groups[1], top=Math.round(pageBox[0]), height=pageBox[1];
         const bands=at=>{
           paint(at);
           scenes[value].layer.visible=false;
@@ -542,14 +543,14 @@ if(process.argv.includes('--browser')){
           if(at===next.start)check(names===blank[2],'old names remained');
           if(at>next.shown)check(names!==first[2] && names!==blank[2],'missing replacement names');
         }
-        check(bands(test.total).every((v,i)=>v===blank[i]),'caption remained at exit');
+        check(bands(timeline.total).every((v,i)=>v===blank[i]),'caption remained at exit');
       }
     }
     choose(30,'mix');run(false);
-    const show=test;
-    paint(test.groups[0].shown+.15);
+    const show=timeline;
+    paint(timeline.groups[0].shown+.15);
     $('[data-view=tall]').click();
-    check(test===show && pageBox[1]===360,'lost mixed playback or five-row layout');
+    check(timeline===show && pageBox[1]===360,'lost mixed playback or five-row layout');
     const pixels=paper.getContext('2d').getImageData(0,0,paper.width,paper.height).data;
     for(let row=0;row<5;row++)for(const x of [504,976]){
       let visible=0;
@@ -557,8 +558,8 @@ if(process.argv.includes('--browser')){
         if(pixels[4*(y*paper.width+col)+3]>200)visible++;
       check(visible>300,'missing name '+row+' '+x);
     }
-    for(const part of test.groups)shot(part.shown);
-    check(group===test.groups.at(-1) && test===show,'portrait mixed scene');
+    for(const part of timeline.groups)shot(part.shown);
+    check(group===timeline.groups.at(-1) && timeline===show,'portrait mixed scene');
     // Later batches are unknown while a page is lit: the fixed lines are rewritten only once a lone name is joined.
     $('#scenario').value='relay';choose(30,'mix');run(false);
     const fixed=trim.shader.resources.ink.uniforms;
@@ -571,8 +572,8 @@ if(process.argv.includes('--browser')){
       shot(b.shown+.3);
       check((trimKey===before)===kept && fixed.uFade===0,'banner rewrite '+scene.tier);
     };
-    turn(test.scenes[0],true);
-    turn(test.scenes[3],false);
+    turn(timeline.scenes[0],true);
+    turn(timeline.scenes[3],false);
     return 'ok';
   })().catch(e=>e.stack)`;
   assert.equal(JSON.parse(execFileSync(process.execPath,[driver,url,'4000',probe,'','--autoplay-policy=no-user-gesture-required'],{encoding:'utf8'})),'ok');

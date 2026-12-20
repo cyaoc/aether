@@ -39,7 +39,7 @@ const probe=`(async()=>{
     }
     click('[data-tier="30"]');
     pick('#small','13');
-    record(key+' smart-13',sceneMoments(test.scenes[0],smartLabel));
+    record(key+' smart-13',sceneMoments(timeline.scenes[0],smartLabel));
     for(const scenario of ['original','relay']){
       pick('#scenario',scenario);
       record(key+' '+scenario,mixedMoments());

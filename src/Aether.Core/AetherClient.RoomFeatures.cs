@@ -117,26 +117,28 @@ public sealed partial class AetherClient
         /// order they began, and hands them to the 送礼动画 together: viewers whose rounds end at the same moment open a run
         /// together (#436), which rounds handed over one by one would not, the first opening it before the next arrives. Told by
         /// when each last received, not by which are quiet by now: a room connection behind on its steps runs this late, and a
-        /// round quiet by then may have a gift received in time waiting its turn behind this step.</summary>
+        /// round quiet by then may have a gift received in time waiting its turn behind this step. They ended at one moment, the
+        /// clock read once for them all: the 30 seconds each may wait to be lit count from it, however long ending them takes.
+        /// And they are with the 送礼动画 before anyone is told of an end: it takes them by the switch and thresholds as they
+        /// ended, not by those a shell saves on hearing of the first.</summary>
         private void EndWith(Round due)
         {
-            List<GiftRoundEnded> ended = [];
-            foreach (var round in rounds.Values.Where(round => round.Timer.LastReceived == due.Timer.LastReceived).ToArray())
-                ended.Add(End(round));
-            reports.Together(ended);
+            var (at, timestamp) = (time.GetUtcNow(), time.GetTimestamp());
+            (Round Round, GiftRoundEnded Ended)[] together = [.. rounds.Values.Where(round => round.Timer.LastReceived == due.Timer.LastReceived)
+                .Select(round => (round, new GiftRoundEnded(roomId, round.Uid, round.Nickname, round.Spend, at, timestamp)))];
+            reports.Together([.. together.Select(each => each.Ended)]);
+            foreach (var (round, ended) in together) End(round, ended);
         }
 
-        private GiftRoundEnded End(Round round)
+        private void End(Round round, GiftRoundEnded ended)
         {
             rounds.Remove(round.Uid);
             round.Timer.Dispose();
-            var ended = new GiftRoundEnded(roomId, round.Uid, round.Nickname, round.Spend, time.GetUtcNow(), time.GetTimestamp());
             reports.Ended(ended);
-            if (round.Gifts.Count == 0) return ended;
+            if (round.Gifts.Count == 0) return;
             reports.TellDesktopPet(DesktopPet.Gift, new GiftRoundProgress(round.Uid, round.Nickname, "", [], true));
             var boxes = round.Gifts.Where(gift => gift.Blind is not null).ToArray();
             if (boxes.Length > 0) reports.BlindBoxes?.Invoke(BlindBoxResult.Of(round.Uid, round.Nickname, boxes));
-            return ended;
         }
     }
 

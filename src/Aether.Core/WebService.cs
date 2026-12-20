@@ -101,6 +101,8 @@ internal sealed class WebService
         foreach (var connection in connections) Abort(connection.Response);
         listener.Close();
         connections.Clear();
+        // (the connections of the run it was sent to among them, which no Gone takes off any more)
+        giftRun = null;
         Report(Status with { Running = false, VideoConnections = 0, LotteryConnections = 0, GiftBoardConnections = 0, DesktopPetConnections = 0,
             GiftAnimationConnections = 0 });
         DesktopPet.ConnectionsChanged();
@@ -129,15 +131,45 @@ internal sealed class WebService
     {
         // A write that fails on this connection cancels StreamStop in Drop; clear it before the request disposes it.
         connection.StreamStop = null;
-        if (connections.Remove(connection)) ConnectionsChanged();
+        Gone(connection);
     }
 
     /// <summary>A write failed or timed out: the connection is gone, and so is its page's stream.</summary>
     public void Drop(Connection connection)
     {
-        if (connections.Remove(connection)) ConnectionsChanged();
+        Gone(connection);
         connection.StreamStop?.Cancel();
         Abort(connection.Response);
+    }
+
+    /// <summary>Takes the connection off, telling of it. The last streaming software sent the first batch of the 送礼动画's run:
+    /// nothing more comes of that run, as one that came later never saw it begin and leaves it alone, so the region is told,
+    /// after the status, by which it gives the run up itself once none at all is on the page.</summary>
+    private void Gone(Connection connection)
+    {
+        if (!connections.Remove(connection)) return;
+        ConnectionsChanged();
+        if (giftRun is not var (run, pages) || !pages.Remove(connection) || pages.Count > 0) return;
+        giftRun = null;
+        outlets.GiftAnimation.PagesGone(run);
+    }
+
+    /// <summary>Which generation of streaming software is on the 送礼动画页: the next once they have all gone. The 送礼动画 region
+    /// is told it with each status and stamps what it pushes with it: a push for a generation before is for none of those on
+    /// the page now.</summary>
+    public int GiftAnimationGeneration { get; private set; }
+
+    // The 送礼动画's run now on the page, and the streaming software sent its first batch, which are the ones that play it.
+    private (string Run, HashSet<Connection> Pages)? giftRun;
+
+    /// <summary>The streaming software <paramref name="push"/> goes to: none once the generation it was pushed for has gone.
+    /// Those sent a run's first batch are noted as the ones that play it.</summary>
+    public Connection[] GiftAnimationTargets(WebPage page, GiftAnimationPush push)
+    {
+        if (push.Generation != GiftAnimationGeneration) return [];
+        var targets = Connected(page);
+        if (push.Opens is { } run) giftRun = (run, [.. targets]);
+        return targets;
     }
 
     /// <summary>Every connection to <paramref name="page"/>, or to any page when null.</summary>
@@ -171,9 +203,12 @@ internal sealed class WebService
         // is stopped, as when both ran under one lock.
         if (status.Running != Status.Running || status.Error != Status.Error)
             outlets.ExamplePage(WhyNotRunning(status));
+        if (Status.GiftAnimationConnections > 0 && status.GiftAnimationConnections == 0) GiftAnimationGeneration++;
         Status = status;
+        // Posted before the subscribers are told: one of them that test-plays the moment it hears the 送礼动画页 has connected
+        // posts its step behind this one, to a region that has the page by then.
+        outlets.GiftAnimation.SetPage(status, GiftAnimationGeneration);
         Subscribers.Publish(status);
-        outlets.GiftAnimation.SetPage(status);
     }
 
     /// <summary>Why nothing can be shown on a page while <paramref name="status"/> holds; null while the service runs.</summary>

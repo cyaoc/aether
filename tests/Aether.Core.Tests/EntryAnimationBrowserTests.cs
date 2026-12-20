@@ -41,18 +41,15 @@ public sealed class EntryAnimationBrowserTests
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value, "丢了画面");
         await browser.WaitAsync("window.at>1000", 15);
         await browser.LoseContextAsync();
-        var failed = await NextAsync(updates, PlaybackState.Failed, PlaybackState.Completed);
+        var failed = await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Failed, PlaybackState.Completed);
         Assert.Equal((PlaybackState.Failed, ChromeBrowser.ContextLost), (failed.State, failed.Reason));
         Assert.Equal("hidden", (await browser.EvaluateAsync("document.querySelector('canvas').style.visibility")).GetString());
         await browser.RestoreContextAsync();
-        await browser.EvaluateAsync("document.querySelector('video').muted=true;document.querySelector('video').loop=true;true");
-        await h.Client.WebService.TestPlayWelcomeAsync(10001);
-        var video = await NextAsync(updates, PlaybackState.Playing);
-        await browser.WaitAsync("document.querySelector('video').style.visibility==='visible' && !document.querySelector('video').paused");
+        var video = await browser.PlayVideoAsync(h, updates);
         await browser.LoseContextAsync();
         Assert.True((await browser.EvaluateAsync("document.querySelector('video').style.visibility==='visible' && !document.querySelector('video').paused")).GetBoolean());
         await h.Client.WebService.StopTestPlayAsync(video.Id);
-        Assert.Equal(PlaybackState.Stopped, (await NextAsync(updates, PlaybackState.Stopped, PlaybackState.Failed)).State);
+        Assert.Equal(PlaybackState.Stopped, (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Stopped, PlaybackState.Failed)).State);
         await browser.RestoreContextAsync();
         // Whether the next animation has drawn anything 3 s in, read as each frame is rendered.
         await browser.EvaluateAsync("""
@@ -70,17 +67,33 @@ public sealed class EntryAnimationBrowserTests
             })()
             """);
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value, "下一位");
-        Assert.Equal(PlaybackState.Completed, (await NextAsync(updates, PlaybackState.Completed, PlaybackState.Failed)).State);
+        Assert.Equal(PlaybackState.Completed, (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Completed, PlaybackState.Failed)).State);
         Assert.True((await browser.EvaluateAsync("window.inked===true")).GetBoolean());
         Assert.Empty(browser.Errors);
     }
 
-    /// <summary>The next update of a playback in one of <paramref name="states"/>.</summary>
-    private static async Task<SourcePlayback> NextAsync(IAsyncEnumerator<WebServiceUpdate> updates, params PlaybackState[] states)
+    // The script the entry animations find a missing or lost WebGL context with does not come as the page opens (#436): the page
+    // connects all the same and plays a viewer's video. An entry animation fails for want of it, and the next one, the script
+    // coming now, plays.
+    [Fact]
+    public async Task A_video_plays_though_the_animations_webgl_script_did_not_come_and_the_next_animation_asks_for_it_again()
     {
-        do { Assert.True(await updates.MoveNextAsync()); }
-        while (updates.Current is not SourcePlayback playback || !states.Contains(playback.State));
-        return (SourcePlayback)updates.Current;
+        await using var h = new WatchHarness();
+        await using var browser = await OpenWithVideoAsync(h);
+        await browser.BlockAsync("*context-loss.js");
+        await browser.EvaluateAsync("window.stale=true");
+        await browser.CommandAsync("Page.reload");
+        await browser.WaitAsync("!window.stale && typeof events==='object' && events.readyState===1");
+        await using var updates = h.Client.WebService.GetUpdatesAsync(h.Stop.Token).GetAsyncEnumerator(h.Stop.Token);
+        Assert.True(await updates.MoveNextAsync());
+        var video = await browser.PlayVideoAsync(h, updates);
+        await h.Client.WebService.StopTestPlayAsync(video.Id);
+        Assert.Equal(PlaybackState.Stopped, (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Stopped, PlaybackState.Failed)).State);
+        await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value, "脚本没来");
+        Assert.Equal("动画脚本加载失败", (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Failed, PlaybackState.Completed)).Reason);
+        await browser.BlockAsync();
+        await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value, "下一位");
+        Assert.Equal(PlaybackState.Completed, (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Completed, PlaybackState.Failed)).State);
     }
 
     /// <summary>The video page opened with viewer 10001's video in place, played at a volume of 23.</summary>
@@ -108,10 +121,9 @@ public sealed class EntryAnimationBrowserTests
         await using var updates=h.Client.WebService.GetUpdatesAsync(h.Stop.Token).GetAsyncEnumerator(h.Stop.Token);
         Assert.True(await updates.MoveNextAsync());
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(30)!.Value,"测试昵称");
-        Assert.Equal(frameFailure ? "frame failed" : "推流软件不支持 WebGL",(await NextAsync(updates,PlaybackState.Failed)).Reason);
-        await browser.EvaluateAsync("if(window.originalContext)HTMLCanvasElement.prototype.getContext=originalContext;document.querySelector('video').muted=true;document.querySelector('video').loop=true;true");
-        await h.Client.WebService.TestPlayWelcomeAsync(10001);
-        await browser.WaitAsync("document.querySelector('video').style.visibility==='visible'");
+        Assert.Equal(frameFailure ? "frame failed" : "推流软件不支持 WebGL",(await WatchHarness.NextPlaybackAsync(updates,PlaybackState.Failed)).Reason);
+        await browser.EvaluateAsync("if(window.originalContext)HTMLCanvasElement.prototype.getContext=originalContext;true");
+        await browser.PlayVideoAsync(h, updates);
         Assert.Equal(.23,(await browser.EvaluateAsync("document.querySelector('video').volume")).GetDouble());
         Assert.Empty(browser.Errors);
     }

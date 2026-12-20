@@ -56,6 +56,7 @@ function score() {
 
 const sorted = notes => Array.from(notes, n => [n.at, n.part, n.key, n.gain, n.length, n.pan].join()).sort();
 const names = count => Array.from({ length: count }, (_, i) => '观众' + i);
+const lengths = vm.runInContext('lengths', score().page);
 
 test('a run of one batch plays the notes it always did, and closes only once told nothing follows', () => {
   for (const tier of [30, 40, 50, 60]) {
@@ -65,7 +66,7 @@ test('a run of one batch plays the notes it always did, and closes only once tol
     run.last();
     s.play(band, scene.end);
     assert.deepEqual(sorted(s.played), sorted(s.page.musician()(scene)), 'notes of ' + tier);
-    assert.deepEqual(s.fade.at(-1), { value: 0, at: { 30: 5, 40: 6, 50: 8, 60: 9 }[tier] });
+    assert.deepEqual(s.fade.at(-1), { value: 0, at: lengths[tier] });
   }
 });
 
@@ -94,7 +95,7 @@ function handed(page, mode) {
   page.mode = mode;
   page.player = Object.fromEntries(['begin', 'follow', 'batch', 'last'].map(name =>
     [name, (...args) => (calls.push([name, ...args]), run[name](...args))]));
-  vm.runInContext('mixedShow(lengths,reveals,mode,player)', page);
+  vm.runInContext('mixedShow(mode,player)', page);
   return { scenes: run.timeline.scenes, calls };
 }
 
@@ -120,7 +121,6 @@ function asThePagePlays(s, calls) {
   playTo(run.timeline.total);
 }
 
-const lengths = vm.runInContext('lengths', score().page);
 const key = n => [n.at.toFixed(6), n.part, n.key, n.gain, n.length.toFixed(6), n.pan].join();
 
 // What the page cannot know before a batch is lit, so plays as if nothing follows: a lone name of 花开为你 or 蝶恋星月 begins its
@@ -174,7 +174,8 @@ for (const mode of ['original', 'relay', 'peaks', 'in order'])
   });
 
 // Until Core has answered the batch lit last, a run plays no further than where that batch's names are still lit, however late
-// a frame comes: to where they would leave if nothing follows, or to where the next batch would turn them, whichever is first.
+// a frame comes: to where they would leave if nothing follows, or to where the next batch would begin to scatter them, 0.55 s
+// before it turns in, whichever is first.
 test('a run plays no further than its lit names until its last batch is answered', () => {
   const page = score().page, near = (at, expected) => assert.ok(Math.abs(at - expected) < 1e-9, at + ' is not ' + expected);
   const solo = page.arrange();
@@ -184,9 +185,9 @@ test('a run plays no further than its lit names until its last batch is answered
   near(page.playable(solo.timeline), 5);
   const several = page.arrange();
   several.begin(30, names(10));
-  near(page.playable(several.timeline), 3.14 + 2.1);
+  near(page.playable(several.timeline), 3.14 + 2.1 - .55);
   several.batch(30, names(3));
-  near(page.playable(several.timeline), 5.64 + 2.1);
+  near(page.playable(several.timeline), 5.64 + 2.1 - .55);
   several.batch(40, names(1));
   near(page.playable(several.timeline), several.timeline.scenes[1].start + 5.11);
 });

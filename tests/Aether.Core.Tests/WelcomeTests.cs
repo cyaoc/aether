@@ -209,16 +209,12 @@ public sealed class WelcomeTests
         h.Time.Advance(TimeSpan.FromMilliseconds(100));
         await h.PushAndSyncAsync(updates, EntryV2Fixture.Message(uid: 20002, nickname: "乙"));
         h.Time.Advance(TimeSpan.FromMilliseconds(29890));
-        var held = h.Logger.Hold = new("WATCHED_CHANGE");
-        await h.Server.PushRoomMessageAsync("{\"cmd\":\"WATCHED_CHANGE\",\"data\":{\"num\":1}}");
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromMilliseconds(10));
-        try
+        await h.PushHeldAsync("WATCHED_CHANGE", async () =>
         {
+            h.Time.Advance(TimeSpan.FromMilliseconds(10));
             await h.WaitForLogAsync("欢迎已过期，进场已满 30 秒，已丢弃：欢迎观众 甲");
             Assert.Equal("欢迎舰长乙", (await NextSendAsync(sent))["msg"]);
-        }
-        finally { held.Release.SetResult(); }
+        }, "{\"cmd\":\"WATCHED_CHANGE\",\"data\":{\"num\":1}}");
         await h.WaitForLogAsync(LogLevel.Information, "发送弹幕成功：欢迎观众 乙");
     }
 

@@ -6,15 +6,18 @@ namespace Aether.Core;
 /// <summary>The 送礼动画 region's state (ADR 0017, 0019): the 一轮送礼 waiting to be lit, the 一场送礼动画 on the 送礼动画页 with its
 /// reports and timeouts, and test plays. What the page is to be told goes to <paramref name="page"/>, which
 /// <see cref="GiftAnimationPage"/> pushes outside the region; the page's reports come back as steps.</summary>
-internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWriter<SseEvent> page)
+internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWriter<GiftAnimationPush> page)
 {
     private const int FirstBatch = 1;
+    private const string Busy = "有送礼动画在播或在排队";
     // Only a priority (#436): a round waits out its 30 seconds if that is all it gets.
     private static readonly TimeSpan LongWait = TimeSpan.FromSeconds(15);
     private readonly List<Round> waiting = [];
     private Run? current;
     private GiftAnimationSettings? settings;
     private WebServiceStatus service = new(false, 0, 0, 0, 0);
+    // The generation of streaming software on the page as of that status (WebService.GiftAnimationGeneration).
+    private int generation;
 
     /// <summary>One 一轮送礼 or test play: what the recent-playback list shows of it, and what its 30 seconds count from.</summary>
     internal sealed record Round(SourcePlayback Playback, GiftTier Tier, string Name, long EndedAt, CancellationToken RoomStopped);
@@ -32,24 +35,32 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
 
     public Subscribers<SourcePlayback> Subscribers { get; } = new();
 
-    /// <summary>The next 一批 among the rounds still worth playing, in the order they ended, test plays left out: up to its batch
-    /// limit of the rounds of the highest 送礼档 waiting, or of the earliest round's once that one has waited 15 s behind a higher
-    /// one, whether a run opens or a batch is lit.</summary>
-    internal static Round[] Pick(IReadOnlyList<Round> waiting, TimeProvider time)
+    /// <summary>The next 一批 among the rounds still worth playing at <paramref name="now"/>, in the order they ended: up to its
+    /// batch limit of the rounds of the highest 送礼档 waiting, or of the earliest round's once that one has waited 15 s behind a
+    /// higher one, whether a run opens or a batch is lit.</summary>
+    internal static Round[] Pick(IReadOnlyList<Round> waiting, TimeProvider time, long now)
     {
-        Round[] rounds = [.. waiting.Where(round => !round.Playback.IsTest)];
-        if (rounds is not [var earliest, ..]) return [];
-        var highest = rounds.Select(round => round.Tier).MaxBy(tier => tier.Value);
-        var tier = time.GetElapsedTime(earliest.EndedAt) >= LongWait && earliest.Tier.Value < highest.Value ? earliest.Tier : highest;
-        return [.. rounds.Where(round => round.Tier == tier).Take(tier.BatchLimit)];
+        if (waiting is not [var earliest, ..]) return [];
+        var highest = waiting.Select(round => round.Tier).MaxBy(tier => tier.Value);
+        var tier = time.GetElapsedTime(earliest.EndedAt, now) >= LongWait && earliest.Tier.Value < highest.Value ? earliest.Tier : highest;
+        return [.. waiting.Where(round => round.Tier == tier).Take(tier.BatchLimit)];
     }
 
     public void Apply(Settings applied) => settings = GiftAnimationSettings.Of(applied);
 
-    public void SetPage(WebServiceStatus status)
+    public void SetPage(WebServiceStatus status, int generation)
     {
         service = status;
+        this.generation = generation;
         if (status.GiftAnimationConnections == 0 && current is { } playing) Abandon(playing, PlaybackState.NoReport, "推流软件已全部断开");
+    }
+
+    /// <summary>The streaming software sent <paramref name="run"/>'s first batch have all gone, though another is on the page, as
+    /// when the page was reloaded: it never saw the run begin and leaves it alone, so no report of it can come. The run is
+    /// given up now, not after its 2 minutes, and the rounds waiting play on the page that is there.</summary>
+    public void PagesGone(string run)
+    {
+        if (current is { } playing && playing.Id == run) Abandon(playing, PlaybackState.NoReport, "播这一场的推流软件已断开");
     }
 
     /// <summary>Plays each round's 场景 by the switch and thresholds of the settings applied last; a round short of every threshold
@@ -64,11 +75,20 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         Next();
     }
 
-    /// <summary>Plays <paramref name="tier"/> once with <paramref name="nickname"/>, whatever the switch says.</summary>
+    /// <summary>Plays <paramref name="tier"/> once with <paramref name="nickname"/>, whatever the switch says, and alone: not while
+    /// a run plays or a round waits, which a shell may not have heard of yet as its 试播 is clicked. None plays before the
+    /// settings a run plays by are applied, as no round does.</summary>
     public void TestPlay(GiftTier tier, string nickname)
     {
-        Admit(new(new(Ids.New(), 0, tier.Scene, true, PlaybackState.Queued, null, null, PlaybackSource.Gift, nickname),
-            tier, nickname, timers.Time.GetTimestamp(), CancellationToken.None));
+        if (settings is null) return;
+        Round test = new(new(Ids.New(), 0, tier.Scene, true, PlaybackState.Queued, null, null, PlaybackSource.Gift, nickname),
+            tier, nickname, timers.Time.GetTimestamp(), CancellationToken.None);
+        if (current is not null || waiting.Count > 0)
+        {
+            Publish(test, PlaybackState.Skipped, Busy);
+            return;
+        }
+        Admit(test);
         Next();
     }
 
@@ -84,9 +104,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     public void Lit(string run, int batch)
     {
         if (current is not { Lit: false } playing || playing.Id != run || batch != playing.Number) return;
-        Drop();
         // Nothing follows a test play.
-        if (playing.Batch is not [{ Playback.IsTest: true }] && Pick(waiting, timers.Time) is [_, ..] next)
+        if (PickNow() is [_, ..] next && playing.Batch is not [{ Playback.IsTest: true }])
         {
             Settle(playing, PlaybackState.Completed);
             Turn(playing, next);
@@ -94,7 +113,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         else
         {
             playing.Lit = true;
-            page.TryWrite(new("last", new { run, batch }));
+            Tell("last", new { run, batch });
             Wait(playing);
         }
     }
@@ -126,21 +145,21 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private void Next()
     {
         if (current is not null || settings is not { } applied) return;
-        Drop();
-        // A test play plays alone.
-        Round[] batch = waiting is [{ Playback.IsTest: true } test, ..] ? [test] : Pick(waiting, timers.Time);
-        if (batch is [_, ..]) Start(batch, applied);
+        if (PickNow() is [_, ..] batch) Start(batch, applied);
     }
 
-    /// <summary>Takes the rounds no longer worth playing off the queue, telling why.</summary>
-    private void Drop()
+    /// <summary>The next 一批 as of now, the clock read once for all of it: the rounds no longer worth playing by then leave the
+    /// queue, telling why, and the batch is picked from those left.</summary>
+    private Round[] PickNow()
     {
+        var now = timers.Time.GetTimestamp();
         foreach (var round in waiting.ToArray())
-            if (PlaybackSource.WhySkipped(round.RoomStopped, timers.Time.GetElapsedTime(round.EndedAt), service.GiftAnimationConnections) is { } reason)
+            if (PlaybackSource.WhySkipped(round.RoomStopped, timers.Time.GetElapsedTime(round.EndedAt, now), service.GiftAnimationConnections) is { } reason)
             {
                 waiting.Remove(round);
                 Publish(round, PlaybackState.Skipped, reason);
             }
+        return Pick(waiting, timers.Time, now);
     }
 
     private void Start(Round[] batch, GiftAnimationSettings applied)
@@ -164,7 +183,8 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private void Push(Run run, object message)
     {
         waiting.RemoveAll(run.Batch.Contains);
-        page.TryWrite(new(null, message));
+        // The streaming software sent a run's first batch are the ones that play it.
+        Tell(null, message, run.Number == FirstBatch ? run.Id : null);
         foreach (var round in run.Batch) Publish(round, PlaybackState.Playing);
         Wait(run);
     }
@@ -185,7 +205,7 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
     private void Abandon(Run run, PlaybackState state, string? reason)
     {
         Settle(run, state, reason);
-        page.TryWrite(new("stop", new { run = run.Id }));
+        Tell("stop", new { run = run.Id });
         Finish(run);
     }
 
@@ -203,6 +223,10 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         Next();
     }
 
+    /// <summary>Tells the page, for the streaming software the region knows to be on it: by the time it is pushed they may all
+    /// have gone and others come, who are not told what was meant for those.</summary>
+    private void Tell(string? name, object message, string? opens = null) => page.TryWrite(new(generation, new(name, message), opens));
+
     private void Publish(Round round, PlaybackState state, string? reason = null)
     {
         var update = round.Playback with { State = state, Reason = reason };
@@ -210,6 +234,10 @@ internal sealed class GiftAnimation(StepTimers timers, ILogger logger, ChannelWr
         Subscribers.Publish(update);
     }
 }
+
+/// <summary>What the region tells the 送礼动画页, for which generation of streaming software on it, as the region knew then,
+/// and the run it opens when it is a run's first batch.</summary>
+internal sealed record GiftAnimationPush(int Generation, SseEvent Message, string? Opens = null);
 
 /// <summary>The 送礼动画 settings the region plays by: the switch and thresholds a round ends under, and what a run's first batch
 /// carries for the page to keep.</summary>

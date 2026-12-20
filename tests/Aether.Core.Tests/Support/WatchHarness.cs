@@ -101,6 +101,30 @@ internal sealed class WatchHarness : IAsyncDisposable
         }
     }
 
+    /// <summary>Pushes <paramref name="frame"/> as one frame which the room connection, behind, stops in where it logs
+    /// <paramref name="heldAt"/>, a message of it or a part of one, until <paramref name="whileHeld"/> is done. It goes on as
+    /// well when that fails, or when the frame does not get there within 5 s: a room connection left stopped never lets the
+    /// test's cleanup end.</summary>
+    public async Task PushHeldAsync(string heldAt, Func<Task> whileHeld, params string[] frame)
+    {
+        var held = Logger.Hold = new(heldAt);
+        try
+        {
+            await Server.PushRoomMessagesAsync(frame);
+            await held.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5), Stop.Token);
+            await whileHeld();
+        }
+        finally { held.Release.SetResult(); }
+    }
+
+    /// <summary>Like <see cref="PushHeldAsync(string, Func{Task}, string[])"/>, the room connection stopped until the clock has
+    /// moved on by <paramref name="late"/>.</summary>
+    public Task PushHeldAsync(string heldAt, TimeSpan late, params string[] frame) => PushHeldAsync(heldAt, () =>
+    {
+        Time.Advance(late);
+        return Task.CompletedTask;
+    }, frame);
+
     /// <summary>Returns the next update within 5 s of <paramref name="whileReading"/>, which runs once the read has started.
     /// A read still pending on the way out stops the watch first, so disposing the enumerator never races it.</summary>
     public async Task<T> NextAsync<T>(IAsyncEnumerator<T> updates, Action<Task<bool>>? whileReading = null)
@@ -122,14 +146,29 @@ internal sealed class WatchHarness : IAsyncDisposable
         return updates.Current;
     }
 
+    /// <summary>The next update of a playback in one of <paramref name="states"/>, past any other.</summary>
+    public static async Task<SourcePlayback> NextPlaybackAsync(IAsyncEnumerator<WebServiceUpdate> updates, params PlaybackState[] states)
+    {
+        do { Assert.True(await updates.MoveNextAsync()); }
+        while (updates.Current is not SourcePlayback playback || !states.Contains(playback.State));
+        return (SourcePlayback)updates.Current;
+    }
+
+    /// <summary>How often the web service writes a heartbeat to each page open, each write given 5 seconds on this clock.</summary>
+    public static readonly TimeSpan Beat = TimeSpan.FromSeconds(15);
+
     /// <summary>Moves the clock on by <paramref name="duration"/> in steps of at most 20 seconds, each synced with the room, so the
-    /// room connection's heartbeats keep it up.</summary>
+    /// room connection's heartbeats keep it up. A heartbeat of the web service's that comes due in a step is written before the
+    /// next, which the heartbeat after it waiting shows: no write to a page open is in flight past its 5 seconds as the clock
+    /// moves on. Not for a page that was closed, whose write may hang (<see cref="DesktopPetEvents.BeatUntilAsync"/>).</summary>
     public async Task AdvanceAsync(IAsyncEnumerator<WatchUpdate> updates, TimeSpan duration)
     {
         while (duration > TimeSpan.Zero)
         {
             var step = duration > TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(20) : duration;
+            var (beats, due) = (Time.TimerCount(Beat), Client.WebService.Status.Running && Time.DueWithin(Beat, step));
             Time.Advance(step);
+            if (due) await Time.WaitForTimerAsync(Beat, beats + 1);
             await PushAndSyncAsync(updates);
             duration -= step;
         }

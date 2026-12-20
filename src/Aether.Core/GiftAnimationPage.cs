@@ -10,7 +10,10 @@ internal sealed class GiftAnimationPage(WebServer server, GiftAnimationFacade gi
     {
         try
         {
-            await foreach (var message in giftAnimation.Pushes.ReadAllAsync(token)) await server.BroadcastAsync(this, message, token);
+            // Only to the streaming software the region pushed it for: once they have all gone, as the region may not have heard
+            // yet, it is for none that came after.
+            await foreach (var push in giftAnimation.Pushes.ReadAllAsync(token))
+                await server.BroadcastAsync(this, push.Message, token, service => service.GiftAnimationTargets(this, push));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         // Whatever is left belongs to the run the stop ended with the connections; a later start must not push it.

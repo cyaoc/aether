@@ -28,13 +28,20 @@ internal sealed class Frames(StepTimers timers)
     public void Watch(QuietTimer timer)
     {
         if (!waiting.Contains(timer)) waiting.Add(timer);
-        Check(timer);
+        Check(timer, timer.LastReceived);
     }
 
-    public void Forget(QuietTimer timer) => waiting.Remove(timer);
+    public void Forget(QuietTimer timer)
+    {
+        waiting.Remove(timer);
+        checks.Remove(timer);
+    }
 
-    /// <summary>Ends <paramref name="timer"/> once its window is over, after the waiting ones due before it.</summary>
-    public void Check(QuietTimer timer)
+    /// <summary>Ends <paramref name="timer"/> if its window was over by <paramref name="posted"/>, when this check was posted,
+    /// after the waiting ones due before it. Not by the clock now: a room connection behind on its steps runs the check late,
+    /// and a frame received since, a gift of the round in it, waits its turn behind this step (#436). A timer not over by then
+    /// is checked again once what is left now has passed, at once if nothing is, behind all that has been received.</summary>
+    public void Check(QuietTimer timer, long posted)
     {
         // A check posted before the timer was over or disposed still runs while the region does.
         if (!waiting.Contains(timer)) return;
@@ -43,24 +50,43 @@ internal sealed class Frames(StepTimers timers)
             checks.Add(timer);
             return;
         }
-        var now = timers.Time.GetTimestamp();
-        var remaining = timer.RemainingAt(now);
-        if (remaining > TimeSpan.Zero) timer.Arm(remaining);
-        else EndBy(timer, now, waiting);
+        if (timer.RemainingAt(posted) <= TimeSpan.Zero) EndBy(timer, posted, waiting);
+        else timer.Arm(timer.RemainingAt(timers.Time.GetTimestamp()));
     }
 
     public void End()
     {
         Handling = false;
-        // Those checked amid the frame, and those over by now whose checks have not come: all received is handled, so none waits
-        // for a check that may queue behind the next frame (#436). In the order they were due by one reading of the clock, which
-        // the clock moving on does not shift; each then checked by the clock at its turn, so a round that ended before it does
-        // not put it off.
-        var now = timers.Time.GetTimestamp();
-        foreach (var timer in waiting.Where(timer => checks.Contains(timer) || timer.RemainingAt(now) <= TimeSpan.Zero)
-                     .OrderBy(timer => timer.RemainingAt(now)).ToArray())
-            Check(timer);
-        checks.Clear();
+        // Those over by now, whether or not their checks have come: all received is handled, so none waits for a check that may
+        // queue behind the next frame (#436). In the order they are due by one reading of the clock, which the clock moving on
+        // does not shift; each then by the clock at its turn, so a round that ended before it does not put it off: one checked
+        // amid the frame and not over yet waits out what is left by then. Then again those that came due while these ended,
+        // until none has.
+        bool again;
+        do
+        {
+            again = false;
+            var now = timers.Time.GetTimestamp();
+            QuietTimer[] inOrder = [.. waiting.OrderBy(timer => timer.RemainingAt(now))];
+            var first = 0;
+            foreach (var (turn, timer) in inOrder.Index())
+            {
+                var remaining = timer.RemainingAt(timers.Time.GetTimestamp());
+                if (remaining > TimeSpan.Zero)
+                {
+                    if (checks.Contains(timer)) timer.Arm(remaining);
+                    continue;
+                }
+                // After those due before it, not over when their turn came. One that ended with another is gone by its turn.
+                for (; first <= turn; first++)
+                    if (waiting.Remove(inOrder[first]))
+                    {
+                        inOrder[first].End();
+                        again = true;
+                    }
+            }
+            checks.Clear();
+        } while (again);
         ended?.SetResult();
         ended = null;
     }

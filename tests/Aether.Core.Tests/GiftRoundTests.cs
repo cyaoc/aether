@@ -40,15 +40,14 @@ public sealed class GiftRoundTests
         // A round's timer is made unarmed. Held, its check is posted when told to, as late as a room connection behind runs it.
         h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
         h.Time.Advance(TimeSpan.FromMilliseconds(2950));
-        // Received at 3050 ms and stopped where the decoder logs it, before the step that handles it is posted.
-        var again = h.Logger.Hold = new("\"b2\"");
-        await h.Server.PushRoomMessageAsync(BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "b2"));
-        await again.Reached.Task;
-        h.Time.Advance(TimeSpan.FromMilliseconds(51));
-
-        // 甲's check, then the gift behind it, then 乙's own check, which came due at 3100.
-        h.Time.RunHeldCallbacks(1);
-        again.Release.SetResult();
+        // Received at 3050 ms and stopped where the decoder logs it, before the step that handles it is posted. 甲's check, then
+        // the gift behind it, then 乙's own check, which came due at 3100.
+        await h.PushHeldAsync("\"b2\"", () =>
+        {
+            h.Time.Advance(TimeSpan.FromMilliseconds(51));
+            h.Time.RunHeldCallbacks(1);
+            return Task.CompletedTask;
+        }, BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 5000, tid: "b2"));
         var ended = await h.PushAndCollectAsync(updates);
         h.Time.HoldCallbacksFor = null;
         h.Time.RunHeldCallbacks();
@@ -76,12 +75,8 @@ public sealed class GiftRoundTests
         await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
         await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"));
         h.Time.Advance(TimeSpan.FromMilliseconds(2800));
-        var held = h.Logger.Hold = new("\"b2\"");
-        await h.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b1"),
+        await h.PushHeldAsync("\"b2\"", TimeSpan.FromMilliseconds(3100), BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b1"),
             BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b2"));
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromMilliseconds(3100));
-        held.Release.SetResult();
         var ended = await h.PushAndCollectAsync(updates);
         Assert.Equal([10001L, 20002L], ended.Select(update => Assert.IsType<GiftRoundEnded>(update).Uid));
     }
@@ -95,12 +90,8 @@ public sealed class GiftRoundTests
         await using var h = new WatchHarness(enableStreamOverlay: true);
         await h.LoginAsync();
         await using var updates = await h.WatchConnectedAsync(includeGiftRounds: true);
-        var held = h.Logger.Hold = new("\"b1\"");
-        await h.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"),
+        await h.PushHeldAsync("\"b1\"", TimeSpan.FromSeconds(60), BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"),
             BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", tid: "b1"));
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromSeconds(60));
-        held.Release.SetResult();
         var ended = Assert.IsType<GiftRoundEnded>(await h.NextAsync(updates));
         Assert.Equal((10001L, 1500L), (ended.Uid, ended.Spend));
         Assert.IsType<Reconnecting>(await h.NextAsync(updates));

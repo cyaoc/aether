@@ -88,6 +88,65 @@ public sealed class QuietTimerTests
         Assert.Equal(["乙"], ended);
     }
 
+    // 甲 gives at 3100 ms and 乙 at 3101, each in a frame of its own (#436). A frame that brings neither a gift ends at 6100, when
+    // 甲's round is over and takes 2 ms to end; 乙's, due at 6101, comes due meanwhile, and its check comes late. It ends in that
+    // same step as well, not by its check queued behind the next frame.
+    [Fact]
+    public void A_round_of_an_earlier_frame_due_while_the_round_before_it_ends_ends_in_that_step_too()
+    {
+        var frames = new Frames(new(time, steps.Enqueue));
+        List<string> ended = [];
+        using var first = new QuietTimer(frames, () =>
+        {
+            ended.Add("甲");
+            time.Advance(TimeSpan.FromMilliseconds(2));
+        });
+        using var second = new QuietTimer(frames, () => ended.Add("乙"));
+        time.Advance(TimeSpan.FromMilliseconds(3100));
+        Frame(frames, first);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Frame(frames, second);
+        time.Advance(TimeSpan.FromMilliseconds(2998));
+        frames.Begin();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        frames.End();
+        frames.Begin();
+        RunSteps();
+        Assert.Equal(["甲", "乙"], ended);
+    }
+
+    // A viewer gives at 0, 2900 and 5800 ms (#436). The check of the first deadline is posted at 3000 and run only at 5900, as a
+    // room connection behind on its steps runs it, with the frame of the third gift, received at 5800, waiting behind it. The
+    // round was not over when that check was posted, and what came since may wait behind it: it ends nothing. The round ends
+    // once, 3 s after the third gift, not at 5900 without it.
+    [Fact]
+    public void A_check_run_late_ends_no_round_whose_next_gift_waits_behind_it()
+    {
+        var frames = new Frames(new(time, steps.Enqueue));
+        var start = time.GetTimestamp();
+        List<TimeSpan> ended = [];
+        using var round = new QuietTimer(frames, () => ended.Add(time.GetElapsedTime(start)));
+        Frame(frames, round);
+        time.Advance(TimeSpan.FromMilliseconds(2900));
+        frames.Begin();
+        round.Reset(time.GetTimestamp());
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        frames.End();
+        time.Advance(TimeSpan.FromMilliseconds(2800));
+        var third = time.GetTimestamp();
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        // The check posted at 3000, then the frame received at 5800, then the checks posted since.
+        steps.Dequeue()();
+        frames.Begin();
+        round.Reset(third);
+        frames.End();
+        RunSteps();
+        Assert.Empty(ended);
+        time.Advance(TimeSpan.FromMilliseconds(2900));
+        RunSteps();
+        Assert.Equal([TimeSpan.FromMilliseconds(8800)], ended);
+    }
+
     /// <summary>甲 gives at 0 ms; 乙 at 2900 in a frame handled until 3050, amid which 甲's check, due at 3000, comes.</summary>
     private void GiveAmidAFrame(Frames frames, QuietTimer first, QuietTimer second)
     {

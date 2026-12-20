@@ -126,7 +126,7 @@ public sealed class GeneralSettingsPageTests
             }
         }
         GuiHarness.Tab(general, "更新和日志");
-        GuiHarness.AssertFits(GuiHarness.FindVisual<Grid>(general, "PART_BodyLayout").Children.OfType<ScrollViewer>().Single());
+        GuiHarness.AssertBodyFits(general);
     });
 
     [Fact]

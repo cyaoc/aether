@@ -149,11 +149,7 @@ public sealed class BlindBoxAnnouncementTests
         var sent = CaptureSends(h);
         await using var updates = await h.WatchConnectedAsync(includeSendQueueUpdates: true);
         var first = Gift(h.Time.GetUtcNow());
-        var held = h.Logger.Hold = new(first);
-        await h.Server.PushRoomMessagesAsync(first, """{"cmd":"DANMU_MSG","info":[[],"中间",[0,"观众"]]}""", Gift(h.Time.GetUtcNow()));
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromSeconds(3));
-        held.Release.SetResult();
+        await h.PushHeldAsync(first, TimeSpan.FromSeconds(3), first, """{"cmd":"DANMU_MSG","info":[[],"中间",[0,"观众"]]}""", Gift(h.Time.GetUtcNow()));
         Assert.Equal("中间", Assert.IsType<Danmaku>(await h.NextAsync(updates)).Content);
         var queued = Assert.IsType<SendQueueUpdate>(await h.NextAsync(updates));
         Assert.Equal((SendQueueItemKind.BlindBoxAnnouncement, SendQueueItemState.Queued), (queued.Kind, queued.State));
@@ -175,11 +171,7 @@ public sealed class BlindBoxAnnouncementTests
         await h.PushAndSyncAsync(updates);
         h.Time.Advance(TimeSpan.FromMilliseconds(2900));
         var second = Frame();
-        var held = h.Logger.Hold = new(second[1]);
-        await h.Server.PushRoomMessagesAsync(second);
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromMilliseconds(200));
-        held.Release.SetResult();
+        await h.PushHeldAsync(second[1], TimeSpan.FromMilliseconds(200), second);
         await h.PushAndSyncAsync(updates);
         h.Time.Advance(TimeSpan.FromSeconds(3));
         var first = await NextSendAsync(sent);
@@ -208,13 +200,12 @@ public sealed class BlindBoxAnnouncementTests
         h.Time.Advance(TimeSpan.FromSeconds(3));
         await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
         string[] frame = [Gift(h.Time.GetUtcNow()), Gift(h.Time.GetUtcNow())];
-        var held = h.Logger.Hold = new(frame[1]);
-        await h.Server.PushRoomMessagesAsync(frame);
-        await held.Reached.Task;
-        h.Time.Advance(TimeSpan.FromSeconds(2));
-        // Its turn: taken amid the frame, or put off until the frame is all in.
-        await Eventually.TrueAsync(() => h.Logger.Entries.Any(e => e.Message.Contains("开始发送：播报") || e.Message.Contains("处理完再播报")));
-        held.Release.SetResult();
+        await h.PushHeldAsync(frame[1], () =>
+        {
+            h.Time.Advance(TimeSpan.FromSeconds(2));
+            // Its turn: taken amid the frame, or put off until the frame is all in.
+            return Eventually.TrueAsync(() => h.Logger.Entries.Any(e => e.Message.Contains("开始发送：播报") || e.Message.Contains("处理完再播报")));
+        }, frame);
         AssertAnnouncement(await NextSendAsync(sent), "本次投入150电池 亏105电池");
     }
 

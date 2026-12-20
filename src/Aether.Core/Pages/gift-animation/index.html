@@ -5,24 +5,19 @@
 <title>Aether 送礼动画页</title>
 <style>
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
-@font-face {font-family:WenKai;src:url('/video/lib/name-font.woff2') format('woff2');}
 canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidden;}
 </style>
 <canvas width="1920" height="1080" aria-hidden="true"></canvas>
-<script src="/video/lib/pixi.js"></script>
-<script src="/video/lib/context-loss.js"></script>
-<script src="/gift-animation/whale.js"></script>
-<script src="/gift-animation/instruments.js"></script>
-<script src="/gift-animation/score.js"></script>
-<script src="/gift-animation/ocean.js"></script>
-<script src="/gift-animation/garden.js"></script>
-<script src="/gift-animation/tree.js"></script>
-<script src="/gift-animation/timeline.js"></script>
-<script src="/gift-animation/player.js"></script>
 <script>
 // In a function of its own: the player's and the scenes' scripts share the global scope.
 (() => {
   const canvas = document.querySelector('canvas');
+  // The scripts still to run, in the order they run: Pixi, the scenes and their music, and the player over them. The page asks
+  // for them itself, one after the other: one that does not come stops the load before any that needs it runs, and the next
+  // load asks for it again, as for any part of a load that failed.
+  const scripts = ['/video/lib/pixi.js', '/video/lib/context-loss.js', '/gift-animation/whale.js', '/gift-animation/instruments.js',
+    '/gift-animation/score.js', '/gift-animation/ocean.js', '/gift-animation/garden.js', '/gift-animation/tree.js',
+    '/gift-animation/timeline.js', '/gift-animation/player.js'];
   // The run Core is playing here, by its id; a page that never saw it begin leaves it alone. ended is when the last run here
   // played to its end.
   let run, ready, ended = -Infinity;
@@ -64,14 +59,42 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       }
     },
   };
-  // Portrait while the browser source is taller than wide, as on the 抽奖页, turning whenever the streamer reshapes it.
-  let tall = innerWidth < innerHeight;
+  // Portrait while the browser source is taller than wide, as on the 抽奖页, turning as the streamer reshapes it: at once while
+  // a run plays, before the next run otherwise. laid is the way the player is laid out: neither while it loads, nor after a
+  // turn that failed midway. lettered is whether the names' font has loaded.
+  let tall = innerWidth < innerHeight, laid, lettered;
   async function load() {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) throw new Error('推流软件不支持 WebGL');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    await giftPlayer.load(canvas, tall, host);
+    if (scripts.length) {
+      while (scripts.length) {
+        await new Promise((ran, failed) => {
+          const script = document.createElement('script');
+          script.src = scripts[0];
+          script.onload = ran;
+          script.onerror = () => { script.remove(); failed(new Error('页面脚本没加载到：' + scripts[0])); };
+          document.head.append(script);
+        });
+        scripts.shift();
+      }
+      // A lost context is no error at all.
+      onContextLost(canvas, reason => { if (run) fail(reason); });
+    }
+    requireWebGL();
+    // The names' font is asked for again too, with a face of its own: one that failed to load stays failed.
+    if (!lettered) {
+      document.fonts.add(await new FontFace('WenKai', "url('/video/lib/name-font.woff2')").load()
+        .catch(() => { throw new Error('昵称字体没加载到'); }));
+      lettered = true;
+    }
+    const way = tall;
+    await giftPlayer.load(canvas, way, host);
+    laid = way;
+  }
+  // Lays the player out the way the browser source now is, all of it again after a turn that failed.
+  function turn() {
+    if (laid === tall) return;
+    laid = undefined;
+    giftPlayer.setPortrait(tall);
+    laid = tall;
   }
   // A failed load fails only the run that waited for it; the next run loads again.
   function prepare() {
@@ -81,7 +104,10 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
   addEventListener('resize', () => {
     if (tall === innerWidth < innerHeight) return;
     tall = !tall;
-    ready?.then(() => giftPlayer.setPortrait(tall), () => {});
+    // Nothing is drawn while none plays: the next run lays the player out before it plays.
+    if (!run?.playing) return;
+    // A turn may fail, at the frame the player redraws for it as at any frame: here no error event says so.
+    try { turn(); } catch (error) { fail(error); }
   });
   async function start(message) {
     const current = run = { id: message.run, playing: false, told: [] };
@@ -89,6 +115,7 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
     try {
       await prepare();
       if (run !== current) return;
+      turn();
       giftPlayer.setFps(message.fps);
       giftPlayer.setWords(message);
       giftPlayer.setSound(message.volume > 0);
@@ -132,9 +159,8 @@ canvas {display:block;width:100%;height:100%;object-fit:contain;visibility:hidde
       start(message);
     } else later(message, () => run.unlit.push({ batch: message.batch, page: giftPlayer.batch(message.tier, message.names) }));
   };
-  // The player draws in animation frames, where start cannot catch what goes wrong, and a lost context is no error at all.
+  // The player draws in animation frames, where start cannot catch what goes wrong.
   addEventListener('error', event => { if (run) fail(event.error ?? event.message); });
-  onContextLost(canvas, reason => { if (run) fail(reason); });
 })();
 </script>
 </html>

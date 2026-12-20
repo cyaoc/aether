@@ -6,12 +6,16 @@
   performance.now=()=>now;
   window.requestAnimationFrame=f=>(queue.set(++id,f),id);
   window.cancelAnimationFrame=i=>queue.delete(i);
-  window.advanceClock=ms=>{
+  // A browser stamps a frame as it begins, and a task may read the clock after that and before the frame is drawn: the frames
+  // due are handed the moment `behind` ms before the clock.
+  window.advanceClock=(ms,behind=0)=>{
     now+=ms;
     const due=[...queue.values()];
     queue.clear();
-    for(const f of due)f(now);
+    for(const f of due)f(now-behind);
   };
+  // The clock moves on with no frame drawn, as while a streaming software does not refresh the page.
+  window.idleClock=ms=>{now+=ms};
   window.pendingFrames=()=>queue.size;
   // Read in the same task as the frame, before the drawing buffer is handed to the compositor.
   window.readFrame=canvas=>{
@@ -41,7 +45,7 @@
   window.mixedLabel=i=>(kind,k)=>k===undefined?i+'-'+kind:i+'.'+k+'-'+kind;
   window.smartLabel=(kind,k)=>kind==='lit' && k?'lit-2':kind;
   // Every scene's moments of the run playing.
-  window.mixedMoments=()=>test.scenes.flatMap((scene,i)=>sceneMoments(scene,mixedLabel(i)));
+  window.mixedMoments=()=>timeline.scenes.flatMap((scene,i)=>sceneMoments(scene,mixedLabel(i)));
   // A single viewer's scene forming, lit, at its fireworks and leaving.
   window.soloMoments=tier=>[['forming',reveals[tier]/2],['lit',reveals[tier]+1.3],
     ['fireworks',{30:2.84,40:3.76,50:5.33,60:6.62}[tier]],['exit',departAt[tier]+.3]];

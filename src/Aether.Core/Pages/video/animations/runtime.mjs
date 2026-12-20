@@ -6,7 +6,10 @@ const root = '/video/';
 const script = src => new Promise((resolve, reject) => {
   const tag = document.createElement('script'); tag.src = src; tag.onload = resolve; tag.onerror = () => reject(new Error('动画脚本加载失败')); document.head.append(tag);
 });
-let ready, application, audio;
+let ready, application, audio, webgl, lost;
+// What finds a canvas with no WebGL, or with its context lost (lib/context-loss.js, the 送礼动画页's too), comes for the first
+// animation, and is asked for again by the next when it did not come: the page's video files play without it.
+const contextLoss = () => webgl ??= script(root + 'lib/context-loss.js').catch(error => { webgl = undefined; throw error; });
 async function load() {
   await script(root + 'lib/pixi.js'); await script(root + 'lib/pixi-filters.js');
   const ctx = audio ??= new AudioContext({latencyHint: 'interactive'});
@@ -34,15 +37,16 @@ export function preload() {
 async function start(canvas) {
   const app = new PIXI.Application();
   await app.init({canvas, width: 1920, height: 1080, backgroundAlpha: 0, antialias: true, preference: 'webgl', resolution: 1, autoStart: false});
+  // Only an animation is drawn on the canvas: the one playing as its context goes has failed, and a video file plays on.
+  onContextLost(canvas, reason => lost?.(reason));
   return app;
 }
 
 export async function play(item, canvas, done) {
   const entry = registry[item.animation]; if (!entry) throw new Error('未注册的动画：' + item.animation);
-  const probe = document.createElement('canvas');
-  const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-  if (!gl) throw new Error('推流软件不支持 WebGL');
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  await contextLoss();
+  requireWebGL();
+  lost = reason => done(false, reason);
   const {ctx, images, cues} = await preload();
   if (item.abort.signal.aborted) return;
   const app = await (application ??= start(canvas).catch(error => { application = undefined; throw error; }));

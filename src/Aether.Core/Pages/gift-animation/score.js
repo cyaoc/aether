@@ -10,9 +10,9 @@ const chords=[
   [40,59,62,67],[42,57,64,69],[43,59,66,74],[45,57,62,64]
 ];
 
-function musician(total=Infinity){
+function musician(){
   let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0, before;
-  return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
+  return ({tier,start,shown,extra=0,end:until,linked})=>{
     // A scene played again as it grows starts from where the scene before it left the music.
     if(before?.start===start)[origin,end,lastPeak,lastTheme,warmth]=before.state;
     else before={start,state:[origin,end,lastPeak,lastTheme,warmth]};

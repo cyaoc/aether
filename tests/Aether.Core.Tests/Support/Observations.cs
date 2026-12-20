@@ -24,5 +24,8 @@ internal sealed class Observations<T> : IAsyncDisposable
 
     public Task WaitAsync(Func<T, bool> match) => Eventually.TrueAsync(() => Items.Any(match));
 
+    /// <summary>Waits until exactly <paramref name="count"/> of what came so far <paramref name="match"/>.</summary>
+    public Task WaitAsync(Func<T, bool> match, int count) => Eventually.TrueAsync(() => Items.Count(match) == count);
+
     public async ValueTask DisposeAsync() { await stop.CancelAsync(); await reading; stop.Dispose(); }
 }

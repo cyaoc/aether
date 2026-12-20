@@ -26,7 +26,7 @@ public sealed class GiftAnimationTests
         var second = await s.Page.NextAsync();
         Assert.Equal((first.Run, 2, 30, "测试观众"), (second.Run, second.Batch, second.Tier, Assert.Single(second.Names)));
         await s.Page.PlayOutAsync(second);
-        await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update.State == PlaybackState.Completed) == 2);
+        await s.Results.WaitAsync(update => update.State == PlaybackState.Completed, 2);
         await s.H.ApplySettingsAsync(("gift_animation.enabled", "false"));
         await s.PushAsync(Gift("t3", 10000));
         await s.EndRoundAsync();
@@ -114,23 +114,12 @@ public sealed class GiftAnimationTests
     {
         await using var s = await Session.StartAsync(On, ("desktop_pet.enabled", "true"));
         using var pet = await DesktopPetEvents.OpenAsync(s.H);
-        var held = s.H.Logger.Hold = new($"\"{heldAt}\"");
-        await s.H.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "a1"),
+        // A check that came due meanwhile, queued as it did, runs before the rest of the frame is handled.
+        await s.H.PushHeldAsync($"\"{heldAt}\"", TimeSpan.FromMilliseconds(late),
+            BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "a1"),
             BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", price: 5000, tid: "a2"),
             BlindGiftFixture.Ordinary(uid: 20002, nickname: "乙", price: 10000, tid: "b1"));
-        await held.Reached.Task;
-        s.H.Time.Advance(TimeSpan.FromMilliseconds(late));
-        // A check that came due meanwhile, queued as it did, runs before the rest of the frame is handled.
-        held.Release.SetResult();
-        var ended = await s.H.PushAndCollectAsync(s.Updates);
-        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
-        var told = await pet.RoundsToldAsync(3);
-        s.H.Time.Advance(TimeSpan.FromSeconds(3));
-        await s.H.Client.IdleAsync();
-        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
-
-        told.AddRange(await pet.RoundsToldAsync(2));
-        var first = await s.Page.NextAsync();
+        var (ended, told, first) = await s.AfterLateFrameAsync(pet, 3);
         Assert.Multiple(
             () => Assert.Equal([(10001L, 10000L), (20002L, 10000L)], Spends(ended)),
             () => Assert.Equal(["甲", "乙"], first.Names),
@@ -156,20 +145,8 @@ public sealed class GiftAnimationTests
         await s.H.Server.PushRoomMessagesAsync(Frame(1));
         await s.PushAsync();
         s.H.Time.Advance(TimeSpan.FromMilliseconds(2900));
-        var held = s.H.Logger.Hold = new($"\"{viewers[1].Uid}-2\"");
-        await s.H.Server.PushRoomMessagesAsync(Frame(2));
-        await held.Reached.Task;
-        s.H.Time.Advance(TimeSpan.FromMilliseconds(pause));
-        held.Release.SetResult();
-        var ended = await s.H.PushAndCollectAsync(s.Updates);
-        // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
-        var told = await pet.RoundsToldAsync(4);
-        s.H.Time.Advance(TimeSpan.FromSeconds(3));
-        await s.H.Client.IdleAsync();
-        ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
-
-        told.AddRange(await pet.RoundsToldAsync(2));
-        var first = await s.Page.NextAsync();
+        await s.H.PushHeldAsync($"\"{viewers[1].Uid}-2\"", TimeSpan.FromMilliseconds(pause), Frame(2));
+        var (ended, told, first) = await s.AfterLateFrameAsync(pet, 4);
         Assert.Multiple(
             () => Assert.Equal(viewers.Select(viewer => (viewer.Uid, 10000L)), Spends(ended)),
             () => Assert.Equal(viewers.Select(viewer => viewer.Name), first.Names),
@@ -218,18 +195,17 @@ public sealed class GiftAnimationTests
         s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
         await s.PushAsync(Viewer(20002, "乙"));
         s.H.Time.Advance(TimeSpan.FromMilliseconds(2998));
-        var held = amidFrame ? s.H.Logger.Hold = new("WATCHED_CHANGE") : null;
-        if (held is not null)
-        {
-            await s.H.Server.PushRoomMessageAsync("""{"cmd":"WATCHED_CHANGE","data":{"num":1}}""");
-            await held.Reached.Task;
-        }
         // A round's timer is made unarmed: held, 甲's check waits to be posted, and 乙's, due a millisecond later, is not held.
-        s.H.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
-        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
-        s.H.Time.HoldCallbacksFor = null;
-        s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
-        held?.Release.SetResult();
+        Task ComeDue()
+        {
+            s.H.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+            s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+            s.H.Time.HoldCallbacksFor = null;
+            s.H.Time.Advance(TimeSpan.FromMilliseconds(1));
+            return Task.CompletedTask;
+        }
+        if (amidFrame) await s.H.PushHeldAsync("WATCHED_CHANGE", ComeDue, """{"cmd":"WATCHED_CHANGE","data":{"num":1}}""");
+        else await ComeDue();
         var ended = await s.H.PushAndCollectAsync(s.Updates);
         s.H.Time.RunHeldCallbacks();
         ended.AddRange(await s.H.PushAndCollectAsync(s.Updates));
@@ -279,7 +255,7 @@ public sealed class GiftAnimationTests
         foreach (var sizes in runs.Split('|').Select(run => run.Split(',').Select(int.Parse).ToArray()))
             Assert.Equal(sizes, (await s.Page.PlayBatchesAsync(await s.Page.NextAsync(), sizes.Length)).Select(each => each.Names.Length));
         await s.Page.AssertNoBatchAsync();
-        await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update is { IsTest: false, State: PlaybackState.Completed }) == viewers);
+        await s.Results.WaitAsync(update => update is { IsTest: false, State: PlaybackState.Completed }, viewers);
         Assert.Equal(viewers, s.Results.Items.Where(update => update is { IsTest: false, State: PlaybackState.Completed }).DistinctBy(update => update.Uid).Count());
     }
 
@@ -322,15 +298,15 @@ public sealed class GiftAnimationTests
     public async Task A_run_lights_the_highest_scene_first_and_the_next_scene_follows_in_it()
     {
         await using var s = await Session.StartAsync(On);
-        var first = await s.AfterTestPlayAsync(async () =>
-        {
-            await s.PushAsync(Viewer(20002, "玫瑰"), Viewer(30003, "又一朵"));
-            await s.EndRoundAsync(2);
-            await s.PushAsync(Viewer(10001, "月光", 50000));
-            await s.EndRoundAsync();
-            await s.PushAsync(Viewer(40004, "又一束", 50000));
-            await s.EndRoundAsync();
-        });
+        var test = await s.TestPlayAsync(GiftTier.All[0]);
+        await s.PushAsync(Viewer(20002, "玫瑰"), Viewer(30003, "又一朵"));
+        await s.EndRoundAsync(2);
+        await s.PushAsync(Viewer(10001, "月光", 50000));
+        await s.EndRoundAsync();
+        await s.PushAsync(Viewer(40004, "又一束", 50000));
+        await s.EndRoundAsync();
+        await s.Page.PlayOutAsync(test);
+        var first = await s.Page.NextAsync();
         Assert.Equal((40, "月光,又一束"), (first.Tier, string.Join(',', first.Names)));
         var batches = await s.Page.PlayBatchesAsync(first, 2);
         Assert.Equal((30, "玫瑰,又一朵"), (batches[1].Tier, string.Join(',', batches[1].Names)));
@@ -367,7 +343,7 @@ public sealed class GiftAnimationTests
         Assert.Equal([(30, 10), (50, 3), (60, 1), (30, 3), (40, 6)], batches.Select(each => (each.Tier, each.Names.Length)));
         Assert.Equal(["潮汐,远山,云海", "月落星河", "星眠,清霜,栗子", "南风,初雪,晚霞,青禾,听雨,夏夜"], batches.Skip(1).Select(each => string.Join(',', each.Names)));
         Assert.All(batches, each => Assert.Equal(batches[0].Run, each.Run));
-        await s.Results.WaitAsync(_ => s.Results.Items.Count(update => update is { IsTest: false, State: PlaybackState.Completed }) == 23);
+        await s.Results.WaitAsync(update => update is { IsTest: false, State: PlaybackState.Completed }, 23);
         var results = s.Results.Items.Where(update => update is { IsTest: false, State: not (PlaybackState.Queued or PlaybackState.Playing) }).ToArray();
         Assert.Equal(23, results.DistinctBy(update => update.Uid).Count());
         Assert.Equal(23, results.Length);
@@ -385,6 +361,8 @@ public sealed class GiftAnimationTests
         await s.Page.LitAsync(first);
         var second = await s.Page.NextAsync();
         Assert.Equal((first.Run, 2), (second.Run, second.Batch));
+        // The 2 minutes start once the region has told the batch, which must be before the clock moves.
+        await s.H.Client.IdleAsync();
         // Late enough to be within its 30 seconds when the batch in front of it waits out its 2 minutes.
         if (!failed) await s.H.AdvanceAsync(s.Updates, TimeSpan.FromSeconds(100));
         await s.PushAsync(Viewer(30003, "下一场", 50000));
@@ -394,6 +372,8 @@ public sealed class GiftAnimationTests
         Assert.Equal(first.Run, await s.Page.NextStopAsync());
         var next = await s.Page.NextAsync();
         Assert.Equal((40, "下一场"), (next.Tier, Assert.Single(next.Names)));
+        // The results come by a way of their own: all that came before the next run's are in once it plays.
+        await s.Results.WaitAsync(update => update is { Uid: 30003, State: PlaybackState.Playing });
         Assert.Single(s.Results.Items, update => update is { Uid: 10001, State: PlaybackState.Completed });
         var given = s.Results.Items.Last(update => update.Uid == 20002);
         Assert.Equal(failed ? (PlaybackState.Failed, "模拟绘制失败") : (PlaybackState.NoReport, "等了 2 分钟"), (given.State, given.Reason));
@@ -464,6 +444,167 @@ public sealed class GiftAnimationTests
         Assert.Equal(test.Run, await s.Page.NextStopAsync());
         Assert.Equal(30, (await s.Page.NextAsync()).Tier);
         await s.Results.WaitAsync(update => update is { IsTest: true, State: PlaybackState.Stopped, ContentSummary: "蝶恋星月", TriggerReason: "试播昵称" });
+    }
+
+    // 试播 clicked before the GUI had heard of the run (#436): Core plays no test play behind what plays or waits, another test
+    // play's included, and says so.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_test_play_asked_for_while_a_run_plays_is_not_played(bool test)
+    {
+        await using var s = await Session.StartAsync(On);
+        var playing = test ? await s.TestPlayAsync(GiftTier.All[0]) : await s.EndTwoRoundsAsync();
+        await s.H.Client.GiftAnimation.TestPlayAsync(GiftTier.All[1], "又点一次");
+        await s.Results.WaitAsync(update => update is { TriggerReason: "又点一次", State: PlaybackState.Skipped, Reason: "有送礼动画在播或在排队" });
+        await s.Page.PlayBatchesAsync(playing, test ? 1 : 2);
+        await s.Page.AssertNoBatchAsync();
+        Assert.DoesNotContain(s.Results.Items, update => update is { TriggerReason: "又点一次", State: not PlaybackState.Skipped });
+    }
+
+    // Rounds that end in one step ended at one moment (#436), however long each took to end: on a clock a millisecond on at
+    // every reading, the 30 seconds of both count from the same.
+    [Fact]
+    public async Task Rounds_ending_together_ended_at_the_same_moment_though_the_clock_moves_at_every_reading()
+    {
+        await using var s = await Session.StartAsync(On);
+        await s.PushAsync(Viewer(10001, "先送"), Viewer(20002, "同送"));
+        s.H.Time.AutoAdvanceAmount = TimeSpan.FromMilliseconds(1);
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        var first = Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
+        var second = Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
+        s.H.Time.AutoAdvanceAmount = TimeSpan.Zero;
+        Assert.Equal((first.EndedAt, first.EndedTimestamp), (second.EndedAt, second.EndedTimestamp));
+    }
+
+    // The streaming software reloads the page as a run plays (#436): the new page is there before the old one is found gone, and
+    // leaves alone the run it never saw begin. Once the old page is found gone, nothing more can come of that run: it is given
+    // up then, not after its 2 minutes, and the next plays on the new page. Not while another page that was sent the run's first
+    // batch is still there, which plays it out.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_run_is_given_up_once_the_pages_that_saw_it_begin_are_all_gone_though_one_that_came_later_stays(bool another)
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.ApplySettingsAsync(On);
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        using var old = await GiftPage.ConnectAsync(h);
+        using var other = another ? await GiftPage.ConnectAsync(h) : null;
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "刷新前");
+        var first = await old.NextAsync();
+        using var reloaded = await GiftPage.ConnectAsync(h);
+        old.Close();
+        if (other is not null)
+        {
+            await DesktopPetEvents.BeatUntilAsync(h, () => h.Client.WebService.Status.GiftAnimationConnections == 2);
+            await h.Client.IdleAsync();
+            Assert.DoesNotContain(results.Items, update => update.State == PlaybackState.NoReport);
+            await other.PlayOutAsync(first);
+            await results.WaitAsync(update => update.State == PlaybackState.Completed);
+            return;
+        }
+        await DesktopPetEvents.BeatUntilAsync(h, () => results.Items.Any(update => update.State == PlaybackState.NoReport));
+        Assert.Equal("播这一场的推流软件已断开", results.Items.Single(update => update.State == PlaybackState.NoReport).Reason);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[1], "刷新后");
+        Assert.Equal("刷新后", Assert.Single((await reloaded.NextAsync()).Names));
+    }
+
+    // Every streaming software leaves the 送礼动画页 and another comes while the 送礼动画 region has yet to get to a run it was
+    // asked for before (#436): what it then pushes for that run is for those that left, and reaches none that came after, which
+    // is only told to stop it as the region hears the others have gone.
+    [Fact]
+    public async Task A_run_begun_for_pages_all_gone_by_then_reaches_no_page_that_came_after()
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.ApplySettingsAsync(On);
+        using var gone = await GiftPage.ConnectAsync(h);
+        // The region stops where it logs the test play queued, before it opens the run.
+        var held = h.Logger.Hold = new("旧的一场");
+        Task asked;
+        GiftPage page;
+        try
+        {
+            asked = h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "旧的一场");
+            await held.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5), h.Stop.Token);
+            await h.Client.WebService.StopAsync();
+            await h.ApplySettingsAsync(On);
+            page = await GiftPage.ConnectAsync(h);
+        }
+        finally { held.Release.SetResult(); }
+        using var _ = page;
+        await asked;
+        await page.NextStopAsync();
+        await page.AssertNoBatchAsync();
+    }
+
+    // Rounds play by the switch and thresholds as they end (#436), not by those a shell saves on hearing of the first of them:
+    // the rounds ending together are with the 送礼动画 before anyone hears of an end. With 300 of them, telling of them all
+    // takes the room connection long enough for the switch to be off before the last is told.
+    [Fact]
+    public async Task Rounds_ended_together_play_by_the_settings_at_their_end_though_new_ones_are_applied_as_the_first_is_told()
+    {
+        await using var s = await Session.StartAsync(On);
+        Settings.Save(s.H.DataDirectory, new Dictionary<string, string> { ["gift_animation.enabled"] = "false" });
+        var off = Settings.Load(s.H.DataDirectory);
+        await s.PushAsync([.. Enumerable.Range(1, 300).Select(viewer => Viewer(10000 + viewer, "观众" + viewer))]);
+        // Waiting already as the rounds end.
+        var told = Task.Run(async () =>
+        {
+            Assert.IsType<GiftRoundEnded>(await s.H.NextAsync(s.Updates));
+            await s.H.Client.WebService.ApplySettingsAsync(off);
+        }, TestContext.Current.CancellationToken);
+        s.H.Time.Advance(TimeSpan.FromSeconds(3));
+        await told;
+        Assert.Equal(10, (await s.Page.NextAsync()).Names.Length);
+    }
+
+    // A shell test-plays the moment it is told the 送礼动画页 has connected (#436): the 送礼动画 region has been told by then, as
+    // the web service tells it before those who follow its status. With 300 more of them waiting to be told after the first,
+    // telling them all takes the web service long enough for the first to have asked meanwhile.
+    [Fact]
+    public async Task A_test_play_asked_for_the_moment_the_page_is_said_to_have_connected_plays()
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.ApplySettingsAsync(On);
+        await using var results = new Observations<SourcePlayback>(h, h.Client.GiftAnimation.GetUpdatesAsync);
+        await using var updates = h.Client.WebService.GetUpdatesAsync(h.Stop.Token).GetAsyncEnumerator(h.Stop.Token);
+        Assert.True(await updates.MoveNextAsync());
+        var following = 0;
+        for (var other = 0; other < 300; other++)
+            _ = Task.Run(async () =>
+            {
+                try { await foreach (var _ in h.Client.WebService.GetUpdatesAsync(h.Stop.Token)) Interlocked.Increment(ref following); }
+                catch (OperationCanceledException) { }
+            }, TestContext.Current.CancellationToken);
+        await Eventually.TrueAsync(() => Volatile.Read(ref following) >= 300);
+        // Waiting already as the page connects.
+        var told = Task.Run(async () =>
+        {
+            while (updates.Current is not WebServiceStatus { GiftAnimationConnections: 1 }) Assert.True(await updates.MoveNextAsync());
+            await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
+        }, TestContext.Current.CancellationToken);
+        // (opened bare: the batch may reach the page ahead of the first line a page is sent)
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var page = await http.GetAsync(h.Client.WebService.Status.GiftAnimationAddress + "/events", HttpCompletionOption.ResponseHeadersRead,
+            TestContext.Current.CancellationToken);
+        await told;
+        await results.WaitAsync(update => update.State is PlaybackState.Playing or PlaybackState.Skipped);
+        Assert.DoesNotContain(results.Items, update => update.State == PlaybackState.Skipped);
+    }
+
+    // The service started and 试播 asked for before any settings were applied (#436): nothing plays by none, then or among the
+    // rounds that end once the settings are in.
+    [Fact]
+    public async Task A_test_play_asked_for_before_any_settings_were_applied_is_not_played()
+    {
+        await using var h = new WatchHarness(enableStreamOverlay: true);
+        await h.Client.WebService.StartAsync(WelcomeAnimationTests.FreePort());
+        using var page = await GiftPage.ConnectAsync(h);
+        await h.Client.GiftAnimation.TestPlayAsync(GiftTier.All[0], "试播昵称");
+        await h.ApplySettingsAsync(On);
+        h.Client.GiftAnimation.Enqueue([new(6, 10001, "测试观众", 10000, h.Time.GetUtcNow(), h.Time.GetTimestamp())], CancellationToken.None);
+        Assert.Equal("测试观众", Assert.Single((await page.NextAsync()).Names));
     }
 
     // The batch lit last plays on through the run's exit until the page says it ended; a test play's 停止 cuts the exit short and
@@ -549,7 +690,12 @@ public sealed class GiftAnimationTests
         await s.PushAsync(Viewer(10001, "先送"));
         await s.EndRoundAsync();
         var first = await s.Page.NextAsync();
-        if (lit) await s.Page.LitAsync(first);
+        if (lit)
+        {
+            await s.Page.LitAsync(first);
+            // Read before the clock moves: a write to the page still on its way has 5 seconds of that clock.
+            Assert.Equal(first.Run, await s.Page.NextLastAsync());
+        }
         // The 2 minutes start when the region takes the batch or the report, which must be before the clock moves.
         await s.H.Client.IdleAsync();
         // The next round ends late enough to be within its 30 seconds when the first gives up.
@@ -658,7 +804,7 @@ public sealed class GiftAnimationTests
         await s.Page.PlayOutAsync(batch);
     }
 
-    private static string Gift(string tid, long coins) => BlindGiftFixture.With(data => { data["blind_gift"] = null; data["total_coin"] = coins; data["tid"] = tid; });
+    private static string Gift(string tid, long coins) => BlindGiftFixture.Ordinary(price: coins, tid: tid);
 
     /// <summary>Pushes the 混送基准场景's gifts at their moments, the ten rounds ending at 3 s opening the run together; the page
     /// lights each batch at the design package's lit moments and ends the run with it. Returns the batches it was told.</summary>
@@ -688,7 +834,7 @@ public sealed class GiftAnimationTests
             const {readFileSync}=require('node:fs'), vm=require('node:vm'), [pages,mixed]=process.argv.slice(1);
             const source=['whale','ocean','garden','tree','score','timeline'].map(name=>readFileSync(pages+'/'+name+'.js','utf8')).join('\n');
             console.log(JSON.stringify(vm.runInNewContext(source+'\n'+readFileSync(mixed,'utf8')+`
-              const replay=arrange(), {gifts}=mixedShow(lengths,reveals,'original',replay), {scenes,groups,total}=replay.timeline;
+              const replay=arrange(), {gifts}=mixedShow('original',replay), {scenes,groups,total}=replay.timeline;
               ({gifts,moments:[scenes[0].start,...groups.map(group=>group.shown),total]})`)));
             """, FixtureFile.InRepository("src/Aether.Core/Pages/gift-animation"), FixtureFile.InRepository("docs/design/gift-animation/mixed.js"));
         var replay = JsonDocument.Parse(await node.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken)).RootElement;
@@ -754,13 +900,18 @@ public sealed class GiftAnimationTests
             return batch;
         }
 
-        /// <summary>The rounds <paramref name="end"/> ends wait for a test play; returns the first batch of the run after it.</summary>
-        public async Task<GiftBatch> AfterTestPlayAsync(Func<Task> end)
+        /// <summary>What a frame handled late leaves once it is all in and three quiet seconds have passed: the rounds ended, what
+        /// the 桌宠页 was told of them, of <paramref name="gifts"/> gifts and then of two ends, and the batch that opens the run.</summary>
+        public async Task<(List<WatchUpdate> Rounds, List<(long Uid, bool Ended)> Told, GiftBatch First)> AfterLateFrameAsync(DesktopPetEvents pet, int gifts)
         {
-            var test = await TestPlayAsync(GiftTier.All[0]);
-            await end();
-            await page.PlayOutAsync(test);
-            return await page.NextAsync();
+            var ended = await h.PushAndCollectAsync(updates);
+            // Read before the clock moves 5 s past what the 桌宠页 was told at 0 s: a write still on its way by then is dropped.
+            var told = await pet.RoundsToldAsync(gifts);
+            h.Time.Advance(TimeSpan.FromSeconds(3));
+            await h.Client.IdleAsync();
+            ended.AddRange(await h.PushAndCollectAsync(updates));
+            told.AddRange(await pet.RoundsToldAsync(2));
+            return (ended, told, await page.NextAsync());
         }
 
         /// <summary>先送 ends a round of 花开为你, then 后送 one of <paramref name="later"/> 金瓜子, by default 蝶恋星月's, waiting to
@@ -783,51 +934,5 @@ public sealed class GiftAnimationTests
             page.Dispose();
             await h.DisposeAsync();
         }
-    }
-
-    private sealed record GiftBatch(string Run, int Batch, int Tier, string[] Names, int? Volume, int? Fps, string? ThanksSingle, string? ThanksJoint,
-        string? Blessing);
-
-    /// <summary>The 送礼动画页 as a streaming software plays it: each batch it is told in order, the runs it is told to stop or
-    /// end, and what it reports.</summary>
-    private sealed class GiftPage(FakePage<JsonElement> page) : IDisposable
-    {
-        public static async Task<GiftPage> ConnectAsync(WatchHarness h) =>
-            new(await FakePage<JsonElement>.ConnectAsync(h, "gift-animation", (_, _, data, _) => Task.FromResult(data.Clone())));
-
-        public async Task<GiftBatch> NextAsync() => Assert.IsType<GiftBatch>((await page.NextAsync()).Deserialize<GiftBatch>(WebServer.Json));
-        public Task AssertNoBatchAsync() => page.AssertNoneAsync();
-        public async Task<string?> NextStopAsync() => (await page.NextAsync("stop")).GetProperty("run").GetString();
-        public async Task<string?> NextLastAsync() => (await page.NextAsync("last")).GetProperty("run").GetString();
-        public Task AssertNoLastAsync() => page.AssertNoneAsync("last");
-        public Task LitAsync(GiftBatch batch) => page.ReportAsync(new { @event = "lit", run = batch.Run, batch = batch.Batch });
-
-        /// <summary>Lights <paramref name="first"/> and each batch told after it, <paramref name="count"/> in all, and plays the
-        /// run out after the last.</summary>
-        public async Task<List<GiftBatch>> PlayBatchesAsync(GiftBatch first, int count)
-        {
-            List<GiftBatch> batches = [first];
-            while (batches.Count < count)
-            {
-                await LitAsync(batches[^1]);
-                var next = await NextAsync();
-                Assert.Equal((first.Run, batches.Count + 1), (next.Run, next.Batch));
-                batches.Add(next);
-            }
-            await PlayOutAsync(batches[^1]);
-            return batches;
-        }
-
-        /// <summary>Lights the batch, is told nothing follows, and ends the run.</summary>
-        public async Task PlayOutAsync(GiftBatch batch)
-        {
-            await LitAsync(batch);
-            Assert.Equal(batch.Run, await NextLastAsync());
-            await page.ReportAsync(new { @event = "ended", run = batch.Run });
-        }
-
-        public Task ReportAsync(object report) => page.ReportAsync(report);
-        public void Close() => page.Close();
-        public void Dispose() => page.Dispose();
     }
 }

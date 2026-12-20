@@ -174,7 +174,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     {
         if (PlayingAnimation(uid, fileName) is { IsTest: true } playing)
         {
-            client.WebService.StopTestPlayAsync(playing.Id).RaiseFailure();
+            StopAnimation(playing);
             return;
         }
         if (!AnimationVideoSaved(uid, fileName)) return;

@@ -67,10 +67,10 @@ internal sealed class WebServer
         finally { await Region.Run(s => s.Stopped(stopping)).ConfigureAwait(false); }
     }
 
-    /// <summary>Sends <paramref name="message"/> to every streaming software on <paramref name="page"/>, and counts those it
-    /// reached.</summary>
-    public Task<int> BroadcastAsync(WebPage page, SseEvent message, CancellationToken token) =>
-        BroadcastFrameAsync(Frame(message), token, page);
+    /// <summary>Sends <paramref name="message"/> to every streaming software on <paramref name="page"/>, or to those
+    /// <paramref name="pick"/> picks in the step that reads them, and counts those it reached.</summary>
+    public Task<int> BroadcastAsync(WebPage page, SseEvent message, CancellationToken token, Func<WebService, Connection[]>? pick = null) =>
+        BroadcastFrameAsync(Frame(message), token, page, pick);
 
     /// <summary>Whether a page's report comes from a page of this service: a browser names the site it posts from, and another
     /// site's page must not end what plays here.</summary>
@@ -118,9 +118,9 @@ internal sealed class WebServer
     private static string Frame(SseEvent message) =>
         (message.Name is null ? "" : "event: " + message.Name + "\n") + "data: " + JsonSerializer.Serialize(message.Data, Json) + "\n\n";
 
-    private async Task<int> BroadcastFrameAsync(string text, CancellationToken token, WebPage? page = null)
+    private async Task<int> BroadcastFrameAsync(string text, CancellationToken token, WebPage? page = null, Func<WebService, Connection[]>? pick = null)
     {
-        var targets = await Region.Run(s => s.Connected(page));
+        var targets = await Region.Run(s => pick?.Invoke(s) ?? s.Connected(page));
         var results = await Task.WhenAll(targets.Select(connection => SendAsync(connection, text, token)));
         return results.Count(sent => sent);
     }

@@ -170,7 +170,15 @@ internal sealed class StepTimers(TimeProvider time, Action<Action> post)
     public TimeProvider Time => time;
 
     /// <summary>Posts <paramref name="step"/> once <paramref name="due"/>; Change arms it again, Dispose stops it.</summary>
-    public ITimer Start(TimeSpan due, Action step) => time.CreateTimer(_ => post(step), null, due, Timeout.InfiniteTimeSpan);
+    public ITimer Start(TimeSpan due, Action step) => Start(due, _ => step());
+
+    /// <summary>As above, the step told the clock as it was posted: however late the region runs it, all that was received by
+    /// then waits ahead of it, and what came since may wait behind.</summary>
+    public ITimer Start(TimeSpan due, Action<long> step) => time.CreateTimer(_ =>
+    {
+        var posted = time.GetTimestamp();
+        post(() => step(posted));
+    }, null, due, Timeout.InfiniteTimeSpan);
 
     /// <summary>Posts <paramref name="step"/> now, as an outside flow brings back what it found.</summary>
     public void Post(Action step) => post(step);

@@ -53,7 +53,7 @@ function relayGifts(){
   return gifts;
 }
 
-function audition(lengths,reveals,mode){
+function audition(mode){
   if(mode==='original')return mixedGifts();
   if(mode==='relay')return relayGifts();
   const order=mode==='peaks'?[60,60,60,30]:mode==='pause'?[40,50,30,60]:[30,40,50,60,30];
@@ -62,29 +62,27 @@ function audition(lengths,reveals,mode){
     [order[i],order[j]]=[order[j],order[i]];
   }
   const cost={30:100,40:500,50:2000,60:10000}, gaps=mode==='pause'?[,1.2,5]:[];
-  // A round joins the run only when it has settled before the names in front of it are lit.
-  let start=3, ready=3, lit, turns=0;
+  // A round joins the run only when it has settled before the names in front of it are lit: half a second before, on the
+  // timeline these rounds arrange, one a batch; after a gap, as that long after the run has ended.
+  const run=arrange();
+  let page;
   return order.map((tier,i)=>{
-    const last=order[i-1], gap=gaps[i];
-    if(i && gap==null && tier===last && tier!==60){
-      ready=lit-.5;lit+=2.5;turns++;
-    }else{
-      if(i){
-        const tail=gap==null?extraTime[last]:turns?2:0;
-        ready=gap==null?lit-.5:start+lengths[last]+turns*2.5+tail+gap;
-        start=gap==null?start+lengths[last]+turns*2.5+tail:ready;
-      }
-      lit=start+reveals[tier]+titleTime;turns=0;
+    const name=['听风','小满','雾岛','晴川','夏茶'][i], gap=gaps[i];
+    let ready=3;
+    if(i && gap==null)ready=page.shown-.5;
+    else if(i){
+      run.last();
+      ready=run.timeline.total+gap;
     }
-    return {at:ready-3,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
-      gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
+    page=!i ? run.begin(tier,[name],ready) : gap==null ? run.batch(tier,[name]) : run.follow(tier,[name],gap);
+    return {at:ready-3,uid:i+1,name,gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
   });
 }
 
 // Plays Core for the player: hands it each batch the moment the one before is lit, and once a run has closed, opens the next
 // with the rounds settled after it, on the same timeline. The player is giftPlayer, or in check.mjs the arrangement alone.
-function mixedShow(lengths,reveals,mode,player){
-  const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice();
+function mixedShow(mode,player){
+  const gifts=audition(mode), rounds=settle(gifts), pending=rounds.slice();
   // Core's GiftTier.BatchLimit.
   const cap={30:10,40:6,50:3,60:1};
   // The next batch is chosen the moment the current one is lit, from the rounds settled by then.

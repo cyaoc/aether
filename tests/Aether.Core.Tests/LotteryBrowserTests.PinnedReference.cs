@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Aether.Core.Tests.Support;
 
@@ -241,7 +239,7 @@ public sealed partial class LotteryBrowserTests
         Assert.True(failures.Count == 0, string.Join('\n', failures));
     }
 
-    private static async Task<ChromeBrowser> OpenPinnedReferenceAsync(PageSession page, string board, int width, int height, [CallerFilePath] string source = "")
+    private static async Task<ChromeBrowser> OpenPinnedReferenceAsync(PageSession page, string board, int width, int height)
     {
         var kind = board[..2];
         var props = new
@@ -253,7 +251,7 @@ public sealed partial class LotteryBrowserTests
             tier = kind == "NB" ? "二奖" : kind == "NC" ? "三奖" : "大奖",
             scale = kind != "NS" ? "100%" : width < height ? "55%" : "50%", fx = "贴图", room = "透明",
         };
-        var reference = await OpenDesignReferenceAsync(page, "RB1-PinBoard.dc.html", props, width, height, source);
+        var reference = await OpenDesignReferenceAsync(page, "RB1-PinBoard.dc.html", props, width, height);
         try
         {
             await reference.WaitAsync("!!document.querySelector('.rb') && document.fonts.status === 'loaded'");
@@ -272,14 +270,10 @@ public sealed partial class LotteryBrowserTests
         catch { await reference.DisposeAsync(); throw; }
     }
 
-    private static async Task<ChromeBrowser> OpenDesignReferenceAsync(PageSession page, string board, object props, int width, int height, [CallerFilePath] string source = "")
+    private static async Task<ChromeBrowser> OpenDesignReferenceAsync(PageSession page, string board, object props, int width, int height)
     {
         var port = WelcomeAnimationTests.FreePort();
-        var script = Path.GetFullPath("../../docs/design/lottery-textures/tools/server.mjs", Path.GetDirectoryName(source)!);
-        page.ReferenceServer = Process.Start(new ProcessStartInfo("node")
-        {
-            ArgumentList = { script, port.ToString() }, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-        })!;
+        page.ReferenceServer = Node.Start(FixtureFile.InRepository("docs/design/lottery-textures/tools/server.mjs"), port.ToString());
         var root = await page.ReferenceServer.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.StartsWith($"http://localhost:{port}/", root);
         var reference = new ChromeBrowser();

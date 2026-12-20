@@ -32,6 +32,7 @@ public partial class GiftAnimationSettingsPage : SettingsPage
         NicknameInput.TextChanged += (_, _) => RefreshPlays();
         Tabs.SelectionChanged += (_, _) => (SceneTab.IsVisible, TextTab.IsVisible) = (Tabs.SelectedIndex == 0, Tabs.SelectedIndex == 1);
         LoadSettings();
+        RefreshPlays();
     }
     protected override bool AppliesToWebService => true;
     protected override bool ShowRowErrors()
@@ -57,8 +58,7 @@ public partial class GiftAnimationSettingsPage : SettingsPage
         var input = new NumericUpDown { Minimum = 1, FormatString = "0.############################", Width = double.NaN, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(input, tier.Scene + "的门槛");
         var button = new Button();
-        AutomationProperties.SetName(button, "试播" + tier.Scene);
-        var play = new TestPlayButton(button, PlaybackSource.Gift, playing => playing.ContentSummary == tier.Scene);
+        var play = new TestPlayButton(button, PlaybackSource.Gift, playing => playing.ContentSummary == tier.Scene, tier.Scene);
         button.Click += (_, _) => play.Press(viewModel?.WebService, service => service.TestGiftAnimation(tier, NicknameInput.Text ?? ""));
         plays.Add(play);
         var readOnly = new TextBlock { Text = "这项不能逐行编辑，请在设置文件里改" };

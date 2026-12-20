@@ -3,11 +3,10 @@
 // timeline, and drive it only through giftPlayer at the end of this file.
 const app = new PIXI.Application();
 const scenes = {}, perch = new Float32Array(2);
-let tier, duration, frames, test, group, elapsed=0;
-let time = 0, playing = false, then, bg, caption, sound, master, band, parts;
-// Set through giftPlayer: what the player reports to, the solo name, how the timeline is arranged, and what lies behind the
-// scene.
-let host, soloName, arranged, backdrop='clear', audible=false, speed=1;
+let tier, duration, frames, timeline, group, elapsed=0;
+let time = 0, playing = false, then, bg, caption, sound, master, band;
+// Set through giftPlayer: what the player reports to, how the timeline is arranged, and what lies behind the scene.
+let host, arranged, backdrop='clear', audible=false, speed=1;
 
 let portrait=false;
 const view=new Float32Array(4), pageBox=new Float32Array(2), inkShaders=[];
@@ -28,13 +27,13 @@ function setWords({thanksSingle='谢谢你的礼物',thanksJoint='谢谢你们�
 setWords();
 // What the eye counts as one character, an emoji of several code points too.
 const graphemes=text=>Array.from(new Intl.Segmenter().segment(text),({segment})=>segment);
-// A line wider than the text area shrinks to fit it: about 1320 px across, 924 in portrait.
-const fit=width=>Math.min(1,(portrait?924:1320)/width);
+// A line wider than the text area shrinks to fit it: about 1320 px across, 924 in portrait. A name does to fit its cell.
+const fit=(width,limit=portrait?924:1320)=>Math.min(1,limit/width);
 // How far the pen sweeps the design's 感谢文字 and 祝福, lines 736 and 748 px wide with their flourishes.
 const designSweep=[630,767];
 // The pages sharing one scene with this page. A mixed run turns pages inside a scene as the smart test does.
-const pagesOf=page=>page?.scene?.pages;
-const rotating=page=>pagesOf(page)?.length>1;
+const pagesOf=page=>page.scene.pages;
+const rotating=page=>pagesOf(page).length>1;
 // The page whose names the fixed lines over this page's were last rewritten with (addPage in timeline.js).
 const rewritten=page=>portrait?page.rewroteTall:page.rewrote;
 
@@ -138,8 +137,8 @@ function* lettering({page,tier,names,nib,perch,sweep,columns,extra,rowExtra}) {
     if(joint){
       const row=Math.floor(i/columns), width=Math.min(columns,n-row*columns);
       g.translate((i%columns-(width-1)/2)*spacing,portrait?row*90-rowExtra/2:n<=3?0:row?40:-39);
-      const fit=Math.min(1,limit/widths[i]);
-      g.scale(fit,fit);
+      const own=fit(widths[i],limit);
+      g.scale(own,own);
     }
     g.lineWidth=7;g.strokeText(name,0,0);
     g.fillStyle=g.strokeStyle=ink;g.lineWidth=joint?1:2.3;
@@ -184,12 +183,12 @@ function rowSpace(rows){
 
 // Only one page ahead. Drawing the next name must not move the current butterfly or pen.
 function draftTitle(page){
-  const names=page?.names??[soloName], n=names.length;
+  const {names}=page, n=names.length;
   const columns=portrait?(n<=3?1:2):n<=3?n:Math.ceil(n/2);
   const rowExtra=rowSpace(rowsOf(n));
   // Keep the tallest batch so far, including under a short final page.
   const extra=portrait && rotating(page)?rowSpace(page.rows):rowExtra;
-  const title={page,tier:page?.tier??tier,names,columns,extra,rowExtra,
+  const title={page,tier:page.tier,names,columns,extra,rowExtra,
     nib:new Float32Array(4),perch:new Float32Array(2),sweep:new Float32Array(designSweep)};
   title.steps=lettering(title);
   return title;
@@ -201,7 +200,7 @@ function setName() {
   while(title.span===undefined)title.span=title.steps.next().value;
   nib.set(title.nib);perch.set(title.perch);
   pageBox.set([portrait?1090-title.extra*.29:515,title.extra]);
-  trim.visible=!!rotating(group);
+  trim.visible=rotating(group);
   if(trim.visible){
     const {joint}=group;
     const key=[tier,portrait,title.extra,joint,backdrop].join();
@@ -221,7 +220,7 @@ function setName() {
   ink.uSpan=Math.max(title.span,tier===60?1:615);
   ink.uSweep.set(title.sweep);
   caption.texture.source.update();
-  const next=test?.groups[test.groups.indexOf(group)+1];
+  const next=timeline.groups[timeline.groups.indexOf(group)+1];
   upcoming=next && draftTitle(next);
 }
 
@@ -372,11 +371,11 @@ function lightPass(layer) {
 function paint(at) {
   const begin=performance.now();
   elapsed=at;
-  const state=test && mixedProgress(test,at);
-  if(state && tier!==state.group.tier) activate(state.group.tier);
-  time=state ? state.local : at;
-  const changed=group!==state?.group;
-  if(changed){group=state?.group;setName();}
+  const state=mixedProgress(timeline,at);
+  if(tier!==state.group.tier) activate(state.group.tier);
+  time=state.local;
+  const changed=group!==state.group;
+  if(changed){group=state.group;setName();}
   const t=time;
   aimShot(tier,t);
   // Project the close-up around the camera, then open up space below the subject for names.
@@ -390,21 +389,21 @@ function paint(at) {
   const pad=tier===60 ? .055*ease(.54,2.1,t)*(1-ease(4.13,4.85,t))+.045*(eye[3]/forward[3]-1) : .19*right[3];
   bg.scale.set(1+pad,(1+pad)*(portrait?1920/1080:1));
   bg.position.set((portrait?-420:0)-pad*(960+640*forward[0]),-pad*(540+450*forward[1])*(portrait?1920/1080:1));
-  const dissolve=state ? ease(0,.55,.55-state.until) : 0;
-  const phase=state?.phase??10;
+  const dissolve=ease(0,scatterFor,scatterFor-state.until);
+  const {phase}=state;
   // Finish the gesture before the next scene gathers into the spiral.
   const transition=phase<0 ? .38 : .48;
-  const bridge=test ? 1-ease(.08,transition,Math.abs(phase)) : 0;
+  const bridge=1-ease(.08,transition,Math.abs(phase));
   const weight=bridge;
-  for(const frame of frames) frame(t,backdrop==='light',state?.drift??0,state?.turn??10,dissolve,weight,phase);
+  for(const frame of frames) frame(t,backdrop==='light',state.drift,state.turn,dissolve,weight,phase);
   bg.alpha=ease(0,.67,t)*(1-ease(duration-.87,duration,t))*(1-weight);
-  sharedSky.visible=!!test && bg.visible && weight>0;
+  sharedSky.visible=bg.visible && weight>0;
   if(sharedSky.visible) sharedSky.alpha=ease(0,.7,at)*.76;
   const start=reveals[tier];
   // Keep the handwritten reveal and glint at the same speed for every hold length.
   const ink=caption.shader.resources.ink.uniforms;
   ink.uTime=t-start+3.97;
-  if(rotating(group) || test?.smart){
+  if(rotating(group) || timeline.smart){
     const age=at-group.shown;
     ink.uTime=5.20+age*(group.first && age<0 ? titleTime/turnFor : 1);
   }
@@ -429,16 +428,20 @@ function paint(at) {
   host.frame(at,state,begin);
 }
 
+// Where the scene's clock would be by `now` with nothing to hold it, and how far the timeline plays for now.
+const reading=now=>[elapsed+Math.max(0,now-then)*.001*speed,playable(timeline)];
 let suspendAudio;
 function resync() {
   if(!sound)return;
   clearTimeout(suspendAudio);
   band?.stop();band=null;
-  const total=test?.total??duration;
-  if(playing && audible && elapsed<total){
-    // The scene keeps its own clock. The music joins it where it is once the audio clock runs, which a streaming software
-    // blocking the sound never lets it: the audio's start resyncs (setSound).
-    if(sound.state==='running')band=concert(sound,parts,{offset:elapsed+Math.max(0,performance.now()-then)*.001*speed,speed,destination:master});
+  // The scene keeps its own clock. The music joins it where it is by now, which no frame may have drawn yet: no further than
+  // the clock goes for now, as after a pause with no frame longer than the scene, and not at all once that is the timeline's end.
+  const joins=playing && audible, at=joins ? Math.min(...reading(performance.now())) : 0;
+  if(joins && at<timeline.total){
+    // Once the audio clock runs, which a streaming software blocking the sound never lets it: the audio's start resyncs
+    // (setSound).
+    if(sound.state==='running')band=concert(sound,timeline.scenes,{offset:at,speed,destination:master});
     else sound.resume().catch(()=>{});
   }else{
     // Let the 15 ms fade finish before suspending the audio clock.
@@ -447,9 +450,9 @@ function resync() {
 }
 let playbackFrame;
 function run(on) {
-  if(on && elapsed>=(test?.total??duration)) paint(0);
+  if(on && elapsed>=timeline.total) paint(0);
   if(playing)cancelAnimationFrame(playbackFrame);
-  playing=on;then=performance.now();nextFrame=0;held=false;
+  playing=on;then=performance.now();nextFrame=refreshed=0;held=false;
   // This page owns its Pixi instance. autoStart:false still leaves the system ticker running.
   if(on){
     PIXI.Ticker.system.start();
@@ -458,25 +461,37 @@ function run(on) {
   host.run(on);
   resync();
 }
-let fps=30, nextFrame=0, held=false;
+let fps=30, nextFrame=0, refreshed=0, drawn=0, held=false;
+// Where the scene's clock is by now. However late, a batch Core has not answered yet holds it where its names are still lit
+// (playable in timeline.js), so no frame crosses its lit moment and the scene's end at once, and no answer finds the run past
+// them. The time it holds is dropped, and held says so: the music plays on meanwhile, and joins the scene's clock again once
+// it moves. A frame is handed the moment it began, which may be before an answer was handled: the clock counts on from the
+// later of the two, never the time between them twice.
+function clockAt(now) {
+  const [next,limit]=reading(now);
+  then=Math.max(then,now);
+  held=limit<timeline.total && next>limit;
+  return Math.min(next,limit);
+}
 function tick(now) {
-  const lag=now-nextFrame;
-  if(playing && lag>=-.5) {
-    const step=1000/fps;
-    // Lock to near-aligned refreshes. Otherwise keep the fractional step on 90/144 Hz screens.
-    nextFrame=(lag<1 || lag>=step?now:nextFrame)+step;
-    const next=elapsed+Math.max(0,now-then)*.001*speed;
-    then=now;
-    const total=test?.total??duration;
-    // However late the frame, a batch Core has not answered yet holds the clock where its names are still lit (playable in
-    // timeline.js), so no frame crosses its lit moment and the scene's end at once. The time it holds is dropped; the music
-    // plays on meanwhile, and joins the scene's clock again once it moves.
-    const limit=test?playable(test):total, at=Math.min(next,limit), late=held;
-    held=limit<total && next>limit;
+  // The frames keep their own pace, a step apart, each drawn at the refresh nearest its moment, up to half a refresh early.
+  const step=1000/fps, lag=now-nextFrame, early=Math.min(now-refreshed,step)/2;
+  refreshed=now;
+  if(playing && lag>=-early) {
+    // A refresh a step after the last frame drawn and at this frame's moment, as near as a stamp of 0.1 ms and a screen a hair
+    // fast can tell, or just late, sets the pace from there: on a screen at about a multiple of the frame rate the frames stay
+    // so many refreshes apart, none a refresh sooner or later than the rest. Any other leaves the next frame due when it was,
+    // so frames drawn early never add up to more than the frame rate: every third refresh of a 91 Hz screen would at 30 FPS,
+    // and so would a refresh of a 103 or 271 Hz one that only happens to fall at a frame's moment. A frame a whole step late
+    // or more starts the pace again from there.
+    const onTime=late=>late>=-.2 && late<1;
+    nextFrame=(onTime(lag) && onTime(now-drawn-step) || lag>=step?now:nextFrame)+step;
+    drawn=now;
+    const late=held, at=clockAt(now);
     band?.advance(at);
     paint(at);
     if(late && !held)resync();
-    if(at>=total) run(false);
+    if(at>=timeline.total) run(false);
   }
   if(playing)playbackFrame=requestAnimationFrame(tick);
 }
@@ -520,11 +535,22 @@ function activate(value) {
   group=undefined;
 }
 
+// Core has answered the batch lit: the run goes on from where it is. The clock has run no further than where that batch held it,
+// however long the answer took and whether or not a frame was drawn meanwhile; held before the answer or only now, the music
+// joins it at the next frame.
+function settleClock() {
+  if(!playing)return;
+  const late=held;
+  elapsed=clockAt(performance.now());
+  held||=late;
+}
+
 // A batch added while the one before is lit: drafted ahead, but a scene's first turn also redraws the batch on screen, whose
 // fixed lines move to a layer of their own.
 function drafted(page) {
-  if(page.scene.pages.length===2)setName();
-  else upcoming=draftTitle(page);
+  if(page.scene.pages.length!==2)upcoming=draftTitle(page);
+  // (none is on screen yet while the demo arranges a run ahead of its first frame)
+  else if(group)setName();
   return page;
 }
 
@@ -541,13 +567,15 @@ function setView(tall) {
   caption.shader.resources.ink.uniforms.uInkScale=360/paper.height;
   for(const shader of inkShaders)shader.resources.uNames=caption.texture.source;
   upcoming=undefined;
-  if(bg){setName();paint(elapsed);}
+  if(group){setName();paint(elapsed);}
 }
 
 // The scenes, the instruments and the lettering, on Pixi once it has started. What a load made stays, so the load after one
 // that failed makes only what is still missing.
 let started, tuned;
 async function loadParts(tall) {
+  // The demo's stylesheet names the font, which loads here, before a name is written; without it the demo writes on in the
+  // next font. The gift animation page has loaded it by now, and fails its load without it (index.html).
   await document.fonts.load('154px WenKai').catch(()=>{});
   const tiers=Object.keys(lengths).map(Number);
   for(const value of tiers.filter(value=>!scenes[value])){
@@ -568,7 +596,7 @@ async function loadParts(tall) {
   setView(tall);
   // Draw under the loading cover so shader compilation and uploads happen before the first gift.
   for(const value of tiers){
-    activate(value);setName();
+    giftPlayer.begin(value,['月落星河']);giftPlayer.last();
     if(tier===60)paint(4.32); // The crown wave ends before the first firework.
     paint(tier===60?5.25:duration*.67);
   }
@@ -604,30 +632,23 @@ const giftPlayer={
   setVolume(value){master.gain.value=value;},
   // '' draws the starry sky, which only the demo shows; 'light' and 'clear' leave the canvas transparent behind the scene.
   setBackground(name){backdrop=name;},
-  rename(name){soloName=name;},
-  // Redraws the current frame after a change of background or solo name.
+  // Redraws the current frame after a change of background, or of the names of the batch on screen.
   refresh(){bg.visible=!backdrop;upcoming=undefined;setName();paint(elapsed);},
-  // The scene for this tier, with the solo name, or with a timeline arranged batch by batch.
-  show(value,timeline) {
+  // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see
+  // arrange in timeline.js), a single viewer's being a run of one batch: begin starts a timeline of its own, follow puts the
+  // next run on it, batch adds each later batch, turn adds one to the scene playing, last says nothing follows, and drop takes
+  // back a run that failed to start. Each batch's page says when its names are lit.
+  begin(value,names,at) {
     run(false);
     activate(value);
-    test=timeline;
-    parts=test?test.scenes:[{tier,start:0,shown:reveals[tier]+titleTime,end:duration}];
-    if(!test) setName();
-  },
-  // A run arranged batch by batch, as Core picks them for the gift animation page and the demo picks them in its place (see
-  // arrange in timeline.js): begin starts a timeline of its own, follow puts the next run on it, batch adds each later batch,
-  // turn adds one to the scene playing, last says nothing follows, and drop takes back a run that failed to start. Each batch's
-  // page says when its names are lit.
-  begin(value,names,at) {
     arranged=arrange();
-    giftPlayer.show(value,arranged.timeline);
+    timeline=arranged.timeline;
     return arranged.begin(value,names,at);
   },
   follow:(value,names,gap)=>arranged.follow(value,names,gap),
-  batch:(value,names)=>drafted(arranged.batch(value,names)),
-  turn:names=>drafted(arranged.turn(names)),
-  last:tail=>arranged.last(tail),
+  batch(value,names){settleClock();return drafted(arranged.batch(value,names));},
+  turn(names){settleClock();return drafted(arranged.turn(names));},
+  last(tail){settleClock();arranged.last(tail);},
   drop:page=>arranged.drop(page),
   paint,
   play:()=>run(true),

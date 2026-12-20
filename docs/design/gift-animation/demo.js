@@ -3,10 +3,12 @@ const canvas = $('canvas'), screenBox = $('#screen');
 const nickname = () => $('#name').value.trim() || '月落星河';
 const flip = () => playing ? giftPlayer.stop() : giftPlayer.play();
 
+// The single viewer's batch, whose name follows the name box as it is typed.
+let soloNames;
 let sampleAt=0, samples=0, cpu=0;
 // The readouts follow every frame the player draws.
 function showFrame(at,state,begin) {
-  if(test?.gifts) updateMixed(test,at,at<state.group.start || state.idle?null:state.group);
+  if(timeline.gifts) updateMixed(timeline,at,at<state.group.start || state.idle?null:state.group);
   const now=performance.now();
   if(playing){
     if(!sampleAt) sampleAt=now;
@@ -18,9 +20,9 @@ function showFrame(at,state,begin) {
     }
   }
   $('#seek').value=at;
-  $('output').value=at.toFixed(2)+' / '+(test?.total??duration).toFixed(2);
-  if(state){
-    $('#done').textContent=state.thanked+' / '+test.count;
+  $('output').value=at.toFixed(2)+' / '+timeline.total.toFixed(2);
+  if(timeline.count){
+    $('#done').textContent=state.thanked+' / '+timeline.count;
     $('#waiting').textContent=state.waiting+' 人';
     $('#wait').textContent=state.longest.toFixed(1)+' 秒';
     $('#wait').classList.toggle('late',state.longest>30);
@@ -32,31 +34,36 @@ function showRun(on) {
   $('#play').textContent=on?'暂停':'播放';
 }
 
-function choose(value,count=test?.gifts ? 0 : test?.count) {
+function choose(value,count=timeline.gifts ? 0 : timeline.count) {
   const mode=$('[data-mode][aria-pressed=true]').dataset.mode;
-  const mix=count==='mix';
-  // The mixed replay and the same-tier stress test hand the player their batches as Core does.
-  if(mix || count){
-    const run=mix ? mixedShow(lengths,reveals,$('#scenario').value,giftPlayer) : crowdShow(count,value,mode,giftPlayer);
-    Object.assign(test,run);
-  }else giftPlayer.show(value,null);
+  const mix=count==='mix', solo=!mix && !count;
+  // The mixed replay and the same-tier stress test hand the player their batches as Core does; a single viewer is a run of
+  // one batch, which Core's last closes.
+  if(solo){
+    soloNames=[nickname()];
+    giftPlayer.begin(value,soloNames);
+    giftPlayer.last();
+  }else{
+    const run=mix ? mixedShow($('#scenario').value,giftPlayer) : crowdShow(count,value,mode,giftPlayer);
+    Object.assign(timeline,run);
+  }
   $('main').classList.toggle('mixing',mix);
   $('#mix').ariaPressed=String(mix);
   if(mix){
     $('#shuffle').hidden=$('#scenario').value!=='shuffle';
-    setupMixed(test);
+    setupMixed(timeline);
   }
   $('#small').value=count && (count<10 || count===13) ? count : '';
-  $('#seek').max=test?.total??duration;
-  $('#name').hidden=!!test;$('#stop').disabled=!test;
-  $('#who').textContent=test ? '模拟送礼人 · '+test.count+' 人' : '送礼人';
+  $('#seek').max=timeline.total;
+  $('#name').hidden=!solo;$('#stop').disabled=solo;
+  $('#who').textContent=solo ? '送礼人' : '模拟送礼人 · '+timeline.count+' 人';
   $('#points').textContent=scenes[tier].points.toLocaleString('en-US');
   $('#done').textContent='—';$('#waiting').textContent='0 人';
   $('#wait').textContent='0.0 秒';$('#wait').classList.remove('late');
-  const rhythm=test?.interval ? '，每 '+Math.round(test.interval*1000)+' ms 到达 1 人' : '同时到达';
-  const plan=test && (test.smart ? '一场演出 · '+test.groups.length+' 批' : test.groups.length+' 场');
+  const rhythm=timeline.interval ? '，每 '+Math.round(timeline.interval*1000)+' ms 到达 1 人' : '同时到达';
+  const plan=timeline.smart ? '一场演出 · '+timeline.groups.length+' 批' : timeline.groups.length+' 场';
   const rhythmHint=mode==='smart' ? '按人数排版，多批时每 2.5 秒换一批' : mode==='joint' ? '每场最多 10 人' : '每场 1 人';
-  $('#hint').textContent=mix ? '混送演示 · 30 / 40 / 50 / 60 档每批最多 10 / 6 / 3 / 1 人 · 排队仅计已结算，最长等待从首笔送礼算起 · 点击上方单档可退出' : (test ? count+' 人'+rhythm+' · '+plan : '选择人数，模拟当前档位送礼')+
+  $('#hint').textContent=mix ? '混送演示 · 30 / 40 / 50 / 60 档每批最多 10 / 6 / 3 / 1 人 · 排队仅计已结算，最长等待从首笔送礼算起 · 点击上方单档可退出' : (solo ? '选择人数，模拟当前档位送礼' : count+' 人'+rhythm+' · '+plan)+
     ' · '+rhythmHint+' · 测试保留全部昵称，等待超过 30 秒标橙';
   document.querySelectorAll('[data-tier]').forEach(b=>b.ariaPressed=String(+b.dataset.tier===tier));
   document.querySelectorAll('[data-count]').forEach(b=>b.ariaPressed=String(+b.dataset.count===count));
@@ -80,7 +87,6 @@ async function init() {
   // ?thanksSingle=…&thanksJoint=…&blessing=… try other wording; the demo has no controls for it.
   giftPlayer.setWords(Object.fromEntries(params));
   giftPlayer.setBackground(screenBox.className);
-  giftPlayer.rename(nickname());
   await giftPlayer.load(canvas,tall,{
     step:value=>$('#status').textContent=value ? '正在准备 '+value+' 档…' : '正在准备乐器…',
     frame:showFrame,
@@ -117,7 +123,7 @@ async function init() {
   };
   $('#speed').onchange=()=>giftPlayer.setSpeed(Number($('#speed').value));
   $('#seek').oninput=e=>{giftPlayer.stop();giftPlayer.paint(+e.target.value);};
-  $('#name').oninput=()=>{giftPlayer.rename(nickname());giftPlayer.refresh();};
+  $('#name').oninput=()=>{soloNames[0]=nickname();giftPlayer.refresh();};
   $('#sound').onclick=()=>{
     const on=$('#sound').ariaPressed!=='true';
     $('#sound').ariaPressed=String(on);$('#sound').textContent=on?'声音开':'声音关';
@@ -132,7 +138,7 @@ async function init() {
   document.addEventListener('keydown',e=>{
     if(e.target.matches('input,button,select'))return;
     if(e.code==='Space'){e.preventDefault();flip();}
-    if(['ArrowLeft','ArrowRight'].includes(e.code)){giftPlayer.stop();giftPlayer.paint(Math.max(0,Math.min(test?.total??duration,elapsed+(e.code==='ArrowLeft'?-1:1)/fps)));}
+    if(['ArrowLeft','ArrowRight'].includes(e.code)){giftPlayer.stop();giftPlayer.paint(Math.max(0,Math.min(timeline.total,elapsed+(e.code==='ArrowLeft'?-1:1)/fps)));}
   });
 }
 init().catch(e=>{$('#status').textContent='渲染失败 · '+e.message;console.error(e);});

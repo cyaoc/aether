@@ -13,8 +13,9 @@ function openScene(tier,start){
   return {tier,start,hold,shown:start+hold,pages:[]};
 }
 
-// A later batch is lit 2.5 s after the one before, the names before it leaving in the last 0.4 s.
-const turnEvery=2.5, turnFor=.4;
+// A later batch is lit 2.5 s after the one before: it turns in over the last 0.4 s, the names before it scattering into
+// stardust over the 0.55 s before that.
+const turnEvery=2.5, turnFor=.4, scatterFor=.55;
 
 // The rows a batch of this many names takes in portrait: one each up to three, two columns from four.
 const rowsOf=count=>count<=3?count:Math.ceil(count/2);
@@ -103,15 +104,15 @@ function arrange(){
 
 // How far a timeline plays for now. A scene still open has lit its last batch, or will, without Core's answer to it: it plays
 // no further than where that batch's names are still lit, to where they would leave if nothing follows or to where the next
-// batch would turn them, whichever is first. Once the scene is closed the timeline plays to its end.
+// batch would begin to scatter them, whichever is first. Once the scene is closed the timeline plays to its end.
 function playable({scenes,total}){
   const scene=scenes.at(-1);
   if(!scene.open)return total;
-  return Math.min(scene.start+scene.extra+departAt[scene.tier],scene.pages.at(-1).shown+turnEvery-turnFor);
+  return Math.min(scene.start+scene.extra+departAt[scene.tier],scene.pages.at(-1).shown+turnEvery-turnFor-scatterFor);
 }
 
-function mixedProgress(test,at){
-  const {scenes,rounds}=test;
+function mixedProgress(timeline,at){
+  const {scenes,rounds}=timeline;
   const i=Math.max(0,scenes.findLastIndex(s=>s.start<=at));
   const scene=scenes[i], age=at-scene.start;
   const k=Math.max(0,scene.pages.findLastIndex(p=>p.start<=at));
