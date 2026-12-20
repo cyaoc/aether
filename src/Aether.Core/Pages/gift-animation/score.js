@@ -1,5 +1,7 @@
 // 96 BPM. Keep the pulse across arbitrary cuts. Each row voices one bar from the bass up.
 const beat=.625;
+// Seconds of silence after which the next scene starts a phrase of its own instead of keeping the beat.
+const rest=3;
 const tonic=[38,57,66,69];
 const chords=[
   [38,57,64,66],[35,54,62,69],[43,59,66,69],[42,57,62,64],
@@ -8,11 +10,14 @@ const chords=[
   [40,59,62,67],[42,57,64,69],[43,59,66,74],[45,57,62,64]
 ];
 
-function musician(total=Infinity){
-  let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0;
-  return ({tier,start,shown,extra=0,end:until,linked=until<total})=>{
+function musician(){
+  let origin, end=-Infinity, lastPeak=-Infinity, lastTheme=-Infinity, warmth=0, before;
+  return ({tier,start,shown,extra=0,end:until,linked})=>{
+    // A scene played again as it grows starts from where the scene before it left the music.
+    if(before?.start===start)[origin,end,lastPeak,lastTheme,warmth]=before.state;
+    else before={start,state:[origin,end,lastPeak,lastTheme,warmth]};
     // Only a scene with nothing picked behind it cadences.
-    const fresh=start-end>3, closing=!linked;
+    const fresh=start-end>rest, closing=!linked;
     if(fresh){
       origin=start+.12;
       lastTheme=-Infinity;
@@ -77,7 +82,9 @@ function musician(total=Infinity){
       sing(-1,'bell',81,theme?.073:.043,2.47,-.48);
       sing(-.5,'harp',86,.087,2.12,-.14);
       sing(0,'key',69,.268,3.4,.12);
+      // Rings on into a scene that follows: the page holds it until it hears whether one does.
       sing(.035,'cello',50,.141,linked?4.45:2.63,-.14);
+      notes.at(-1).answer=true;
       sing(1.5,'key',66,.19,2.7,-.16);
       sing(2,'harp',64,.149,2.15,.23);
       cue(5.7+extra,'tide',63,.047,2.27,.17);
@@ -199,64 +206,114 @@ async function loadInstruments(){
   instruments.embers=[{bank:tail,key:60,offset:0}];
 }
 
-// Start sources on the audio clock. Seeking into a note resumes its decay, never its attack.
+// What tells a note from the others of its scene, whatever its length.
+const noteId=n=>[n.at,n.part,n.key,n.gain,n.pan].join();
+
+// The notes of `after` begun before `heard` that ring for another length than the same notes of `before`.
+function regrown(before,after,heard){
+  const was=new Map(before.map(n=>[noteId(n),n.length]));
+  return after.filter(n=>n.at<heard && was.has(noteId(n)) && was.get(noteId(n))!==n.length);
+}
+
+// Start sources on the audio clock. Seeking into a note resumes its decay, never its attack. A note handed over again while it
+// sounds keeps its source and rings to the end of its new length instead (the last stop() is the one that counts).
 function perform(ctx,output,notes,zero,speed,offset,voices){
-  for(const {at,part,key,gain,length,pan} of notes){
+  for(const note of notes){
+    const {at,part,key,gain,length}=note;
     const age=Math.max(0,offset-at);
     if(age>=length)continue;
     const sample=instruments[part].reduce((a,b)=>Math.abs(a.key-key)<Math.abs(b.key-key)?a:b);
     const pitch=2**((key-sample.key)/12), span=Math.min(length,4.94/pitch);
     if(age>=span)continue;
     const when=zero+Math.max(offset,at)/speed, end=zero+(at+span)/speed;
-    const release=Math.min(span*.57,1.32);
-    const source=ctx.createBufferSource(), volume=ctx.createGain();
-    source.buffer=sample.bank;
-    source.playbackRate.value=pitch*speed;
+    const release=Math.min(span*.57,1.32), id=noteId(note);
+    if(!voices.has(id)){
+      const sounding=voice(ctx,output,note.pan);
+      sounding.source.buffer=sample.bank;
+      sounding.source.playbackRate.value=pitch*speed;
+      sounding.source.start(when,sample.offset+age*pitch);
+      sounding.source.onended=()=>voices.delete(id);
+      voices.set(id,sounding);
+    }
+    const {source,volume}=voices.get(id);
+    volume.gain.cancelScheduledValues(when);
     volume.gain.setValueAtTime(gain*Math.min(1,(span-age)/release),when);
     if(end-release/speed>when)volume.gain.setValueAtTime(gain,end-release/speed);
     volume.gain.linearRampToValueAtTime(0,end);
-    source.connect(volume);
-    if(pan){
-      const position=ctx.createStereoPanner();
-      position.pan.value=pan;
-      volume.connect(position).connect(output);
-    }else volume.connect(output);
-    source.start(when,sample.offset+age*pitch);
     source.stop(end);
-    voices.add(source);
-    source.onended=()=>voices.delete(source);
   }
 }
 
-// A seek rebuilds musical state, but only schedules notes still ringing at the cursor.
-function concert(ctx,groups,total,offset=0,speed=1){
-  const output=ctx.createGain(), voices=new Set(), enter=musician(total);
-  const now=ctx.currentTime, zero=now-offset/speed, finish=zero+total/speed;
-  output.connect(ctx.destination);
+// A source through its own gain, and panned unless it plays in the middle, into the output.
+function voice(ctx,output,pan){
+  const source=ctx.createBufferSource(), volume=ctx.createGain();
+  source.connect(volume);
+  if(pan){
+    const position=ctx.createStereoPanner();
+    position.pan.value=pan;
+    volume.connect(position).connect(output);
+  }else volume.connect(output);
+  return {source,volume};
+}
+
+// A seek rebuilds musical state, but only schedules notes still ringing at the cursor. A scene still open, its last batch
+// not known to be the last, is played up to where that batch is lit and again from there as it grows (#450). The runs before
+// the one at the cursor have ended, and their music with them: their scenes only rebuild the state, and no note of theirs is
+// scheduled, however long it would ring.
+function concert(ctx,groups,{offset=0,speed=1,destination=ctx.destination}={}){
+  const output=ctx.createGain(), voices=new Map(), enter=musician();
+  const now=ctx.currentTime, zero=now-offset/speed;
+  const first=groups.findLastIndex(group=>group.opening && group.start<=offset);
+  let finish=zero+groups.at(-1).end/speed, fadeAt;
+  output.connect(destination);
   output.gain.setValueAtTime(0,now);
-  const fadeAt=Math.max(now,finish-.74/speed), level=Math.min(1,(finish-now)*speed/.74);
-  const attackEnd=Math.min(now+.014,(now+finish)/2);
+  const level=Math.min(1,(finish-now)*speed/.74), attackEnd=Math.min(now+.014,(now+finish)/2);
   output.gain.linearRampToValueAtTime(level,attackEnd);
-  if(fadeAt>attackEnd)output.gain.setValueAtTime(1,fadeAt);
-  output.gain.linearRampToValueAtTime(0,finish);
-  let next=0;
+  // shortcut: a run growing in its last .74 s keeps its fade; Core answers each lit batch long before that.
+  function fadeOut(){
+    finish=zero+groups.at(-1).end/speed;
+    fadeAt=Math.max(now,finish-.74/speed);
+    if(fadeAt>attackEnd)output.gain.setValueAtTime(1,fadeAt);
+    output.gain.linearRampToValueAtTime(0,finish);
+  }
+  fadeOut();
+  let index=-1, notes, shape, heard;
   // Queue attacks just ahead of the next frame, still on the original audio clock.
   function advance(at){
-    while(next<groups.length && groups[next].start<=at+.15*speed){
-      const group=groups[next++];
-      const notes=enter({...group,linked:group.linked??groups[next]?.start-group.end<.001});
-      perform(ctx,output,notes,zero,speed,Math.max(offset,(ctx.currentTime-zero)*speed),voices);
+    if(zero+groups.at(-1).end/speed!==finish){
+      output.gain.cancelScheduledValues(fadeAt);
+      fadeOut();
+    }
+    const ahead=at+.15*speed;
+    for(let i=Math.max(index,0);i<groups.length && groups[i].start<=ahead;i++){
+      const group=groups[i], cursor=Math.max(offset,(ctx.currentTime-zero)*speed);
+      // A scene changes shape as it grows, or as it links to the next one, which a 星愿之树 does without growing.
+      const form=group.end+(group.linked?' linked':'');
+      if(i!==index || form!==shape){
+        const before=i===index?notes:[];
+        if(i!==index)heard=-Infinity;
+        index=i;shape=form;
+        notes=enter({...group,linked:group.linked??groups[i+1]?.start-group.end<.001});
+        // The notes begun before the answer, which a 星愿之树 linked to the next scene lets ring past its end, ring to their new length.
+        perform(ctx,output,regrown(before,notes,heard),zero,speed,cursor,voices);
+      }
+      if(i<first)continue;
+      // What follows the batch lit last is known once the page is answered: until then an open scene plays as if it closes, up to
+      // the lit moment, and the note shaped by the answer to its first batch waits.
+      const asked=group.open && group.pages.length===1 ? notes.find(n=>n.answer)?.at??Infinity : Infinity;
+      const until=group.open?Math.min(asked,group.pages.at(-1).shown):Infinity;
+      perform(ctx,output,notes.filter(n=>n.at>=heard && n.at<until),zero,speed,cursor,voices);
+      heard=until;
     }
   }
   advance(offset);
   return {
     advance,
-    time:()=> (ctx.currentTime-zero)*speed,
     stop(){
       const t=ctx.currentTime;
       output.gain.cancelAndHoldAtTime(t);
       output.gain.linearRampToValueAtTime(0,t+.015);
-      for(const source of voices)source.stop(t+.016);
+      for(const {source} of voices.values())source.stop(t+.016);
     }
   };
 }

@@ -399,6 +399,39 @@ public sealed class DesktopPetPageTests
         Assert.False(InPk(await reopened.NextAsync("state")));
     }
 
+    // A PK's 10 minutes run out at 600 s, their check held up (#436), and 甲, who gave at 598 s, gives again at 601.5 s, after his
+    // round was due to end, in a frame with a danmaku behind the gift. Amid that frame the gift ends his round, not the PK, whose
+    // quiet comes to no end before the frame is all in: the 桌宠页 is told the danmaku while the PK is on, and then that it is over.
+    [Fact]
+    public async Task A_gift_past_its_rounds_window_leaves_the_pk_to_the_end_of_its_frame()
+    {
+        await using var h = new WatchHarness();
+        // No heartbeat is answered: a frame with the answer, ending after 600 s, would end the PK before 甲's gift is received.
+        h.Server.ReplyToHeartbeats = false;
+        var (updates, pet) = await DesktopPetEvents.WatchAsync(h);
+        await h.PushAndSyncAsync(updates, Pk("PK_BATTLE_START_NEW"));
+        Assert.True(InPk(await pet.NextAsync("state")));
+        // Closed while the clock jumps: a write to it still in flight would outlast its 5-second timeout and drop the page.
+        pet.Dispose();
+        await h.AdvanceAsync(updates, TimeSpan.FromSeconds(598));
+        await h.PushAndSyncAsync(updates, BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a1"));
+        // A quiet timer is made unarmed: held, the PK's check at 600 s and that of 甲's round at 601 s wait to be posted.
+        h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
+        h.Time.Advance(TimeSpan.FromMilliseconds(3500));
+        using var reopened = await DesktopPetEvents.OpenAsync(h);
+        Assert.True(InPk(await reopened.NextAsync("state")));
+        await h.Server.PushRoomMessagesAsync(BlindGiftFixture.Ordinary(uid: 10001, nickname: "甲", tid: "a2"),
+            """{"cmd":"DANMU_MSG","info":[[],"来了",[30003,"观众"]]}""");
+        var ended = await h.PushAndCollectAsync(updates);
+
+        Assert.Equal(10001, Assert.Single(ended.OfType<GiftRoundEnded>()).Uid);
+        List<string> told = [];
+        while (await reopened.NextAsync() is var (name, data) && !(name == DesktopPet.Danmaku && data.GetProperty("uid").GetInt64() == 0))
+            if (name == DesktopPet.Danmaku) told.Add("danmaku");
+            else if (name == "state") told.Add(InPk(data) ? "pk" : "no pk");
+        Assert.Equal(["danmaku", "no pk"], told);
+    }
+
     private static string Pk(string command) => $$"""{"cmd":"{{command}}"}""";
 
     private static bool InPk(JsonElement state) => state.GetProperty("pk").GetBoolean();

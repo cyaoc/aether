@@ -26,6 +26,22 @@ internal sealed class ChromeBrowser : IAsyncDisposable
         return browser;
     }
 
+    /// <summary>On the video page: viewer 10001's video test-played, muted and on a loop, which lifts the headless browser's
+    /// autoplay gate and keeps the short fixture playing, once it plays; one that is skipped, or any other playback's turn
+    /// before it, fails here.</summary>
+    public async Task<SourcePlayback> PlayVideoAsync(WatchHarness h, IAsyncEnumerator<WebServiceUpdate> updates)
+    {
+        await EvaluateAsync("document.querySelector('video').muted=true;document.querySelector('video').loop=true;true");
+        await h.Client.WebService.TestPlayWelcomeAsync(10001);
+        var video = await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Playing, PlaybackState.Skipped);
+        Assert.Equal((PlaybackState.Playing, true, PlaybackSource.Welcome), (video.State, video.IsTest, video.Source));
+        await WaitAsync("document.querySelector('video').style.visibility==='visible' && !document.querySelector('video').paused");
+        return video;
+    }
+
+    /// <summary>From now on the page gets nothing it asks for at an address like one of these, and everything else.</summary>
+    public Task BlockAsync(params string[] addresses) => CommandAsync("Network.setBlockedURLs", new { urls = addresses });
+
     /// <summary>Loads the animation runtime into window.animationModule and runs <paramref name="afterFrame"/>, with scene,
     /// t and context in scope, after every frame of one animation.</summary>
     public async Task WatchFramesAsync(string animation, string afterFrame, string onCreate = "")
@@ -45,6 +61,32 @@ internal sealed class ChromeBrowser : IAsyncDisposable
             })()
             """);
     }
+
+    /// <summary>A mouse click: a streaming software lets a page play sound unasked, and headless Chrome only once it is touched.</summary>
+    public async Task ClickAsync()
+    {
+        foreach (var type in new[] { "mousePressed", "mouseReleased" })
+            await CommandAsync("Input.dispatchMouseEvent", new { type, x = 10, y = 10, button = "left", clickCount = 1 });
+    }
+
+    /// <summary>What a page reports for the animation playing as its canvas loses the WebGL context (video/lib/context-loss.js).</summary>
+    public const string ContextLost = "推流软件丢失了 WebGL 上下文，动画没有播完";
+
+    /// <summary>Takes the WebGL context of the page's canvas away, as a browser may at any time; the page has been told.</summary>
+    public Task LoseContextAsync() =>
+        ContextAsync("(window.contextLoss=canvas.getContext('webgl2').getExtension('WEBGL_lose_context')).loseContext()", "webglcontextlost");
+
+    /// <summary>Gives the page's canvas the WebGL context back that <see cref="LoseContextAsync"/> took; the page has been told.</summary>
+    public Task RestoreContextAsync() => ContextAsync("contextLoss.restoreContext()", "webglcontextrestored");
+
+    private Task<JsonElement> ContextAsync(string change, string told) => EvaluateAsync($$"""
+        (async()=>{
+          const canvas=document.querySelector('canvas'), heard=new Promise(resolve=>canvas.addEventListener('{{told}}',resolve,{once:true}));
+          {{change}};
+          await heard;
+          return true;
+        })()
+        """);
 
     public async Task OpenAsync(string directory, string url, int width = 1920, int height = 1080)
     {

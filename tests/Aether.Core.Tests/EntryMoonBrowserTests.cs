@@ -17,9 +17,7 @@ public sealed class EntryMoonBrowserTests
         await using var updates=h.Client.WebService.GetUpdatesAsync(h.Stop.Token).GetAsyncEnumerator(h.Stop.Token);
         Assert.True(await updates.MoveNextAsync());
         await h.Client.WebService.TestPlayEntryAsync(EntryTier.Parse(60)!.Value,"柚子不酸");
-        do { Assert.True(await updates.MoveNextAsync()); }
-        while(updates.Current is not SourcePlayback {State:PlaybackState.Completed or PlaybackState.Failed});
-        Assert.Equal(PlaybackState.Completed,((SourcePlayback)updates.Current).State);
+        Assert.Equal(PlaybackState.Completed, (await WatchHarness.NextPlaybackAsync(updates, PlaybackState.Completed, PlaybackState.Failed)).State);
         Assert.True((await browser.EvaluateAsync("tail.t===9064 && tail.hero===0 && tail.day===0 && tail.bar===0 && !tail.night && !tail.whole")).GetBoolean(),(await browser.EvaluateAsync("JSON.stringify(tail)")).GetString());
         Assert.Equal("hidden",(await browser.EvaluateAsync("document.querySelector('canvas').style.visibility")).GetString());
         Assert.True((await browser.EvaluateAsync("soundStarts.length===soundCues.length && soundCues.every(c=>soundStarts.some(s=>s.buffer===c.buffer))")).GetBoolean(),(await browser.EvaluateAsync("JSON.stringify({started:soundStarts.length,expected:soundCues.length})")).GetString());

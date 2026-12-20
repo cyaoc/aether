@@ -53,10 +53,7 @@ function relayGifts(){
   return gifts;
 }
 
-// Seconds a linked scene holds its names before the stardust takes over.
-const extraTime={30:1.3,40:1,50:.5,60:0};
-
-function audition(lengths,reveals,mode){
+function audition(mode){
   if(mode==='original')return mixedGifts();
   if(mode==='relay')return relayGifts();
   const order=mode==='peaks'?[60,60,60,30]:mode==='pause'?[40,50,30,60]:[30,40,50,60,30];
@@ -65,94 +62,64 @@ function audition(lengths,reveals,mode){
     [order[i],order[j]]=[order[j],order[i]];
   }
   const cost={30:100,40:500,50:2000,60:10000}, gaps=mode==='pause'?[,1.2,5]:[];
-  // A round joins the run only when it has settled before the names in front of it are lit.
-  let start=3, ready=3, lit, turns=0;
+  // A round joins the run only when it has settled before the names in front of it are lit: half a second before, on the
+  // timeline these rounds arrange, one a batch; after a gap, as that long after the run has ended.
+  const run=arrange();
+  let page;
   return order.map((tier,i)=>{
-    const last=order[i-1], gap=gaps[i];
-    if(i && gap==null && tier===last && tier!==60){
-      ready=lit-.5;lit+=2.5;turns++;
-    }else{
-      if(i){
-        const tail=gap==null?extraTime[last]:turns?2:0;
-        ready=gap==null?lit-.5:start+lengths[last]+turns*2.5+tail+gap;
-        start=gap==null?start+lengths[last]+turns*2.5+tail:ready;
-      }
-      lit=start+reveals[tier]+1.23;turns=0;
+    const name=['听风','小满','雾岛','晴川','夏茶'][i], gap=gaps[i];
+    let ready=3;
+    if(i && gap==null)ready=page.shown-.5;
+    else if(i){
+      run.last();
+      ready=run.timeline.total+gap;
     }
-    return {at:ready-3,uid:i+1,name:['听风','小满','雾岛','晴川','夏茶'][i],
-      gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
+    page=!i ? run.begin(tier,[name],ready) : gap==null ? run.batch(tier,[name]) : run.follow(tier,[name],gap);
+    return {at:ready-3,uid:i+1,name,gift:{30:'玫瑰',40:'月光',50:'鲸歌',60:'星愿'}[tier],qty:1,spend:cost[tier]};
   });
 }
 
-function mixedShow(lengths,reveals,mode='original'){
-  const gifts=audition(lengths,reveals,mode), rounds=settle(gifts), pending=rounds.slice(), scenes=[], groups=[];
+// Plays Core for the player: hands it each batch the moment the one before is lit, and once a run has closed, opens the next
+// with the rounds settled after it, on the same timeline. The player is giftPlayer, or in check.mjs the arrangement alone.
+function mixedShow(mode,player){
+  const gifts=audition(mode), rounds=settle(gifts), pending=rounds.slice();
+  // Core's GiftTier.BatchLimit.
   const cap={30:10,40:6,50:3,60:1};
   // The next batch is chosen the moment the current one is lit, from the rounds settled by then.
   function pick(at){
     const ready=pending.filter(r=>r.ready<=at);
     if(!ready.length)return;
     const oldest=ready[0], highest=Math.max(...ready.map(r=>r.tier));
+    // 15 s is Core's GiftAnimation.LongWait.
     const aged=at-oldest.ready>=15 && oldest.tier<highest;
     const tier=aged?oldest.tier:highest;
     const batch=ready.filter(r=>r.tier===tier).slice(0,cap[tier]);
     for(const r of batch)pending.splice(pending.indexOf(r),1);
     return {tier,batch,picked:at,reason:aged?'久候优先':ready.some(r=>r.tier<tier)?'高档优先':'按序致谢'};
   }
-  let free=0, next;
-  while(next || pending.length){
-    const start=next?free:Math.max(free,pending[0].ready);
-    next??=pick(start);
-    const {tier}=next, hold=reveals[tier]+1.23;
-    const scene={tier,start,hold,shown:start+hold,pages:[]};
-    for(let shown=scene.shown;;shown+=2.5){
-      const first=scene.pages.reduce((n,p)=>n+p.names.length,0);
-      const page={tier,scene,first,shown,start:first?shown-.4:start,picked:next.picked,
-        reason:first?'同档换批':next.reason,names:next.batch.map(r=>r.name)};
-      for(const r of next.batch)r.shown=shown;
-      scene.pages.push(page);
-      groups.push(page);
-      next=pick(shown);
-      // The tree always plays whole. The other scenes stay and turn the page.
-      if(!next || next.tier!==tier || tier===60)break;
+  const names=next=>next.batch.map(r=>r.name);
+  let page;
+  while(pending.length){
+    const free=page?.scene.end??0, start=Math.max(free,pending[0].ready);
+    let next=pick(start);
+    page=page ? player.follow(next.tier,names(next),start-free) : player.begin(next.tier,names(next),start);
+    for(;;){
+      Object.assign(page,{picked:next.picked,reason:page.first?'同档换批':next.reason});
+      for(const r of next.batch)r.shown=page.shown;
+      next=pick(page.shown);
+      if(!next)break;
+      page=player.batch(next.tier,names(next));
     }
-    const last=scene.pages.at(-1), people=last.first+last.names.length;
-    scene.linked=!!next;
-    // A lone name leaves as in the solo. Several names stay as long as the last smart page.
-    const tail=next?extraTime[tier]:people===1?0:last.names.length<=6?2:1.25;
-    scene.extra=last.shown-scene.shown+tail;
-    scene.end=free=start+lengths[tier]+scene.extra;
-    scenes.push(scene);
+    player.last();
   }
-  return {mixed:true,gifts,rounds,scenes,groups,count:rounds.length,total:free};
-}
-
-function mixedProgress(test,at){
-  const {scenes,rounds}=test;
-  const i=Math.max(0,scenes.findLastIndex(s=>s.start<=at));
-  const scene=scenes[i], age=at-scene.start;
-  const k=Math.max(0,scene.pages.findLastIndex(p=>p.start<=at));
-  const group=scene.pages[k], later=scene.pages[k+1];
-  const drift=Math.min(scene.extra,Math.max(0,age-scene.hold));
-  const local=Math.min(scene.end-scene.start,Math.max(0,age))-drift;
-  let thanked=0,waiting=0,longest=0;
-  for(const r of rounds){
-    if(r.first>at) continue;
-    if(at>=r.shown) thanked++;
-    else if(at>=r.ready) waiting++;
-    longest=Math.max(longest,Math.min(at,r.shown)-r.first);
-  }
-  // Only a scene picked while the last one was lit gathers from its stardust. Any other opens on its own.
-  const phase=scene.linked && scene.end-at<1.7 ? at-scene.end : scenes[i-1]?.linked?age:10;
-  const idle=at<scene.start || at>=scene.end && i+1<scenes.length;
-  return {group,local,drift,phase,idle,thanked,waiting,longest,
-    turn:k?at-group.start:10,until:later?later.start-at:Infinity};
+  return {gifts,rounds,count:rounds.length};
 }
 
 function setupMixed(show){
   $('#stops').replaceChildren(...show.groups.map(g=>{
     const button=document.createElement('button');
     button.innerHTML='<span>'+g.start.toFixed(1)+'s</span><b>'+g.tier+' 档 · '+g.names.length+' 人</b><span>'+g.reason+'</span>';
-    button.onclick=()=>{paint(g.start);run(true);};
+    button.onclick=()=>{giftPlayer.paint(g.start);giftPlayer.play();};
     return button;
   }));
   $('#receipts').replaceChildren(...show.gifts.slice().reverse().map(g=>{

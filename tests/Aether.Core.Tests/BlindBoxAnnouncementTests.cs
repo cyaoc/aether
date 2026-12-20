@@ -138,6 +138,77 @@ public sealed class BlindBoxAnnouncementTests
         await AssertNoSendAsync(sent);
     }
 
+    // One frame carries two of a viewer's 盲盒 with a danmaku between them (#436), and the room connection, behind, gets to it
+    // three seconds after it was received. Quiet by then, the 一轮盲盒 is still queued only once the whole frame is in, after the
+    // danmaku, so no send's turn finds it with the first box alone.
+    [Fact]
+    public async Task Boxes_of_one_frame_handled_late_are_one_round_queued_once_the_whole_frame_is_in()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync(includeSendQueueUpdates: true);
+        var first = Gift(h.Time.GetUtcNow());
+        await h.PushHeldAsync(first, TimeSpan.FromSeconds(3), first, """{"cmd":"DANMU_MSG","info":[[],"中间",[0,"观众"]]}""", Gift(h.Time.GetUtcNow()));
+        Assert.Equal("中间", Assert.IsType<Danmaku>(await h.NextAsync(updates)).Content);
+        var queued = Assert.IsType<SendQueueUpdate>(await h.NextAsync(updates));
+        Assert.Equal((SendQueueItemKind.BlindBoxAnnouncement, SendQueueItemState.Queued), (queued.Kind, queued.State));
+        AssertAnnouncement(await NextSendAsync(sent), "本次投入100电池 亏70电池");
+    }
+
+    // Two frames of 盲盒 (#436): 甲 and 乙 send one each at 0 s, and another each in a frame received at 2.9 s, which the room
+    // connection, behind, handles with a pause of 200 ms between the two. 乙's 一轮盲盒 is quiet by 3 s only by when its check
+    // came due: nothing is queued until the frame is all in, and each viewer's two boxes are one announcement.
+    [Fact]
+    public async Task Boxes_of_a_frame_received_within_three_seconds_join_their_rounds_however_late_they_are_handled()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync(includeSendQueueUpdates: true);
+        string[] Frame() => [Gift(h.Time.GetUtcNow()), Gift(h.Time.GetUtcNow(), uid: 20002, spend: 6000)];
+        await h.Server.PushRoomMessagesAsync(Frame());
+        await h.PushAndSyncAsync(updates);
+        h.Time.Advance(TimeSpan.FromMilliseconds(2900));
+        var second = Frame();
+        await h.PushHeldAsync(second[1], TimeSpan.FromMilliseconds(200), second);
+        await h.PushAndSyncAsync(updates);
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        var first = await NextSendAsync(sent);
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1));
+        h.Time.Advance(TimeSpan.FromSeconds(1));
+        // Both quiet at the same moment, either may be queued first.
+        Assert.Equal([("10001", "本次投入100电池 亏70电池"), ("20002", "本次投入120电池 亏90电池")],
+            new[] { first, await NextSendAsync(sent) }.Select(form => (form["reply_mid"], form["msg"])).Order());
+    }
+
+    // A 盲盒播报 waits out the send interval (#436), and meanwhile a frame brings two more of its viewer's boxes, which the room
+    // connection, behind, handles with the announcement's turn coming between them. It takes its boxes only once the frame is
+    // all in, and sends all three at once.
+    [Fact]
+    public async Task An_announcement_whose_turn_comes_amid_a_frame_takes_its_boxes_once_the_frame_is_all_in()
+    {
+        await using var h = new WatchHarness();
+        await h.LoginAsync();
+        Settings.Save(h.DataDirectory, new Dictionary<string, string> { ["send.interval_seconds"] = "5" });
+        var sent = CaptureSends(h);
+        await using var updates = await h.WatchConnectedAsync();
+        await DanmakuAsync(h, updates, uid: 20002);
+        await NextSendAsync(sent);
+        await h.WaitForLogAsync("发送弹幕成功：回复");
+        await h.PushAndSyncAsync(updates, Gift(h.Time.GetUtcNow()));
+        h.Time.Advance(TimeSpan.FromSeconds(3));
+        await h.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
+        string[] frame = [Gift(h.Time.GetUtcNow()), Gift(h.Time.GetUtcNow())];
+        await h.PushHeldAsync(frame[1], () =>
+        {
+            h.Time.Advance(TimeSpan.FromSeconds(2));
+            // Its turn: taken amid the frame, or put off until the frame is all in.
+            return Eventually.TrueAsync(() => h.Logger.Entries.Any(e => e.Message.Contains("开始发送：播报") || e.Message.Contains("处理完再播报")));
+        }, frame);
+        AssertAnnouncement(await NextSendAsync(sent), "本次投入150电池 亏105电池");
+    }
+
     [Theory]
     [InlineData(5000, 6000, "本次投入50电池 赚10电池")]
     [InlineData(5000, 5000, "本次投入50电池 不赚不亏")]
@@ -546,6 +617,9 @@ public sealed class BlindBoxAnnouncementTests
     {
         await using var h = new WatchHarness();
         await h.LoginAsync();
+        // Should a frame's end have queued it first, its send never comes back, and the room connection's end still drops it.
+        CaptureSends(h);
+        HoldSends(h, attempt: 1);
         await using (var updates = await h.WatchConnectedAsync())
         {
             await h.PushAndSyncAsync(updates, Gift(h.Time.GetUtcNow()));
@@ -553,10 +627,13 @@ public sealed class BlindBoxAnnouncementTests
             h.Time.HoldCallbacksFor = Timeout.InfiniteTimeSpan;
             h.Time.Advance(TimeSpan.FromSeconds(3));
         }
+        // A frame that ended after the window was over may have queued it already; the check posted from here on queues nothing.
+        var ended = h.Logger.Entries.Count;
         h.Time.HoldCallbacksFor = null;
         h.Time.RunHeldCallbacks();
         await h.Client.IdleAsync();
-        Assert.DoesNotContain(h.Logger.Entries, e => e.Message.Contains("盲盒播报] 进队") || e.Level == LogLevel.Error);
+        Assert.DoesNotContain(h.Logger.Entries.Skip(ended), e => e.Message.Contains("盲盒播报] 进队"));
+        Assert.DoesNotContain(h.Logger.Entries, e => e.Level == LogLevel.Error);
         Assert.Contains(h.Logger.Entries, e => e.Message.Contains("直播间连接结束，发送队列丢掉 1 条待发弹幕"));
     }
 

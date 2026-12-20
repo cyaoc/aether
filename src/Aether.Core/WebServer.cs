@@ -67,15 +67,38 @@ internal sealed class WebServer
         finally { await Region.Run(s => s.Stopped(stopping)).ConfigureAwait(false); }
     }
 
-    /// <summary>Sends <paramref name="message"/> to every streaming software on <paramref name="page"/>, and counts those it
-    /// reached.</summary>
-    public Task<int> BroadcastAsync(WebPage page, SseEvent message, CancellationToken token) =>
-        BroadcastFrameAsync(Frame(message), token, page);
+    /// <summary>Sends <paramref name="message"/> to every streaming software on <paramref name="page"/>, or to those
+    /// <paramref name="pick"/> picks in the step that reads them, and counts those it reached.</summary>
+    public Task<int> BroadcastAsync(WebPage page, SseEvent message, CancellationToken token, Func<WebService, Connection[]>? pick = null) =>
+        BroadcastFrameAsync(Frame(message), token, page, pick);
 
     /// <summary>Whether a page's report comes from a page of this service: a browser names the site it posts from, and another
     /// site's page must not end what plays here.</summary>
     public bool FromItsPage(HttpListenerRequest request) =>
         request.Headers["Origin"] is not { } origin || origin == new Uri(Status.Origin).GetLeftPart(UriPartial.Authority);
+
+    /// <summary>The longest reason a page's report may give for a failure, in characters; the pages cut theirs to it.</summary>
+    public const int ReasonLength = 300;
+
+    /// <summary>A page's JSON report, read as outside input: null, with the response's status set, when it does not come from a page
+    /// of this service or is not JSON of at most 4096 bytes.</summary>
+    public async Task<T?> ReadReportAsync<T>(HttpListenerRequest request, HttpListenerResponse response, CancellationToken token) where T : class
+    {
+        if (!FromItsPage(request)) { response.StatusCode = 403; return null; }
+        if (!request.HasEntityBody || request.ContentLength64 > 4096
+            || request.ContentType?.Split(';')[0] != "application/json") { response.StatusCode = 400; return null; }
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5), Time);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+            var body = new byte[4097];
+            var length = await request.InputStream.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, timeout.Token);
+            if (length <= 4096 && JsonSerializer.Deserialize<T>(body.AsSpan(0, length), Json) is { } report) return report;
+        }
+        catch (JsonException) { }
+        response.StatusCode = 400;
+        return null;
+    }
 
     /// <summary>The request path is outside input: anything that resolves outside Pages counts as a missing file.</summary>
     internal static string? PagesFile(string path)
@@ -95,9 +118,9 @@ internal sealed class WebServer
     private static string Frame(SseEvent message) =>
         (message.Name is null ? "" : "event: " + message.Name + "\n") + "data: " + JsonSerializer.Serialize(message.Data, Json) + "\n\n";
 
-    private async Task<int> BroadcastFrameAsync(string text, CancellationToken token, WebPage? page = null)
+    private async Task<int> BroadcastFrameAsync(string text, CancellationToken token, WebPage? page = null, Func<WebService, Connection[]>? pick = null)
     {
-        var targets = await Region.Run(s => s.Connected(page));
+        var targets = await Region.Run(s => pick?.Invoke(s) ?? s.Connected(page));
         var results = await Task.WhenAll(targets.Select(connection => SendAsync(connection, text, token)));
         return results.Count(sent => sent);
     }

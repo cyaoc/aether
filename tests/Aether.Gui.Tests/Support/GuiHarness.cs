@@ -189,6 +189,10 @@ internal sealed class GuiHarness : IDisposable
     public static void AssertFits(ScrollViewer viewer) =>
         Assert.True(viewer.Extent.Height <= viewer.Viewport.Height, $"{viewer.Extent.Height} tall in {viewer.Viewport.Height}");
 
+    /// <summary>All of a settings page's body shows without scrolling.</summary>
+    public static void AssertBodyFits(SettingsPage page) =>
+        AssertFits(FindVisual<Grid>(page, "PART_BodyLayout").Children.OfType<ScrollViewer>().Single());
+
     public static T FindVisual<T>(Visual parent, string name) where T : Control =>
         parent.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
@@ -266,6 +270,20 @@ internal sealed class GuiHarness : IDisposable
             Dispatcher.UIThread.RunJobs();
         }
     }
+
+    /// <summary>The main window over a data directory whose web service has a port of its own.</summary>
+    public static Task OnMainWindow(Func<GuiHarness, MainWindowViewModel, MainWindow, Task> check) => HeadlessApp.Session.Dispatch(async () =>
+    {
+        using var h = new GuiHarness();
+        await h.SaveCredentialAsync();
+        h.SaveSettings();
+        var vm = h.CreateViewModel();
+        var window = new MainWindow(h.DataDirectory) { DataContext = vm };
+        window.Show();
+        try { await check(h, vm, window); }
+        finally { await vm.ShutdownAsync(); window.Close(); Flush(); }
+        return true;
+    }, TestContext.Current.CancellationToken);
 
     public void Dispose()
     {

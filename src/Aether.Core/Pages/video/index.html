@@ -65,6 +65,7 @@ events.onmessage = async event => {
     await video.play();
     if (active === item) video.style.visibility = 'visible';
   } catch (error) {
+    // Core's WebServer.ReasonLength.
     if (active === item) finish(item, false, String(error.message).slice(0, 300));
   }
 };

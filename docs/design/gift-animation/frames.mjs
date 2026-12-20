@@ -1,0 +1,62 @@
+// node docs/design/gift-animation/frames.mjs [--write]
+// Plays the demo on a fake clock (frames-probe.js) through its own controls, hashes the canvas with readPixels at fixed moments
+// and compares the hashes with frames.txt; --write saves them there instead. macOS with Chrome, like check.mjs --browser.
+import assert from 'node:assert/strict';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+const driver=fileURLToPath(new URL('../desktop-pet/tools/cdp-eval.mjs',import.meta.url));
+const page=new URL('index.html',import.meta.url).href;
+const baseline=new URL('frames.txt',import.meta.url);
+const clock=readFileSync(new URL('frames-probe.js',import.meta.url),'utf8');
+const probe=`(async()=>{
+  await advanceUntil(()=>!document.getElementById('status'));
+  const canvas=document.querySelector('canvas');
+  const click=selector=>document.querySelector(selector).click();
+  const pick=(selector,value)=>{
+    const control=document.querySelector(selector);
+    control.value=value;
+    control.dispatchEvent(new Event('change'));
+  };
+  const lines=[];
+  // Choosing a show starts it at 0; one tick then lands on each moment, in order.
+  const record=(key,moments)=>{
+    let head=0;
+    for(const [label,at] of moments.sort((a,b)=>a[1]-b[1])){
+      advanceClock((at-head)*1000);
+      head=at;
+      lines.push([key,label,at.toFixed(3),frameHash(canvas)].join(' '));
+    }
+  };
+  for(const view of ['wide','tall'])for(const bg of ['','light','clear']){
+    click('[data-view='+view+']');
+    click('[data-bg="'+bg+'"]');
+    const key=view+' '+(bg||'stars');
+    for(const tier of [30,40,50,60]){
+      click('[data-tier="'+tier+'"]');
+      record(key+' solo-'+tier,soloMoments(tier));
+    }
+    click('[data-tier="30"]');
+    pick('#small','13');
+    record(key+' smart-13',sceneMoments(timeline.scenes[0],smartLabel));
+    for(const scenario of ['original','relay']){
+      pick('#scenario',scenario);
+      record(key+' '+scenario,mixedMoments());
+    }
+  }
+  return lines;
+})().catch(e=>e.stack)`;
+
+const lines=JSON.parse(execFileSync(process.execPath,[driver,page,'0',probe,clock],{encoding:'utf8'}));
+assert(Array.isArray(lines),lines);
+if(process.argv.includes('--write')){
+  writeFileSync(baseline,lines.join('\n')+'\n');
+}else{
+  const saved=readFileSync(baseline,'utf8').trimEnd().split('\n');
+  const removed=saved.filter(line=>!lines.includes(line)), added=lines.filter(line=>!saved.includes(line));
+  for(const line of removed)console.log('- '+line);
+  for(const line of added)console.log('+ '+line);
+  console.log(lines.length+' frames, '+added.length+' differ from frames.txt');
+  assert(!removed.length && !added.length,'frames differ');
+}

@@ -19,7 +19,7 @@ public sealed class ProtocolTests
         await using var updates = await h.WatchConnectedAsync();
         var message = DetailedDanmaku();
         message["info"]![7] = privilege;
-        await PushRoomMessagesAsync(h, message.ToJsonString());
+        await h.Server.PushRoomMessageAsync(message.ToJsonString());
 
         Assert.True(await updates.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), h.Stop.Token));
         var danmaku = Assert.IsType<Danmaku>(updates.Current);
@@ -71,7 +71,7 @@ public sealed class ProtocolTests
         h.Logger.Entries.Clear();
         var message = DetailedDanmaku();
         message["info"]![index] = JsonNode.Parse(value);
-        await PushRoomMessagesAsync(h, message.ToJsonString());
+        await h.Server.PushRoomMessageAsync(message.ToJsonString());
 
         Assert.True(await updates.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), h.Stop.Token));
         var danmaku = Assert.IsType<Danmaku>(updates.Current);
@@ -97,7 +97,7 @@ public sealed class ProtocolTests
         var message = DetailedDanmaku();
         var info = message["info"]!.AsArray();
         while (info.Count > length) info.RemoveAt(info.Count - 1);
-        await PushRoomMessagesAsync(h, message.ToJsonString());
+        await h.Server.PushRoomMessageAsync(message.ToJsonString());
 
         Assert.True(await updates.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), h.Stop.Token));
         var danmaku = Assert.IsType<Danmaku>(updates.Current);
@@ -124,7 +124,7 @@ public sealed class ProtocolTests
         h.Logger.Entries.Clear();
         var message = DetailedDanmaku();
         message["info"]![0]![15]!["extra"] = extra;
-        await PushRoomMessagesAsync(h, message.ToJsonString());
+        await h.Server.PushRoomMessageAsync(message.ToJsonString());
 
         Assert.True(await updates.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), h.Stop.Token));
         var danmaku = Assert.IsType<Danmaku>(updates.Current);
@@ -282,7 +282,7 @@ public sealed class ProtocolTests
         await using var h = new WatchHarness();
         await h.LoginAsync();
         await using var updates = await h.WatchConnectedAsync();
-        await PushRoomMessagesAsync(h, GiftV1, GiftV1, GiftV2, GiftV2, GiftV1, WatchHarness.SyncDanmaku);
+        await h.Server.PushRoomMessagesAsync(GiftV1, GiftV1, GiftV2, GiftV2, GiftV1, WatchHarness.SyncDanmaku);
         Assert.True(await updates.MoveNextAsync());
         Assert.Collection(GiftVersionNotices(h),
             message => Assert.Contains("V1", message),
@@ -296,7 +296,7 @@ public sealed class ProtocolTests
         await using var h = new WatchHarness();
         await h.LoginAsync();
         await using var updates = await h.WatchConnectedAsync();
-        await PushRoomMessagesAsync(h, UnknownDanmaku, UnknownDanmaku, """{"cmd":"SEND_GIFT_V3","data":{}}""",
+        await h.Server.PushRoomMessagesAsync(UnknownDanmaku, UnknownDanmaku, """{"cmd":"SEND_GIFT_V3","data":{}}""",
             """{"cmd":"DANMU_MSG_MIRROR","info":[[],"对方直播间",[0,"观众"]]}""", """{"cmd":"INTERACT_WORD_V2","data":{}}""",
             GiftV1, GiftV2, """{"cmd":"DANMU_MSG:4:0:2:2:2:0","info":[[],"同步",[0,"观众"]]}""");
         Assert.True(await updates.MoveNextAsync());
@@ -312,21 +312,21 @@ public sealed class ProtocolTests
         await h.LoginAsync();
         await using (var updates = await h.WatchConnectedAsync())
         {
-            await PushRoomMessagesAsync(h, GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
+            await h.Server.PushRoomMessagesAsync(GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
             Assert.True(await updates.MoveNextAsync());
             await h.Server.DisconnectAsync();
             Assert.True(await updates.MoveNextAsync());
             Assert.IsType<Reconnecting>(updates.Current);
             await h.AdvanceRetryAsync(updates, 1);
             Assert.IsType<Connected>(updates.Current);
-            await PushRoomMessagesAsync(h, GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
+            await h.Server.PushRoomMessagesAsync(GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
             Assert.True(await updates.MoveNextAsync());
             Assert.Single(GiftVersionNotices(h));
             Assert.Single(Warnings(h), message => message.Contains("DANMU_MSG_V2"));
         }
 
         await using var next = await h.WatchConnectedAsync();
-        await PushRoomMessagesAsync(h, GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
+        await h.Server.PushRoomMessagesAsync(GiftV1, UnknownDanmaku, WatchHarness.SyncDanmaku);
         Assert.True(await next.MoveNextAsync());
         Assert.Equal(2, GiftVersionNotices(h).Length);
         Assert.Equal(2, Warnings(h).Count(message => message.Contains("DANMU_MSG_V2")));
@@ -352,10 +352,6 @@ public sealed class ProtocolTests
     private const string UnknownDanmaku ="""{"cmd":"DANMU_MSG_V2","data":{}}""";
     private const string GiftV1 ="""{"cmd":"SEND_GIFT","data":{"coin_type":"silver"}}""";
     private const string GiftV2 = """{"cmd":"SEND_GIFT_V2","data":{"pb":""}}""";
-
-    /// <summary>Pushes room messages in one frame; end with a danmaku and read it to know every earlier one was handled.</summary>
-    private static Task PushRoomMessagesAsync(WatchHarness h, params string[] bodies) =>
-        h.Server.PushAsync(bodies.SelectMany(body => FakeDanmakuServer.Packet(5, Encoding.UTF8.GetBytes(body), 0)).ToArray());
 
     private static string[] GiftVersionNotices(WatchHarness h) => h.Logger.Entries
         .Where(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Information && entry.Message.Contains("礼物消息"))

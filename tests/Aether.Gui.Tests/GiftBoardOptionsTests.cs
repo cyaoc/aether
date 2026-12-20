@@ -11,7 +11,7 @@ namespace Aether.Gui.Tests;
 public sealed class GiftBoardOptionsTests
 {
     [Fact]
-    public Task The_navigation_lists_the_gift_board_after_the_gift_animation_and_says_when_it_is_recording() => OnMainWindow(async (h, vm, window) =>
+    public Task The_navigation_lists_the_gift_board_after_the_gift_animation_and_says_when_it_is_recording() => GuiHarness.OnMainWindow(async (h, vm, window) =>
     {
         var status = window.FindControl<TextBlock>("GiftBoardStatus")!;
         var gift = (ListBoxItem)window.Navigation.Items[3]!;
@@ -175,7 +175,7 @@ public sealed class GiftBoardOptionsTests
     });
 
     [Fact]
-    public Task The_status_bar_sends_the_streamer_to_the_general_settings_for_the_address_and_size() => OnMainWindow((h, vm, window) =>
+    public Task The_status_bar_sends_the_streamer_to_the_general_settings_for_the_address_and_size() => GuiHarness.OnMainWindow((h, vm, window) =>
     {
         window.Navigation.SelectedIndex = 4;
         GuiHarness.Flush();
@@ -184,18 +184,4 @@ public sealed class GiftBoardOptionsTests
         Assert.Equal(8, window.Navigation.SelectedIndex);
         return Task.CompletedTask;
     });
-
-    /// <summary>The main window over a data directory whose web service has a port of its own.</summary>
-    private static Task OnMainWindow(Func<GuiHarness, MainWindowViewModel, MainWindow, Task> check) => HeadlessApp.Session.Dispatch(async () =>
-    {
-        using var h = new GuiHarness();
-        await h.SaveCredentialAsync();
-        h.SaveSettings();
-        var vm = h.CreateViewModel();
-        var window = new MainWindow(h.DataDirectory) { DataContext = vm };
-        window.Show();
-        try { await check(h, vm, window); }
-        finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
-        return true;
-    }, TestContext.Current.CancellationToken);
 }

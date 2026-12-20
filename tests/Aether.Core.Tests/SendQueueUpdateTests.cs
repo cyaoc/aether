@@ -442,6 +442,8 @@ public sealed class SendQueueUpdateTests
         await h.Server.PushRoomMessageAsync(Gift(h.Time.GetUtcNow()));
         var progress = await SyncProgressAsync(h, updates);
         h.Time.Advance(TimeSpan.FromSeconds(3));
+        // The announcement is queued in a step the timer posts, which the sync danmaku, reported before its own step, can overtake.
+        await h.Client.IdleAsync();
         progress.AddRange(await SyncProgressAsync(h, updates));
         var items = progress.Where(update => update.State is SendQueueItemState.Queued or SendQueueItemState.NotQueued).ToArray();
         Assert.Equal(5, items.Length);

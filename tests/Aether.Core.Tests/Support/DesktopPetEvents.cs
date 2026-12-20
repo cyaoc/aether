@@ -36,18 +36,18 @@ internal sealed class DesktopPetEvents(HttpClient http, string id, HttpResponseM
     /// write to the closed page that hangs instead is given 2 seconds, then that timeout.</summary>
     public static async Task BeatUntilAsync(WatchHarness h, Func<bool> done)
     {
-        var beat = TimeSpan.FromSeconds(15);
         for (var i = 0; i < 100 && !done(); i++)
         {
-            var beats = h.Time.TimerCount(beat);
-            h.Time.Advance(beat);
+            var beats = h.Time.TimerCount(WatchHarness.Beat);
+            h.Time.Advance(WatchHarness.Beat);
             if (!await NextBeatAsync()) h.Time.Advance(TimeSpan.FromSeconds(5));
             await NextBeatAsync();
 
+            // A tenth of a second at a time: the closed page's client and TCP take real time to let go of it.
             async Task<bool> NextBeatAsync()
             {
-                for (var wait = 0; wait < 20 && h.Time.TimerCount(beat) == beats; wait++) await Task.Delay(100, h.Stop.Token);
-                return h.Time.TimerCount(beat) > beats;
+                for (var wait = 0; wait < 20 && h.Time.TimerCount(WatchHarness.Beat) == beats; wait++) await Task.Delay(100, h.Stop.Token);
+                return h.Time.TimerCount(WatchHarness.Beat) > beats;
             }
         }
     }
@@ -55,11 +55,7 @@ internal sealed class DesktopPetEvents(HttpClient http, string id, HttpResponseM
     public Task<(string Name, JsonElement Data)> NextAsync() => ServerSentEvents.Event(reader);
 
     /// <summary>The next event named <paramref name="name"/>, past any other: the danmaku the harness syncs with are told too.</summary>
-    public async Task<JsonElement> NextAsync(string name)
-    {
-        while (true)
-            if (await NextAsync() is var (next, data) && next == name) return data;
-    }
+    public Task<JsonElement> NextAsync(string name) => ServerSentEvents.Event(reader, name);
 
     /// <summary>The next state that <paramref name="match"/>es, past any other event.</summary>
     public async Task<JsonElement> NextStateAsync(Func<JsonElement, bool> match)
@@ -70,6 +66,18 @@ internal sealed class DesktopPetEvents(HttpClient http, string id, HttpResponseM
 
     /// <inheritdoc cref="NextAsync(string)"/>
     public async Task<T> NextAsync<T>(string name) => Assert.IsType<T>((await NextAsync(name)).Deserialize<T>(WebServer.Json));
+
+    /// <summary>The next <paramref name="count"/> times she is told of a 一轮送礼, as whose and whether it ended.</summary>
+    public async Task<List<(long Uid, bool Ended)>> RoundsToldAsync(int count)
+    {
+        var told = new List<(long Uid, bool Ended)>();
+        while (told.Count < count)
+        {
+            var round = await NextAsync<GiftRoundProgress>(DesktopPet.Gift);
+            told.Add((round.Uid, round.Ended));
+        }
+        return told;
+    }
 
     /// <summary>The names of the next <paramref name="count"/> events, in order.</summary>
     public async Task<string[]> NamesAsync(int count)

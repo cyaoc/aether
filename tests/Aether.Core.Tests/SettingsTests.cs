@@ -50,9 +50,10 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = Settings.Load(harness.DataDirectory);
         Assert.Null(settings.Error);
         Assert.Equal(2, settings.WelcomeGuard.Value);
-        var expected = original.Replace("  !!str 'welcome':", "  # 设置文件格式版本，由程序维护" + newline + "  format_version: 4" + newline + newline + "  !!str welcome_danmaku:")
+        var expected = original.Replace("  !!str 'welcome':", "  # 设置文件格式版本，由程序维护" + newline + "  format_version: 5" + newline + newline + "  !!str welcome_danmaku:")
             .Replace("guard: 提督", "guard: 2").Replace("welcome_animation:", "entry_animation:")
-            .Replace("enabled: true" + newline, "enabled: true" + newline + "    fan_club_level: 0" + newline + "    volume: 100" + newline);
+            .Replace("enabled: true" + newline, "enabled: true" + newline + "    fan_club_level: 0" + newline + "    volume: 100" + newline)
+            .Replace("..." + newline, "  gift_animation:" + newline + "    volume: 100" + newline + "..." + newline);
         Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(expected)), File.ReadAllBytes(SettingsPath));
     }
 
@@ -94,7 +95,7 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("5")]
+    [InlineData("6")]
     [InlineData("-1")]
     [InlineData("word")]
     [InlineData("1.5")]
@@ -127,7 +128,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal(before, File.ReadAllBytes(SettingsPath));
         Write("welcome:\n  guard: 提督\n");
         Assert.Equal(2, Settings.Load(harness.DataDirectory).WelcomeGuard.Value);
-        Assert.Contains("format_version: 4", File.ReadAllText(SettingsPath));
+        Assert.Contains("format_version: 5", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -156,7 +157,7 @@ public sealed class SettingsTests : IAsyncDisposable
         }
         finally { File.SetUnixFileMode(harness.DataDirectory, mode); }
         Assert.True(Settings.Load(harness.DataDirectory).WelcomeEnabled.Value);
-        Assert.Contains("format_version: 4", File.ReadAllText(SettingsPath));
+        Assert.Contains("format_version: 5", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -202,10 +203,12 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal("今年盲盒", settings.BlindBoxYearlyKeyword.Value);
         Assert.Equal(3, settings.SendIntervalSeconds.Value);
         Assert.Equal(17891, settings.WebServicePort.Value);
-        // The fixture already ends with a blank line, so the appended group gets no second one.
-        Assert.Contains("  12345: 小明进场.mp4\n\n# 送礼动画", File.ReadAllText(SettingsPath).ReplaceLineEndings("\n"));
+        // The 送礼动画 keeps the volume it shared, and its group is made for it at the end; the fixture already ends with a blank line,
+        // so that group gets no second one.
+        Assert.Equal(100, settings.GiftAnimationVolume.Value);
+        Assert.Contains("  12345: 小明进场.mp4\n\ngift_animation:\n  volume: 100\n\n# 桌宠", File.ReadAllText(SettingsPath).ReplaceLineEndings("\n"));
         // The version goes where Template has it, above the log group's own comment.
-        Assert.StartsWith("# 设置文件格式版本，由程序维护\nformat_version: 4\n\n# 日志设置，修改后重启程序生效\nlog:",
+        Assert.StartsWith("# 设置文件格式版本，由程序维护\nformat_version: 5\n\n# 日志设置，修改后重启程序生效\nlog:",
             File.ReadAllText(SettingsPath).ReplaceLineEndings("\n"));
         var bytes = File.ReadAllBytes(SettingsPath);
         Assert.Null(Settings.Load(harness.DataDirectory).Error);
@@ -213,28 +216,25 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     // The fixture is the frozen v0.6.1 Template, the last of format 1; keep it unchanged. Format 2 gave such a file a helper
-    // keyword no 盲盒查询 keyword was, and format 3 takes it away again: through both steps it is as it was.
+    // keyword no 盲盒查询 keyword was, and format 3 takes it away again: through both steps it is as it was, until format 5 gives
+    // the 送礼动画 a volume of its own.
     [Theory]
     [InlineData("本月盲盒", "今年盲盒")]
     [InlineData("捣乱", "今年盲盒")]
     [InlineData("捣乱", "帮它")]
-    public void Upgrade_leaves_a_format_1_file_with_a_blind_box_query_of_捣蛋_as_it_was(string monthly, string yearly)
+    public void Upgrade_leaves_a_format_1_file_with_a_blind_box_query_of_捣蛋_as_it_was_until_format_5(string monthly, string yearly)
     {
         var old = Fixture("settings-v0.6.1.yml").Replace("daily_keyword: 今日盲盒", "daily_keyword: 捣蛋").Replace("monthly_keyword: 本月盲盒", "monthly_keyword: " + monthly)
             .Replace("yearly_keyword: 今年盲盒", "yearly_keyword: " + yearly);
-        Write(old);
 
-        var settings = Settings.Load(harness.DataDirectory);
-
-        Assert.Null(settings.Error);
-        Assert.Equal((null, "捣蛋"), (settings.UpgradedFromVersion, settings.BlindBoxDailyKeyword.Value));
-        Assert.Equal(old, File.ReadAllText(SettingsPath));
+        Assert.Equal("捣蛋", AssertUpgrade(old, 1, WithGiftVolume(old)).BlindBoxDailyKeyword.Value);
     }
 
     [Theory]
-    [InlineData("desktop_pet:\n", null, "format_version: 1\nblind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n")]
+    // (no step changes it; the groups Load appends mark it the current format)
+    [InlineData("desktop_pet:\n", null, "format_version: 5\nblind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n")]
     // (the group's line had no end, and keeps the one the helper keyword's line was written after)
-    [InlineData("desktop_pet:", 1, "format_version: 4\nblind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n")]
+    [InlineData("desktop_pet:", 1, "format_version: 5\nblind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n")]
     public void Upgrade_leaves_an_empty_desktop_pet_group_empty(string group, int? from, string upgraded)
     {
         Write("format_version: 1\nblind_box:\n  daily_keyword: 捣蛋\n" + group);
@@ -249,9 +249,9 @@ public sealed class SettingsTests : IAsyncDisposable
 
     [Theory]
     [InlineData("!!str blind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n  enabled: false\n",
-        "format_version: 1\n!!str blind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n  enabled: false\n")]
+        "format_version: 5\n!!str blind_box:\n  daily_keyword: 捣蛋\ndesktop_pet:\n  enabled: false\n")]
     [InlineData("blind_box:\n  daily_keyword: 捣蛋\n!!str desktop_pet:\n  !!str prankster_keyword: 帮它\n  enabled: false\n",
-        "format_version: 4\nblind_box:\n  daily_keyword: 捣蛋\n!!str desktop_pet:\n  enabled: false\n")]
+        "format_version: 5\nblind_box:\n  daily_keyword: 捣蛋\n!!str desktop_pet:\n  enabled: false\n")]
     public void Upgrade_finds_tagged_keys_as_Settings_reads_them(string groups, string upgraded)
     {
         Write("format_version: 1\n" + groups);
@@ -263,16 +263,10 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Upgrade_leaves_a_format_1_file_without_that_clash_as_it_was()
+    public void Upgrade_leaves_a_format_1_file_without_that_clash_as_it_was_until_format_5()
     {
-        Write(Fixture("settings-v0.6.1.yml"));
-        var before = File.ReadAllBytes(SettingsPath);
-
-        var settings = Settings.Load(harness.DataDirectory);
-
-        Assert.Null(settings.Error);
-        Assert.Null(settings.UpgradedFromVersion);
-        Assert.Equal(before, File.ReadAllBytes(SettingsPath));
+        var old = Fixture("settings-v0.6.1.yml");
+        AssertUpgrade(old, 1, WithGiftVolume(old));
     }
 
     [Fact]
@@ -285,7 +279,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Null(settings.Error);
         Assert.Equal((0, "捣蛋"), (settings.UpgradedFromVersion, settings.BlindBoxDailyKeyword.Value));
         var text = File.ReadAllText(SettingsPath).ReplaceLineEndings("\n");
-        Assert.StartsWith("# 设置文件格式版本，由程序维护\nformat_version: 4\n\n# 日志设置", text);
+        Assert.StartsWith("# 设置文件格式版本，由程序维护\nformat_version: 5\n\n# 日志设置", text);
         // (the group format 2 wrote the helper keyword in stays, empty)
         Assert.Contains("  12345: 小明进场.mp4\n\ndesktop_pet:\n", text);
         Assert.DoesNotContain("prankster_keyword", text);
@@ -313,7 +307,7 @@ public sealed class SettingsTests : IAsyncDisposable
     {
         // (in the fixture's own line breaks, which a Windows checkout makes \r\n, and the upgrade keeps)
         var newline = old.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var settings = AssertUpgrade(old, 2, old.Replace(string.Concat(lines.Select(line => line + newline)), ""));
+        var settings = AssertUpgrade(old, 2, WithGiftVolume(old.Replace(string.Concat(lines.Select(line => line + newline)), "")));
         Assert.Equal((30, 30), (settings.DesktopPetPranksterMinutes.Value, settings.DesktopPetLuckyPercent.Value));
     }
 
@@ -328,7 +322,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Null(settings.Error);
         Assert.Equal(2, settings.UpgradedFromVersion);
         Assert.Equal(["发「2」！", "跟我混", "发22"], settings.DesktopPetChangedLines["pranksterRecruit"].Value);
-        Assert.StartsWith("format_version: 4\ndesktop_pet:\n  # 我的注释\n  lines.1.pranksterRecruit: [\"发「2」！\", \"跟我混\", '发22']  # 招人\n"
+        Assert.StartsWith("format_version: 5\ndesktop_pet:\n  # 我的注释\n  lines.1.pranksterRecruit: [\"发「2」！\", \"跟我混\", '发22']  # 招人\n"
             + "  lines.2.pranksterRecruit: [\"2\"]\n  lines.1.lotteryEntryOpen: [\"发「{关键字}」报名\"]\n", File.ReadAllText(SettingsPath));
     }
 
@@ -342,7 +336,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Null(settings.Error);
         Assert.Equal(["发2", "发2", "2和2"], settings.DesktopPetChangedLines["pranksterRecruit"].Value);
         // (a line that spells the placeholder out keeps its own quotes; one that escapes it is written again as Settings writes a line)
-        Assert.StartsWith("format_version: 4\ndesktop_pet:\n  lines.1.pranksterRecruit: [\"发2\", '发2', \"2和2\"]  # 招人\n", File.ReadAllText(SettingsPath));
+        Assert.StartsWith("format_version: 5\ndesktop_pet:\n  lines.1.pranksterRecruit: [\"发2\", '发2', \"2和2\"]  # 招人\n", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -353,24 +347,20 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = Settings.Load(harness.DataDirectory);
 
         Assert.Null(settings.Error);
-        Assert.StartsWith("format_version: 4\ndesktop_pet:\n  lines.1.pranksterRecruit:\n    - 跟我混\n  lines.2.pranksterRecruit:\n    - 发2\n    - 跟我混\n",
+        Assert.StartsWith("format_version: 5\ndesktop_pet:\n  lines.1.pranksterRecruit:\n    - 跟我混\n  lines.2.pranksterRecruit:\n    - 发2\n    - 跟我混\n",
             File.ReadAllText(SettingsPath));
     }
 
     // (format 2 without the helper keyword and with no changed 招人 line; format 3 without lucky_percent, read as 30)
     [Theory]
-    [InlineData("settings-v0.6.2.yml", "  prankster_keyword:")]
-    [InlineData("settings-v0.6.3.yml", V3LuckyComment)]
-    public void Upgrade_leaves_a_file_with_nothing_its_steps_change_as_it_was(string fixture, string cutFrom)
+    [InlineData("settings-v0.6.2.yml", 2, "  prankster_keyword:")]
+    [InlineData("settings-v0.6.3.yml", 3, V3LuckyComment)]
+    public void Upgrade_leaves_a_file_with_nothing_its_steps_change_as_it_was_until_format_5(string fixture, int from, string cutFrom)
     {
         var old = Fixture(fixture);
-        Write(old[..old.IndexOf(cutFrom, StringComparison.Ordinal)] + old[old.IndexOf("  # 平静时隔几秒", StringComparison.Ordinal)..]);
-        var before = File.ReadAllBytes(SettingsPath);
+        old = old[..old.IndexOf(cutFrom, StringComparison.Ordinal)] + old[old.IndexOf("  # 平静时隔几秒", StringComparison.Ordinal)..];
 
-        var settings = Settings.Load(harness.DataDirectory);
-
-        Assert.Equal((null, null, 30), (settings.Error, settings.UpgradedFromVersion, settings.DesktopPetLuckyPercent.Value));
-        Assert.Equal(before, File.ReadAllBytes(SettingsPath));
+        Assert.Equal(30, AssertUpgrade(old, from, WithGiftVolume(old)).DesktopPetLuckyPercent.Value);
     }
 
     [Theory]
@@ -382,14 +372,14 @@ public sealed class SettingsTests : IAsyncDisposable
     {
         var old = Fixture("settings-v0.6.3.yml").Replace("  lucky_percent: 10", "  lucky_percent: " + value);
         var expected = old.Replace(V3LuckyComment, V4LuckyComment).Replace("  lucky_percent: " + value, "  lucky_percent: " + written);
-        Assert.Equal(lucky, AssertUpgrade(old, 3, expected).DesktopPetLuckyPercent.Value);
+        Assert.Equal(lucky, AssertUpgrade(old, 3, WithGiftVolume(expected)).DesktopPetLuckyPercent.Value);
     }
 
     [Fact]
     public void Upgrade_keeps_a_comment_on_lucky_percent_that_the_user_changed()
     {
         var old = Fixture("settings-v0.6.3.yml").Replace(V3LuckyComment, V3LuckyComment + "，我改过");
-        Assert.Equal(30, AssertUpgrade(old, 3, old.Replace("  lucky_percent: 10", "  lucky_percent: 30")).DesktopPetLuckyPercent.Value);
+        Assert.Equal(30, AssertUpgrade(old, 3, WithGiftVolume(old.Replace("  lucky_percent: 10", "  lucky_percent: 30"))).DesktopPetLuckyPercent.Value);
     }
 
     [Fact]
@@ -397,7 +387,7 @@ public sealed class SettingsTests : IAsyncDisposable
     {
         var old = Fixture("settings-v0.6.3.yml").Replace("  lucky_percent: 10", "  lucky_percent: 10  # 我的");
         var expected = old.Replace(V3LuckyComment, V4LuckyComment).Replace("lucky_percent: 10  # 我的", "lucky_percent: 30  # 我的");
-        Assert.Equal(30, AssertUpgrade(old, 3, expected).DesktopPetLuckyPercent.Value);
+        Assert.Equal(30, AssertUpgrade(old, 3, WithGiftVolume(expected)).DesktopPetLuckyPercent.Value);
     }
 
     // (only the value and the comment right above its line change, so a flow group is no matter; an aliased key has its
@@ -425,7 +415,181 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = Settings.Load(harness.DataDirectory);
 
         Assert.Equal((null, 3, lucky), (settings.Error, settings.UpgradedFromVersion, settings.DesktopPetLuckyPercent.Value));
-        Assert.StartsWith("format_version: 4\n" + upgraded, File.ReadAllText(SettingsPath));
+        Assert.StartsWith("format_version: 5\n" + upgraded, File.ReadAllText(SettingsPath));
+    }
+
+    // The fixture is the frozen v0.6.9 Template, the last of format 4; keep it unchanged.
+    [Theory]
+    [InlineData("80", 80)]
+    [InlineData("35  # 我调过", 35)]
+    public void Upgrade_gives_the_gift_animation_the_volume_the_entry_animation_had_and_says_that_one_no_longer_covers_it(string entry, int volume)
+    {
+        var old = Fixture("settings-v0.6.9.yml").Replace("  volume: 80", "  volume: " + entry);
+
+        var settings = AssertUpgrade(old, 4, WithGiftVolume(old, volume));
+
+        Assert.Equal((volume, volume, 30), (settings.EntryAnimationVolume.Value, settings.GiftAnimationVolume.Value, settings.GiftAnimationFps.Value));
+    }
+
+    [Fact]
+    public void Upgrade_gives_the_gift_animation_a_volume_of_80_when_the_file_has_no_entry_animation_group()
+    {
+        var old = Fixture("settings-v0.6.9.yml");
+        Write(old[..old.IndexOf("# 进场欢迎：动画", StringComparison.Ordinal)] + old[old.IndexOf("# 动画名单", StringComparison.Ordinal)..]);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 80), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.Contains("gift_animation:\n  volume: 80\n  enabled: false\n", File.ReadAllText(SettingsPath).ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    [InlineData("gift_animation:\n", "gift_animation:\n  volume: 35\n")]
+    [InlineData("gift_animation:\n  enabled: true\n", "gift_animation:\n  volume: 35\n  enabled: true\n")]
+    // (no group: one is made for it at the end, before the Template's missing groups are appended)
+    [InlineData("", "gift_animation:\n  volume: 35\n\n")]
+    // (a key written as an alias stands in the group's place, its anchor in another group's)
+    [InlineData("extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  enabled: true\n", "extra:\n  key: &k gift_animation\n  note: 1\n*k :\n  volume: 35\n  enabled: true\n")]
+    // (the group's tag, beside its key or on a line of its own below it, stays above what the group holds)
+    [InlineData("gift_animation: !!map\n  enabled: true\n", "gift_animation: !!map\n  volume: 35\n  enabled: true\n")]
+    [InlineData("gift_animation:\n  !!map\n  enabled: true\n", "gift_animation:\n  !!map\n  volume: 35\n  enabled: true\n")]
+    [InlineData("gift_animation:\n  !!map  # 分组\n  # 开关\n  enabled: true\n", "gift_animation:\n  !!map  # 分组\n  volume: 35\n  # 开关\n  enabled: true\n")]
+    public void Upgrade_writes_the_gift_animation_volume_first_in_an_empty_group_a_block_one_or_a_new_one(string group, string upgraded)
+    {
+        Write("format_version: 4\nentry_animation:\n  volume: 35\n" + group);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith("format_version: 5\nentry_animation:\n  volume: 35\n" + upgraded, File.ReadAllText(SettingsPath));
+    }
+
+    // (format 4 read no gift_animation.volume: one a file has all the same was no one's choice, and so is one left empty, which
+    // has no scalar to replace and is written after its colon)
+    [Theory]
+    [InlineData(0, "volume: 97\n", "volume: 0\n")]
+    [InlineData(35, "volume: 97  # 我的\n", "volume: 35  # 我的\n")]
+    [InlineData(35, "volume:\n", "volume: 35\n")]
+    [InlineData(35, "volume:  # 保留\n  fps: 60\n", "volume: 35  # 保留\n  fps: 60\n")]
+    [InlineData(35, "volume:", "volume: 35")]
+    public void Upgrade_writes_the_entry_animation_volume_over_a_gift_animation_volume_the_file_already_has(int entry, string gift, string upgraded)
+    {
+        Write($"format_version: 4\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  {gift}");
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, entry), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith($"format_version: 5\nentry_animation:\n  volume: {entry}\ngift_animation:\n  enabled: true\n  {upgraded}", File.ReadAllText(SettingsPath));
+    }
+
+    // (an explicit key, its colon a line below it: no line can be written first in such a group, yet a volume it has is replaced
+    // where it stands, as in any other)
+    [Fact]
+    public void Upgrade_writes_the_entry_animation_volume_over_the_one_a_group_keyed_explicitly_has()
+    {
+        const string yaml = "format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n  volume: 97\n";
+        Write(yaml);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith(yaml.Replace("format_version: 4", "format_version: 5").Replace("volume: 97", "volume: 35"), File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
+    public void Upgrade_leaves_a_gift_animation_volume_that_is_the_entry_animations_already()
+    {
+        const string yaml = "format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: 35\n";
+        Write(yaml);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, null, 35), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        // (the groups Load appends mark it the current format)
+        Assert.StartsWith(yaml.Replace("format_version: 4", "format_version: 5"), File.ReadAllText(SettingsPath));
+    }
+
+    // (the Template's group appended for it has the same 80, and marks the file the current format)
+    [Fact]
+    public void Upgrade_leaves_a_missing_gift_animation_group_to_the_Template_when_the_entry_animation_volume_is_80()
+    {
+        Write("format_version: 4\nentry_animation:\n  enabled: true\n");
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, null, 80), (settings.Error, settings.UpgradedFromVersion, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith("format_version: 5\nentry_animation:\n  enabled: true\n\n", File.ReadAllText(SettingsPath));
+        Assert.Contains("  # 音量，0 到 100，0 表示静音；只管送礼动画\n  volume: 80\n", File.ReadAllText(SettingsPath));
+    }
+
+    // ADR 0011 keeps what the program does not know (#436): shared through an anchor, the entry animation's group stands under
+    // another key as well, here one of no setting, and the comment on its volume is not the Template's to write over.
+    [Theory]
+    [InlineData("extra: &shared\n" + V4VolumeComment + "\n  volume: 35\nentry_animation: *shared\n")]
+    [InlineData("entry_animation: &shared\n" + V4VolumeComment + "\n  volume: 35\nextra: *shared\n")]
+    public void Upgrade_leaves_the_comment_on_the_volume_of_an_entry_animation_group_an_anchor_shares(string groups)
+    {
+        Write("format_version: 4\n" + groups);
+
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 4, 35, 35), (settings.Error, settings.UpgradedFromVersion, settings.EntryAnimationVolume.Value, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith("format_version: 5\n" + groups + "gift_animation:\n  volume: 35\n", File.ReadAllText(SettingsPath));
+    }
+
+    // A file no step changes keeps its format, and its steps run at every load: what the program writes into it since marks it
+    // the current format, or the next load would take a value saved there for one of the format before.
+    [Theory]
+    // (no gift_animation group: Load appends the Template's, with the 80 the entry animation has)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 80\n", "gift_animation.volume", "17", 80, 17, 30)]
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 80\n", "entry_animation.volume", "17", 17, 80, 30)]
+    // (both volumes the same already, and every group there: only the save writes)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: 35\n", "gift_animation.volume", "17", 35, 17, 30)]
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: 35\n", "entry_animation.volume", "17", 17, 35, 30)]
+    // (format 3's default, typed into a file that had another, and into one with no format_version at all)
+    [InlineData("format_version: 3\ndesktop_pet:\n  lucky_percent: 20\n", "desktop_pet.lucky_percent", "10", 80, 80, 10)]
+    [InlineData("desktop_pet:\n  lucky_percent: 20\n", "desktop_pet.lucky_percent", "10", 80, 80, 10)]
+    public void A_value_saved_into_a_file_of_an_older_format_no_step_changed_is_what_the_next_load_reads(string yaml, string name, string value,
+        int entry, int gift, int lucky)
+    {
+        Write(yaml);
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { [name] = value }, Settings.Load(harness.DataDirectory));
+        var saved = File.ReadAllText(SettingsPath);
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, null, entry, gift, lucky), (settings.Error, settings.UpgradedFromVersion, settings.EntryAnimationVolume.Value,
+            settings.GiftAnimationVolume.Value, settings.DesktopPetLuckyPercent.Value));
+        Assert.Contains("format_version: 5\n", saved);
+        Assert.Equal(saved, File.ReadAllText(SettingsPath));
+    }
+
+    // (an anchored format_version, which no line edit replaces: the program writes nothing to a file it cannot mark)
+    [Fact]
+    public void A_file_of_an_older_format_whose_format_version_cannot_be_marked_reads_with_defaults_and_refuses_a_save()
+    {
+        const string yaml = "format_version: &version 4\nentry_animation:\n  volume: 80\ngift_animation:\n  volume: 80\n";
+        Write(yaml);
+
+        var settings = Settings.Load(harness.DataDirectory, harness.Logger);
+        var error = Assert.Throws<SettingsException>(() => Settings.Save(harness.DataDirectory,
+            new Dictionary<string, string> { ["gift_animation.volume"] = "17" }, settings));
+
+        Assert.Equal((null, true, "升级"), (settings.Error, settings.BlindBoxEnabled.Value, error.SettingName));
+        Assert.Contains(harness.Logger.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("未能补写"));
+        Assert.Equal(yaml, File.ReadAllText(SettingsPath));
+    }
+
+    private const string V4VolumeComment = "  # 音量，0 到 100，0 表示静音；进场动画、欢迎动画和送礼动画共用";
+    private const string V5VolumeComment = "  # 音量，0 到 100，0 表示静音；进场动画和欢迎动画共用";
+
+    /// <summary>A file from the Template of format 4 or before, <paramref name="old"/>, as format 5 has it: the comment on the entry
+    /// animation's volume says it covers the 进场动画 and 欢迎动画, and the 送礼动画 has <paramref name="volume"/> of its own.</summary>
+    private static string WithGiftVolume(string old, int volume = 80)
+    {
+        // (in the fixture's own line breaks, which a Windows checkout makes \r\n, and the upgrade keeps)
+        var newline = old.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        return old.Replace(V4VolumeComment, V5VolumeComment).Replace("gift_animation:" + newline, $"gift_animation:{newline}  volume: {volume}{newline}");
     }
 
     private const string V3LuckyComment = "  # 拔河时每个纸团是幸运纸团的几率，0 到 100（%），0 表示不出幸运纸团；砸中谁，对面 10 秒内送的入伙礼物算双倍";
@@ -440,7 +604,7 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = Settings.Load(harness.DataDirectory);
 
         Assert.Equal((null, from), (settings.Error, settings.UpgradedFromVersion));
-        Assert.Equal(expected.Replace($"format_version: {from}", "format_version: 4"), File.ReadAllText(SettingsPath));
+        Assert.Equal(expected.Replace($"format_version: {from}", "format_version: 5"), File.ReadAllText(SettingsPath));
         var bytes = File.ReadAllBytes(SettingsPath);
         Assert.Null(Settings.Load(harness.DataDirectory).Error);
         Assert.Equal(bytes, File.ReadAllBytes(SettingsPath));
@@ -456,6 +620,15 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("format_version: 2\nother: &shared\n  prankster_keyword: 帮它\ndesktop_pet: *shared\n", 2)]
     [InlineData("format_version: 2\nother: &lines ['发{关键字}']\ndesktop_pet:\n  lines.1.pranksterRecruit: *lines\n", 2)]
     [InlineData("{ desktop_pet: { lucky_percent: 10 } }\n", 1)]
+    // (an explicit key, its colon a line below it: a line written between them would join the key)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\n? gift_animation\n:\n  enabled: true\n", 4)]
+    // (a volume the file already has, in a group an anchor shares)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\nother: &shared { volume: 97 }\ngift_animation: *shared\n", 4)]
+    // (a volume left empty but for its tag, which a volume written after the colon would come before)
+    [InlineData("format_version: 4\nentry_animation:\n  volume: 35\ngift_animation:\n  volume: !!str\n", 5)]
+    // (an anchored format_version, which no line edit marks, in a file a step must change: unlike one no step changes, which
+    // reads with its defaults)
+    [InlineData("format_version: &v 4\nentry_animation:\n  volume: 35\ngift_animation:\n  enabled: true\n", 1)]
     public void Upgrade_refuses_what_it_cannot_safely_edit_line_by_line_and_leaves_the_file(string yaml, long line)
     {
         Write(yaml);
@@ -480,8 +653,8 @@ public sealed class SettingsTests : IAsyncDisposable
         var settings = Settings.Load(harness.DataDirectory);
 
         Assert.Equal((null, 20), (settings.Error, settings.DesktopPetLuckyPercent.Value));
-        // (the missing groups appended after it, as ADR 0004 has it)
-        Assert.StartsWith(yaml, File.ReadAllText(SettingsPath));
+        // (the missing groups appended after it, as ADR 0004 has it, mark it the current format)
+        Assert.StartsWith(yaml.Replace("format_version: 3", "format_version: 5"), File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -509,7 +682,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Null(Settings.Validate("entry_animation.enabled", "false"));
         Assert.Null(Settings.Validate("web_service.port", "17890"));
         var text = File.ReadAllText(SettingsPath);
-        Assert.StartsWith("# 保留\nwelcome_danmaku:\n  enabled: true\n", text);
+        Assert.StartsWith(Marked + "# 保留\nwelcome_danmaku:\n  enabled: true\n", text);
         Assert.Contains("entry_animation:\n", text);
         Assert.Contains("port: 17890", text);
         Assert.Contains("entry_animation_viewers:\n", text);
@@ -555,7 +728,7 @@ public sealed class SettingsTests : IAsyncDisposable
     [Fact]
     public void Missing_animation_files_warn_without_invalidating_or_removing_the_mapping()
     {
-        Write("gift_animation:\nentry_animation_viewers:\n  42: 找不到.mp4\n");
+        Write("gift_animation:\n  volume: 80\nentry_animation_viewers:\n  42: 找不到.mp4\n");
         var loaded = Settings.Load(harness.DataDirectory, harness.Logger);
         Assert.Null(loaded.Error);
         Assert.Equal("找不到.mp4", loaded.WelcomeAnimationVideos[42].Value);
@@ -592,7 +765,7 @@ public sealed class SettingsTests : IAsyncDisposable
     [Fact]
     public void Deleting_a_uid_key_with_an_anchor_must_not_break_aliases_elsewhere()
     {
-        const string yaml = "gift_animation:\nentry_animation_viewers:\n  &who 42: a.mp4\nother:\n  uid: *who\n...\n";
+        const string yaml = "gift_animation:\n  volume: 80\nentry_animation_viewers:\n  &who 42: a.mp4\nother:\n  uid: *who\n...\n";
         Write(yaml);
         var settings = Settings.Load(harness.DataDirectory);
         Assert.Null(settings.Error);
@@ -608,19 +781,19 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("'42 '")]
     public void Animation_mapping_add_replace_delete_preserves_other_lines_and_encoding(string uid)
     {
-        var yaml = $"# 我的文件\r\ngift_animation:\r\nentry_animation_viewers:\r\n  # 观众\r\n  {uid}: 原片.mp4 # 保留\r\nlog:\r\n  level: Debug\r\n...\r\n";
+        var yaml = $"# 我的文件\r\ngift_animation:\r\n  volume: 80\r\nentry_animation_viewers:\r\n  # 观众\r\n  {uid}: 原片.mp4 # 保留\r\nlog:\r\n  level: Debug\r\n...\r\n";
         Directory.CreateDirectory(harness.DataDirectory);
         File.WriteAllText(SettingsPath, yaml, System.Text.Encoding.Unicode);
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["entry_animation_viewers.42"] = "新片.webm" });
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["entry_animation_viewers.43"] = "# 进场.mp4" });
-        var replaced = yaml.Replace("原片.mp4", "新片.webm").Replace("log:", "  43: '# 进场.mp4'\r\nlog:");
+        var replaced = Marked.ReplaceLineEndings("\r\n") + yaml.Replace("原片.mp4", "新片.webm").Replace("log:", "  43: '# 进场.mp4'\r\nlog:");
         Assert.Equal(replaced, File.ReadAllText(SettingsPath));
         Assert.Equal("新片.webm", Settings.Load(harness.DataDirectory).WelcomeAnimationVideos[42].Value);
         Settings.SaveAnimationViewers(harness.DataDirectory, new Dictionary<string, string>(),
             new Dictionary<long, string> { [43] = "# 进场.mp4" }, Settings.Load(harness.DataDirectory));
         Settings.SaveAnimationViewers(harness.DataDirectory, new Dictionary<string, string>(),
             new Dictionary<long, string>(), Settings.Load(harness.DataDirectory));
-        var deleted = yaml.Replace($"  {uid}: 原片.mp4 # 保留\r\n", "");
+        var deleted = Marked.ReplaceLineEndings("\r\n") + yaml.Replace($"  {uid}: 原片.mp4 # 保留\r\n", "");
         Assert.Equal(deleted, File.ReadAllText(SettingsPath));
         Assert.Empty(Settings.Load(harness.DataDirectory).WelcomeAnimationVideos);
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["entry_animation_viewers.44"] = "最后.mp4" });
@@ -631,7 +804,7 @@ public sealed class SettingsTests : IAsyncDisposable
     [Fact]
     public void Welcome_animation_form_save_updates_switch_port_and_mapping_together_or_not_at_all()
     {
-        Write("entry_animation:\n  enabled: false # 开关\nweb_service:\n  port: 17890\ngift_animation:\nentry_animation_viewers:\n  42: old.mp4\n  43: shared.webm\n");
+        Write("entry_animation:\n  enabled: false # 开关\nweb_service:\n  port: 17890\ngift_animation:\n  volume: 80\nentry_animation_viewers:\n  42: old.mp4\n  43: shared.webm\n");
         var snapshot = Settings.Load(harness.DataDirectory);
         var before = File.ReadAllText(SettingsPath);
         var changes = new Dictionary<string, string> { ["entry_animation.enabled"] = "true", ["web_service.port"] = "17891" };
@@ -651,7 +824,7 @@ public sealed class SettingsTests : IAsyncDisposable
     [Fact]
     public void An_existing_five_second_interval_is_preserved()
     {
-        const string yaml = "auto_update:\nweb_service:\nentry_animation:\ngift_animation:\ndesktop_pet:\nentry_animation_viewers:\nwelcome_danmaku:\nlog:\nblind_box:\nsend:\n  interval_seconds: 5 # 保留原值\n";
+        const string yaml = "auto_update:\nweb_service:\nentry_animation:\ngift_animation:\n  volume: 80\ndesktop_pet:\nentry_animation_viewers:\nwelcome_danmaku:\nlog:\nblind_box:\nsend:\n  interval_seconds: 5 # 保留原值\n";
         Write(yaml);
         Assert.Equal(5, Settings.Load(harness.DataDirectory).SendIntervalSeconds.Value);
         Assert.Equal(yaml, File.ReadAllText(SettingsPath));
@@ -662,15 +835,15 @@ public sealed class SettingsTests : IAsyncDisposable
     {
         Assert.True(Settings.Load(harness.DataDirectory).BlindBoxAnnounce.Value);
         Assert.Contains("announce: true", File.ReadAllText(SettingsPath));
-        Write("auto_update:\nweb_service:\nentry_animation:\ngift_animation:\ndesktop_pet:\nentry_animation_viewers:\nwelcome_danmaku:\nlog:\nsend:\n# 保留\nblind_box:\n  enabled: true\n  daily_keyword: 今日盲盒 # 关键字\n");
+        Write("auto_update:\nweb_service:\nentry_animation:\ngift_animation:\n  volume: 80\ndesktop_pet:\nentry_animation_viewers:\nwelcome_danmaku:\nlog:\nsend:\n# 保留\nblind_box:\n  enabled: true\n  daily_keyword: 今日盲盒 # 关键字\n");
         var before = File.ReadAllText(SettingsPath);
         Assert.True(Settings.Load(harness.DataDirectory).BlindBoxAnnounce.Value);
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["blind_box.announce"] = "false" });
-        Assert.Equal(before + "  announce: false\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + before + "  announce: false\n", File.ReadAllText(SettingsPath));
         Assert.False(Settings.Load(harness.DataDirectory).BlindBoxAnnounce.Value);
         Write(before + "  announce: false # 开关\n");
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["blind_box.announce"] = "true" });
-        Assert.Equal(before + "  announce: true # 开关\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + before + "  announce: true # 开关\n", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -681,7 +854,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Null(fromTemplate.Error);
         Assert.Empty(fromTemplate.UnknownKeys);
         Assert.Null(fromTemplate.UpgradedFromVersion);
-        Assert.Contains("format_version: 4", File.ReadAllText(SettingsPath));
+        Assert.Contains("format_version: 5", File.ReadAllText(SettingsPath));
         // A definition without its line in Template would read its own default on both sides below.
         string? templateGroup = null;
         var templateNames = new List<string>();
@@ -727,7 +900,7 @@ public sealed class SettingsTests : IAsyncDisposable
             ["blind_box.daily_keyword"] = "查盲盒", ["blind_box.monthly_keyword"] = "查月盲盒", ["blind_box.yearly_keyword"] = "查年盲盒",
             ["send.interval_seconds"] = "7",
         });
-        Assert.Equal("# 保留\nblind_box:\n  enabled: true\n  daily_keyword: 查盲盒\n  monthly_keyword: 查月盲盒\n  yearly_keyword: 查年盲盒\nsend:\n  interval_seconds: 7\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "# 保留\nblind_box:\n  enabled: true\n  daily_keyword: 查盲盒\n  monthly_keyword: 查月盲盒\n  yearly_keyword: 查年盲盒\nsend:\n  interval_seconds: 7\n", File.ReadAllText(SettingsPath));
         Assert.Empty(Settings.Load(harness.DataDirectory).UnknownKeys);
         Assert.Equal("查盲盒", Settings.Load(harness.DataDirectory).BlindBoxDailyKeyword.Value);
         Assert.Equal("查月盲盒", Settings.Load(harness.DataDirectory).BlindBoxMonthlyKeyword.Value);
@@ -794,6 +967,22 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Throws<SettingsException>(() => Settings.Save(harness.DataDirectory,
             new Dictionary<string, string> { [name] = value }));
         Assert.Equal(before, File.ReadAllBytes(SettingsPath));
+    }
+
+    [Fact]
+    public void Missing_gift_animation_thanks_and_blessing_keep_the_design_wording_and_an_emoji_counts_as_one_character()
+    {
+        Write("gift_animation:\n  volume: 80\n");
+        var settings = Settings.Load(harness.DataDirectory);
+        Assert.Equal(("谢谢你的礼物", "谢谢你们的礼物", "愿世间所有的美好，都向你奔赴"),
+            (settings.GiftAnimationThanksSingle.Value, settings.GiftAnimationThanksJoint.Value, settings.GiftAnimationBlessing.Value));
+        // 11 字 and a family of four, one emoji of seven chars.
+        const string twelve = "谢谢大家送来的满满心意👨‍👩‍👧‍👦";
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.thanks_single"] = twelve });
+        Assert.Equal(twelve, Settings.Load(harness.DataDirectory).GiftAnimationThanksSingle.Value);
+        Assert.Equal("最多 12 个字", Settings.Validate("gift_animation.thanks_joint", twelve + "了"));
+        Assert.Null(Settings.Validate("gift_animation.blessing_60", new string('愿', 20)));
+        Assert.Equal("最多 20 个字", Settings.Validate("gift_animation.blessing_60", new string('愿', 21)));
     }
 
     [Fact]
@@ -888,6 +1077,8 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.True(settings.BlindBoxEnabled.Value);
         Assert.Equal(LogLevel.Debug, settings.LogLevel.Value);
         var after = File.ReadAllBytes(SettingsPath);
+        // (below the format the appended groups are of, which the file did not say)
+        before = [.. encoding.GetPreamble(), .. encoding.GetBytes(Marked.ReplaceLineEndings(newline)), .. before[encoding.GetPreamble().Length..]];
         Assert.Equal(before, after[..before.Length]);
         var appended = encoding.GetString(after[before.Length..]).ReplaceLineEndings("\n");
         // Exactly one blank line, as between the template's groups, counting one the file already ends with.
@@ -905,19 +1096,19 @@ public sealed class SettingsTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("# 只有注释\n")]
-    [InlineData("  log:\n    level: Debug\n")]
-    [InlineData("!!map\n  log:\n    level: Debug\n")]
-    [InlineData("?\n  log\n: {level: Debug}\n")]
-    [InlineData("log:\u2028  level: Debug\u2028")]
-    public void Load_appends_groups_to_empty_or_indented_documents(string yaml)
+    [InlineData("", Marked)]
+    [InlineData("# 只有注释\n", Marked + "# 只有注释\n")]
+    [InlineData("  log:\n    level: Debug\n", "  " + MarkedComment + "\n  format_version: 5\n\n  log:\n    level: Debug\n")]
+    [InlineData("!!map\n  log:\n    level: Debug\n", "!!map\n  " + MarkedComment + "\n  format_version: 5\n\n  log:\n    level: Debug\n")]
+    [InlineData("?\n  log\n: {level: Debug}\n", Marked + "?\n  log\n: {level: Debug}\n")]
+    [InlineData("log:\u2028  level: Debug\u2028", MarkedComment + "\u2028format_version: 5\u2028\u2028log:\u2028  level: Debug\u2028")]
+    public void Load_appends_groups_to_empty_or_indented_documents(string yaml, string marked)
     {
         Write(yaml);
         var settings = Settings.Load(harness.DataDirectory);
         Assert.Null(settings.Error);
         var after = File.ReadAllText(SettingsPath);
-        Assert.StartsWith(yaml, after);
+        Assert.StartsWith(marked, after);
         Assert.Contains("blind_box:", after);
         Assert.Contains("send:", after);
         Assert.True(settings.BlindBoxEnabled.CanEdit);
@@ -964,36 +1155,38 @@ public sealed class SettingsTests : IAsyncDisposable
         Write(yaml);
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["log.retention_days"] = "14" });
 
-        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(
-            "# 我的注释 🌙\r\nlog:\r\n  retention_days: 14  # 一周\r\n  level: Debug\r\n\r\nfuture: {option: true}\r\n"), File.ReadAllBytes(SettingsPath));
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(Marked.ReplaceLineEndings("\r\n")
+            + "# 我的注释 🌙\r\nlog:\r\n  retention_days: 14  # 一周\r\n  level: Debug\r\n\r\nfuture: {option: true}\r\n"), File.ReadAllBytes(SettingsPath));
         Assert.Equal(14, Settings.Load(harness.DataDirectory).LogRetentionDays.Value);
         Assert.Equal([SettingsPath], Directory.GetFiles(harness.DataDirectory));
     }
 
     [Theory]
-    [InlineData("log:\n  level: Debug\n\nfuture: true\n", "log:\n  level: Debug\n  retention_days: 14\n\nfuture: true\n")]
+    [InlineData("log:\n  level: Debug\n\nfuture: true\n", Marked + "log:\n  level: Debug\n  retention_days: 14\n\nfuture: true\n")]
     [InlineData("log:\n  level: Debug # 级别\n\n# 其他分组\nfuture: true\n",
-        "log:\n  level: Debug # 级别\n  retention_days: 14\n\n# 其他分组\nfuture: true\n")]
-    [InlineData("log:\n  level: Debug\n# 末尾\n", "log:\n  level: Debug\n  retention_days: 14\n# 末尾\n")]
-    [InlineData("future: true\n...\n...\n", "future: true\nlog:\n  retention_days: 14\n...\n...\n")]
-    [InlineData("log:\n    level: Debug", "log:\n    level: Debug\n    retention_days: 14\n")]
-    [InlineData("log: # 日志\n  # 我的注释\nfuture: true\n", "log: # 日志\n  # 我的注释\n  retention_days: 14\nfuture: true\n")]
-    [InlineData("# 开头\nfuture: true", "# 开头\nfuture: true\nlog:\n  retention_days: 14\n")]
-    [InlineData("", "log:\n  retention_days: 14\n")]
-    [InlineData("log:\r\n  level: Debug\r\n", "log:\r\n  level: Debug\r\n  retention_days: 14\r\n")]
-    [InlineData("---\nfuture: true\n...\n# 末尾\n", "---\nfuture: true\nlog:\n  retention_days: 14\n...\n# 末尾\n")]
-    [InlineData("  log:\n  future: true\n", "  log:\n    retention_days: 14\n  future: true\n")]
-    [InlineData("  future: true\n", "  future: true\n  log:\n    retention_days: 14\n")]
-    [InlineData("log: !!map\n  level: Debug\n", "log: !!map\n  level: Debug\n  retention_days: 14\n")]
-    [InlineData("!!map\n  future: true\n", "!!map\n  future: true\n  log:\n    retention_days: 14\n")]
-    [InlineData("log:\n  ? future\n  : true\n", "log:\n  ? future\n  : true\n  retention_days: 14\n")]
-    [InlineData("? future\n: true\n", "? future\n: true\nlog:\n  retention_days: 14\n")]
-    [InlineData("log:\n  ?\n    future\n  : true\n", "log:\n  ?\n    future\n  : true\n  retention_days: 14\n")]
-    [InlineData("?\n  future\n: true\n", "?\n  future\n: true\nlog:\n  retention_days: 14\n")]
-    [InlineData("log:\n  level: Debug\n?\n  future\n: true\n", "log:\n  level: Debug\n  retention_days: 14\n?\n  future\n: true\n")]
-    [InlineData("log:\u0085  level: Debug\u0085future: true\u0085", "log:\u0085  level: Debug\u0085  retention_days: 14\u0085future: true\u0085")]
-    [InlineData("log:\u2028  level: Debug\u2028future: true\u2028", "log:\u2028  level: Debug\u2028  retention_days: 14\u2028future: true\u2028")]
-    [InlineData("log:\u2029  level: Debug\u2029future: true\u2029", "log:\u2029  level: Debug\u2029  retention_days: 14\u2029future: true\u2029")]
+        Marked + "log:\n  level: Debug # 级别\n  retention_days: 14\n\n# 其他分组\nfuture: true\n")]
+    [InlineData("log:\n  level: Debug\n# 末尾\n", Marked + "log:\n  level: Debug\n  retention_days: 14\n# 末尾\n")]
+    [InlineData("future: true\n...\n...\n", Marked + "future: true\nlog:\n  retention_days: 14\n...\n...\n")]
+    [InlineData("log:\n    level: Debug", Marked + "log:\n    level: Debug\n    retention_days: 14\n")]
+    [InlineData("log: # 日志\n  # 我的注释\nfuture: true\n", Marked + "log: # 日志\n  # 我的注释\n  retention_days: 14\nfuture: true\n")]
+    [InlineData("# 开头\nfuture: true", Marked + "# 开头\nfuture: true\nlog:\n  retention_days: 14\n")]
+    [InlineData("", Marked + "log:\n  retention_days: 14\n")]
+    [InlineData("log:\r\n  level: Debug\r\n", MarkedComment + "\r\nformat_version: 5\r\n\r\nlog:\r\n  level: Debug\r\n  retention_days: 14\r\n")]
+    [InlineData("---\nfuture: true\n...\n# 末尾\n", "---\n" + Marked + "future: true\nlog:\n  retention_days: 14\n...\n# 末尾\n")]
+    [InlineData("  log:\n  future: true\n", "  " + MarkedComment + "\n  format_version: 5\n\n  log:\n    retention_days: 14\n  future: true\n")]
+    [InlineData("  future: true\n", "  " + MarkedComment + "\n  format_version: 5\n\n  future: true\n  log:\n    retention_days: 14\n")]
+    [InlineData("log: !!map\n  level: Debug\n", Marked + "log: !!map\n  level: Debug\n  retention_days: 14\n")]
+    [InlineData("!!map\n  future: true\n", "!!map\n  " + MarkedComment + "\n  format_version: 5\n\n  future: true\n  log:\n    retention_days: 14\n")]
+    [InlineData("log:\n  ? future\n  : true\n", Marked + "log:\n  ? future\n  : true\n  retention_days: 14\n")]
+    [InlineData("? future\n: true\n", Marked + "? future\n: true\nlog:\n  retention_days: 14\n")]
+    [InlineData("log:\n  ?\n    future\n  : true\n", Marked + "log:\n  ?\n    future\n  : true\n  retention_days: 14\n")]
+    [InlineData("?\n  future\n: true\n", Marked + "?\n  future\n: true\nlog:\n  retention_days: 14\n")]
+    [InlineData("log:\n  level: Debug\n?\n  future\n: true\n", Marked + "log:\n  level: Debug\n  retention_days: 14\n?\n  future\n: true\n")]
+    // (before the next group, whose key is empty: no name tells where it is written)
+    [InlineData("log:\n  level: >-\n    Debug\n?\n: true\n", Marked + "log:\n  level: >-\n    Debug\n  retention_days: 14\n?\n: true\n")]
+    [InlineData("log:\u0085  level: Debug\u0085future: true\u0085", MarkedComment + "\u0085format_version: 5\u0085\u0085log:\u0085  level: Debug\u0085  retention_days: 14\u0085future: true\u0085")]
+    [InlineData("log:\u2028  level: Debug\u2028future: true\u2028", MarkedComment + "\u2028format_version: 5\u2028\u2028log:\u2028  level: Debug\u2028  retention_days: 14\u2028future: true\u2028")]
+    [InlineData("log:\u2029  level: Debug\u2029future: true\u2029", MarkedComment + "\u2029format_version: 5\u2029\u2029log:\u2029  level: Debug\u2029  retention_days: 14\u2029future: true\u2029")]
     public void Save_inserts_missing_settings_at_group_end_or_missing_groups_at_document_end(string yaml, string expected)
     {
         Write(yaml);
@@ -1042,8 +1235,8 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["log.retention_days"] = "14" });
 
-        Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(
-            "# 🌙\r\nlog:\r\n  level: 'Debug' # 注释\r\n  retention_days: 14\r\n")), File.ReadAllBytes(SettingsPath));
+        Assert.Equal(encoding.GetPreamble().Concat(encoding.GetBytes(Marked.ReplaceLineEndings("\r\n")
+            + "# 🌙\r\nlog:\r\n  level: 'Debug' # 注释\r\n  retention_days: 14\r\n")), File.ReadAllBytes(SettingsPath));
     }
 
     [Fact]
@@ -1054,11 +1247,11 @@ public sealed class SettingsTests : IAsyncDisposable
         {
             ["log.retention_days"] = "7", ["log.level"] = "Warning"
         });
-        Assert.Equal("# 设置\nlog:\n  retention_days: 7\n  level: Warning\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "# 设置\nlog:\n  retention_days: 7\n  level: Warning\n", File.ReadAllText(SettingsPath));
 
         Write("log:\n  retention_days: |-\n    7\n  level: Debug\n");
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["log.level"] = "Warning" });
-        Assert.Equal("log:\n  retention_days: |-\n    7\n  level: Warning\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "log:\n  retention_days: |-\n    7\n  level: Warning\n", File.ReadAllText(SettingsPath));
     }
 
     [Fact]
@@ -1066,7 +1259,83 @@ public sealed class SettingsTests : IAsyncDisposable
     {
         Write("log:\n  !!str retention_days: 7\n");
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["log.retention_days"] = "14" });
-        Assert.Equal("log:\n  !!str retention_days: 14\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "log:\n  !!str retention_days: 14\n", File.ReadAllText(SettingsPath));
+    }
+
+    private const string Anchors = "format_version: 5\nwelcome_danmaku:\n  texts: [&g gift_animation, &w web_service, &e enabled]\nentry_animation:\n  volume: 35\n";
+
+    // A key written as an alias has its node where its anchor is, in another group (#436): what is saved into a group keyed by
+    // one is still written where the group stands, whichever key the place is told by.
+    [Theory]
+    // (a value it has, replaced where it stands)
+    [InlineData("*g :\n  volume: 35\n", "gift_animation.volume", "17", "*g :\n  volume: 17\n")]
+    // (a setting it lacks, after its last one-line setting)
+    [InlineData("*g :\n  volume: 35\n", "gift_animation.fps", "60", "*g :\n  volume: 35\n  fps: 60\n")]
+    // (that last setting keyed by an alias too)
+    [InlineData("*g :\n  volume: 35\n  *e : true\n", "gift_animation.fps", "60", "*g :\n  volume: 35\n  *e : true\n  fps: 60\n")]
+    // (its last setting over several lines, or no setting at all: before the next group)
+    [InlineData("*g :\n  enabled: >-\n    true\nlog:\n  level: Debug\n", "gift_animation.fps", "60", "*g :\n  enabled: >-\n    true\n  fps: 60\nlog:\n  level: Debug\n")]
+    [InlineData("*g :\nlog:\n  level: Debug\n", "gift_animation.fps", "60", "*g :\n  fps: 60\nlog:\n  level: Debug\n")]
+    // (the next group keyed by an alias as well)
+    [InlineData("*g :\n  enabled: >-\n    true\n*w :\n  port: 17890\n", "gift_animation.fps", "60", "*g :\n  enabled: >-\n    true\n  fps: 60\n*w :\n  port: 17890\n")]
+    public void Save_writes_into_a_group_keyed_by_an_alias_where_the_group_stands(string groups, string name, string value, string saved)
+    {
+        Write(Anchors + groups);
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { [name] = value });
+
+        Assert.Equal(Anchors + saved, File.ReadAllText(SettingsPath));
+        var loaded = Settings.Load(harness.DataDirectory);
+        Assert.Equal((null, int.Parse(value)), (loaded.Error, name.EndsWith("fps") ? loaded.GiftAnimationFps.Value : loaded.GiftAnimationVolume.Value));
+    }
+
+    // (a group keyed by an alias that no line edit can reach: the refusal points at the alias, not at its anchor in another group)
+    [Fact]
+    public void Save_refuses_a_group_keyed_by_an_alias_it_cannot_edit_at_the_line_of_the_alias()
+    {
+        Write(Anchors + "*g : &own\n  volume: 35\n");
+
+        var error = Assert.Throws<SettingsException>(() => Settings.Save(harness.DataDirectory,
+            new Dictionary<string, string> { ["gift_animation.fps"] = "60" }));
+
+        Assert.Equal(("gift_animation.fps", 6L), (error.SettingName, error.LineNumber));
+        Assert.Equal(Anchors + "*g : &own\n  volume: 35\n", File.ReadAllText(SettingsPath));
+    }
+
+    // The upgrade to format 5 writes the 送礼动画's volume under the alias its group is keyed by, and so does the save that follows
+    // it (#436): the frame rate saved is the one read again, and the group its anchor stands in gets nothing.
+    [Fact]
+    public void A_setting_saved_after_the_upgrade_into_a_group_keyed_by_an_alias_is_read_again()
+    {
+        const string head = "welcome_danmaku:\n  texts: [&g gift_animation]\nentry_animation:\n  volume: 35\n*g :\n";
+        Write("format_version: 4\n" + head + "  enabled: >-\n    true\n");
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.fps"] = "60" }, Settings.Load(harness.DataDirectory));
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 60, 35, true), (settings.Error, settings.GiftAnimationFps.Value, settings.GiftAnimationVolume.Value, settings.GiftAnimationEnabled.Value));
+        Assert.Empty(settings.UnknownKeys);
+        Assert.StartsWith("format_version: 5\n" + head + "  volume: 35\n  enabled: >-\n    true\n", File.ReadAllText(SettingsPath));
+    }
+
+    // The same with the group's first setting keyed by an alias too (#436): the group's indentation is told where that alias is
+    // written, not where its anchor stands, in another group.
+    [Fact]
+    public void A_setting_saved_after_the_upgrade_into_a_group_whose_first_setting_is_keyed_by_an_alias_is_read_again()
+    {
+        const string head = "welcome_danmaku:\n  texts: [&g gift_animation, &v volume]\nentry_animation:\n  volume: 35\n*g :\n";
+        const string upgraded = "format_version: 5\n" + head + "  *v : 35\n  enabled: true\n";
+        Write("format_version: 4\n" + head + "  *v : 97\n  enabled: true\n");
+        var snapshot = Settings.Load(harness.DataDirectory);
+        // (and the groups the file lacked, appended as it was read)
+        var read = File.ReadAllText(SettingsPath);
+
+        Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["gift_animation.fps"] = "60" }, snapshot);
+        var settings = Settings.Load(harness.DataDirectory);
+
+        Assert.Equal((null, 60, 35), (settings.Error, settings.GiftAnimationFps.Value, settings.GiftAnimationVolume.Value));
+        Assert.StartsWith(upgraded, read);
+        Assert.Equal(upgraded + "  fps: 60\n" + read[upgraded.Length..], File.ReadAllText(SettingsPath));
     }
 
     [Theory]
@@ -1151,7 +1420,7 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("Critical", LogLevel.Critical)]
     public void Reads_known_values_without_rewriting_the_file(string level, LogLevel expected)
     {
-        var yaml = $"auto_update:\nweb_service:\nentry_animation:\ngift_animation:\ndesktop_pet:\nentry_animation_viewers:\n# 我的注释\nlog:\n  retention_days: 7 # 一周\n  level: {level}\nblind_box:\nsend:\nwelcome_danmaku:\n";
+        var yaml = $"auto_update:\nweb_service:\nentry_animation:\ngift_animation:\n  volume: 80\ndesktop_pet:\nentry_animation_viewers:\n# 我的注释\nlog:\n  retention_days: 7 # 一周\n  level: {level}\nblind_box:\nsend:\nwelcome_danmaku:\n";
         Write(yaml);
         var before = File.ReadAllBytes(SettingsPath);
 
@@ -1174,6 +1443,13 @@ public sealed class SettingsTests : IAsyncDisposable
     [InlineData("log:\n  level: 2", "log.level", 2)]
     [InlineData("log:\n  level:", "log.level", 2)]
     [InlineData("log: false", "log", 1)]
+    // (of the current format: the upgrade to it writes the entry animation's volume over one a file from before has)
+    [InlineData("format_version: 5\ngift_animation:\n  volume: 101", "gift_animation.volume", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  fps: 45", "gift_animation.fps", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  fps: 30 FPS", "gift_animation.fps", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  thanks_single: \"\"", "gift_animation.thanks_single", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  thanks_joint: 谢谢你们送来的这么多好礼物", "gift_animation.thanks_joint", 3)]
+    [InlineData("gift_animation:\n  volume: 80\n  blessing_60: 愿世间所有的美好，都向你奔赴，岁岁平安喜乐", "gift_animation.blessing_60", 3)]
     public void Invalid_values_report_file_line_and_setting(string yaml, string name, long line)
     {
         Write(yaml);
@@ -1354,7 +1630,7 @@ public sealed class SettingsTests : IAsyncDisposable
         Settings.Save(harness.DataDirectory,
             new Dictionary<string, string> { ["log.retention_days"] = "7", ["log.level"] = "Information" }, snapshot);
 
-        Assert.Equal("# 外部修改\nlog:\n  level: Warning\n  retention_days: 7\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "# 外部修改\nlog:\n  level: Warning\n  retention_days: 7\n", File.ReadAllText(SettingsPath));
     }
 
     // Isolated definitions exercise text and list editing independently of the shipped settings' validation.
@@ -1373,7 +1649,7 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Settings.Save(harness.DataDirectory, [Greeting], new Dictionary<string, string> { ["welcome_danmaku.greeting"] = text });
 
-        Assert.Equal($"# 欢迎\nwelcome_danmaku:\n  greeting: {written}  # 行尾\nlog:\n  level: Debug\n", File.ReadAllText(SettingsPath));
+        Assert.Equal($"{Marked}# 欢迎\nwelcome_danmaku:\n  greeting: {written}  # 行尾\nlog:\n  level: Debug\n", File.ReadAllText(SettingsPath));
         var loaded = Settings.Load(harness.DataDirectory, [Greeting]);
         Assert.Null(loaded.Error);
         Assert.Equal(new Setting<string>("welcome_danmaku.greeting", text), loaded.Get(Greeting));
@@ -1391,7 +1667,7 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Settings.Save(harness.DataDirectory, [Viewers], new Dictionary<string, string> { ["welcome_danmaku.viewers"] = "[甲, '{丙}', 'a, b']" });
 
-        Assert.Equal("welcome_danmaku:\n  viewers: [\"甲\", \"{丙}\", \"a, b\"]  # 名单\n", File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + "welcome_danmaku:\n  viewers: [\"甲\", \"{丙}\", \"a, b\"]  # 名单\n", File.ReadAllText(SettingsPath));
         Assert.Equal(["甲", "{丙}", "a, b"], Settings.Load(harness.DataDirectory, [Viewers]).Get(Viewers).Value);
 
         Write("welcome_danmaku:\n  viewers:\n    - 甲\n");
@@ -1431,7 +1707,7 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Settings.Save(harness.DataDirectory, [Greeting, Viewers], new Dictionary<string, string> { [name] = value });
 
-        Assert.Equal(expected, File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + expected, File.ReadAllText(SettingsPath));
     }
 
     [Theory]
@@ -1444,7 +1720,7 @@ public sealed class SettingsTests : IAsyncDisposable
 
         Settings.Save(harness.DataDirectory, new Dictionary<string, string> { ["log.retention_days"] = "7" });
 
-        Assert.Equal(expected, File.ReadAllText(SettingsPath));
+        Assert.Equal(Marked + expected, File.ReadAllText(SettingsPath));
         Assert.Equal(7, Settings.Load(harness.DataDirectory).LogRetentionDays.Value);
     }
 
@@ -1468,6 +1744,11 @@ public sealed class SettingsTests : IAsyncDisposable
         Assert.Equal(["甲", "乙"], loaded.Get(Viewers).Value);
         Assert.False(loaded.Get(Viewers).CanEdit);
     }
+
+    /// <summary>What the program writes above a file with no format_version as it writes anything else to it: the file is of the
+    /// current format from then on. In the file's own line breaks and indent, and below what a document starts with.</summary>
+    internal const string Marked = MarkedComment + "\nformat_version: 5\n\n";
+    private const string MarkedComment = "# 设置文件格式版本，由程序维护";
 
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
 

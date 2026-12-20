@@ -8,6 +8,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     CancellationToken shutdown) : ObservableObject
 {
     private readonly LatestRun animationUpdates = new();
+    private readonly LatestRun giftAnimationUpdates = new();
     private readonly LatestRun animationReload = new();
     private readonly LatestRun summonUpdates = new();
     private Settings? animationSettings;
@@ -19,12 +20,12 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     public RecentItems<PlaybackItem> RecentAnimations { get; } = [];
     public IReadOnlyList<PlaybackItem> RecentEntryAnimations => RecentAnimations.Where(item => item.Playback.Source != PlaybackSource.Gift).ToArray();
     public IReadOnlyList<PlaybackItem> RecentGiftAnimations => RecentAnimations.Where(item => item.Playback.Source == PlaybackSource.Gift).ToArray();
-    internal SourcePlayback? PlayingForSource(string source) => playingAnimation?.Source == source ? playingAnimation : null;
-    private readonly HashSet<string> pendingAnimations = [];
+    internal SourcePlayback? PlayingForSource(string source) => PageOf(source).Playing is { } playing && playing.Source == source ? playing : null;
     private readonly HashSet<(long Uid, string FileName)> failedAnimationVideos = [];
-    private SourcePlayback? playingAnimation;
-    private bool testPlayPending;
-    internal bool AnimationBusy => testPlayPending || pendingAnimations.Count > 0;
+    // The video page plays the 欢迎动画 and 进场动画 in one queue, and the 送礼动画页 the 送礼动画 on its own (ADR 0019).
+    private readonly PagePlayback videoPlayback = new(service => service.HasVideoConnections, client.WebService.StopTestPlayAsync),
+        giftAnimationPlayback = new(service => service.GiftAnimation.Connected, client.GiftAnimation.StopTestPlayAsync);
+    internal bool AnimationBusy => videoPlayback.Busy;
 
     internal Task RefreshWebServiceAsync(Settings snapshot)
     {
@@ -34,8 +35,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
             && previous.WebServicePort.Value == snapshot.WebServicePort.Value
             && previous.EntryAnimationFanClubLevel.Value == snapshot.EntryAnimationFanClubLevel.Value
             && previous.EntryAnimationVolume.Value == snapshot.EntryAnimationVolume.Value
-            && previous.GiftAnimationEnabled.Value == snapshot.GiftAnimationEnabled.Value
-            && previous.GiftAnimationThresholds.Select(value => value.Value).SequenceEqual(snapshot.GiftAnimationThresholds.Select(value => value.Value))
+            && previous.SameGiftAnimation(snapshot)
             && previous.EntryAnimationViewers.Count == snapshot.EntryAnimationViewers.Count
             && previous.EntryAnimationViewers.All(pair => snapshot.EntryAnimationViewers.TryGetValue(pair.Key, out var choice) && choice.Value == pair.Value.Value)
             && previous.SameDesktopPet(snapshot))
@@ -48,6 +48,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
         if (shutdown.IsCancellationRequested) return;
         animationSettings = snapshot;
         if (animationUpdates.Current.IsCompleted) _ = animationUpdates.Follow(client.WebService.GetUpdatesAsync, Apply, logger, "网页服务状态订阅中断");
+        if (giftAnimationUpdates.Current.IsCompleted) _ = giftAnimationUpdates.Follow(client.GiftAnimation.GetUpdatesAsync, Apply, logger, "送礼动画状态订阅中断");
         if (summonUpdates.Current.IsCompleted) _ = summonUpdates.Follow(client.WebService.GetSummonUpdatesAsync, summon => Summon = summon, logger, "叫它来的状态订阅中断");
         var reload = animationReload.Start(ReloadAsync);
         NotifyAnimationRows();
@@ -78,11 +79,12 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
         await client.WebService.StopAsync();
         Apply(client.WebService.Status);
         await animationUpdates.StopAsync();
+        await giftAnimationUpdates.StopAsync();
         await summonUpdates.StopAsync();
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Video), nameof(Lottery), nameof(GiftBoard), nameof(DesktopPet), nameof(HasVideoConnections))]
+    [NotifyPropertyChangedFor(nameof(Video), nameof(GiftAnimation), nameof(Lottery), nameof(GiftBoard), nameof(DesktopPet), nameof(HasVideoConnections))]
     [NotifyPropertyChangedFor(nameof(HasWebServiceError), nameof(IsWebServiceOff), nameof(ServiceStatusText), nameof(ServiceHelpText))]
     private WebServiceStatus webServiceStatus = client.WebService.Status;
 
@@ -90,6 +92,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     [ObservableProperty] private PranksterSummon? summon;
 
     public WebPageStatus Video => new(WebServiceStatus, WebServiceStatus.VideoConnections, WebPageTexts.Video) { Address = WebServiceStatus.VideoAddress };
+    public WebPageStatus GiftAnimation => new(WebServiceStatus, WebServiceStatus.GiftAnimationConnections, WebPageTexts.GiftAnimation) { Address = WebServiceStatus.GiftAnimationAddress };
     public WebPageStatus Lottery => new(WebServiceStatus, WebServiceStatus.LotteryConnections, WebPageTexts.Lottery) { Address = WebServiceStatus.LotteryAddress };
     public WebPageStatus GiftBoard => new(WebServiceStatus, WebServiceStatus.GiftBoardConnections, WebPageTexts.GiftBoard) { Address = WebServiceStatus.GiftBoardAddress };
     public WebPageStatus DesktopPet => new(WebServiceStatus, WebServiceStatus.DesktopPetConnections, WebPageTexts.DesktopPet) { Address = WebServiceStatus.DesktopPetAddress };
@@ -113,28 +116,28 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
             WebServiceStatus = status;
             if (!status.Running)
             {
-                pendingAnimations.Clear();
-                playingAnimation = null;
-                testPlayPending = false;
+                videoPlayback.Clear();
+                giftAnimationPlayback.Clear();
             }
         }
         else if (update is SourcePlayback playback)
         {
-            if (playback.IsTest) testPlayPending = false;
+            var page = PageOf(playback.Source);
+            if (playback.IsTest) page.TestPending = false;
             var existing = RecentAnimations.FirstOrDefault(item => item.Playback.Id == playback.Id);
             var item = new PlaybackItem(playback, existing?.OccurredAt ?? clock.GetLocalNow());
             if (existing is null) RecentAnimations.Insert(0, item);
             else RecentAnimations[RecentAnimations.IndexOf(existing)] = item;
             if (playback.State is PlaybackState.Queued or PlaybackState.Playing)
-                pendingAnimations.Add(playback.Id);
+                page.Pending.Add(playback.Id);
             else
             {
-                pendingAnimations.Remove(playback.Id);
+                page.Pending.Remove(playback.Id);
                 RecentAnimations.Finish(item);
             }
             NumberQueuedAnimations();
-            if (playback.State == PlaybackState.Playing) playingAnimation = playback;
-            else if (playingAnimation?.Id == playback.Id) playingAnimation = null;
+            if (playback.State == PlaybackState.Playing) page.Playing = playback;
+            else if (page.Playing?.Id == playback.Id) page.Playing = null;
             // #125: the failure hint stays until the video is replaced, even if a later playback works.
             if (playback.State == PlaybackState.Failed) failedAnimationVideos.Add((playback.Uid, playback.ContentSummary));
         }
@@ -142,13 +145,14 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
         NotifyAnimationRows();
     }
 
-    /// <summary>Core plays in arrival order and the list is newest first, so queued items count up from the bottom.</summary>
+    /// <summary>Core plays the video page's queue in arrival order and the list is newest first, so its queued items count up from
+    /// the bottom; a queued 送礼动画 has no place in it.</summary>
     private void NumberQueuedAnimations()
     {
         var position = 0;
         for (var index = RecentAnimations.Count - 1; index >= 0; index--)
         {
-            if (RecentAnimations[index] is not { Playback.State: PlaybackState.Queued } queued) continue;
+            if (RecentAnimations[index] is not { Playback.State: PlaybackState.Queued } queued || PageOf(queued.Playback.Source) != videoPlayback) continue;
             position++;
             if (queued.Position != position) RecentAnimations[index] = queued with { Position = position };
         }
@@ -161,7 +165,7 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
         NotifyAnimationRows();
     }
     internal SourcePlayback? PlayingAnimation(long uid, string fileName) =>
-        playingAnimation is { } playing && playing.Uid == uid && playing.ContentSummary == fileName ? playing : null;
+        videoPlayback.Playing is { } playing && playing.Uid == uid && playing.ContentSummary == fileName ? playing : null;
 
     internal bool AnimationVideoSaved(long uid, string fileName) => animationSettings is { } snapshot
         && snapshot.WelcomeAnimationVideos.TryGetValue(uid, out var video) && video.Value == fileName;
@@ -170,24 +174,23 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
     {
         if (PlayingAnimation(uid, fileName) is { IsTest: true } playing)
         {
-            client.WebService.StopTestPlayAsync(playing.Id).RaiseFailure();
+            StopAnimation(playing);
             return;
         }
-        if (AnimationReloading || AnimationBusy || !HasVideoConnections || shutdown.IsCancellationRequested
-            || !AnimationVideoSaved(uid, fileName)) return;
-        PendTestPlay();
-        client.WebService.TestPlayWelcomeAsync(uid).RaiseFailure();
+        if (!AnimationVideoSaved(uid, fileName)) return;
+        TestPlay(PlaybackSource.Welcome, () => client.WebService.TestPlayWelcomeAsync(uid));
     }
 
-    internal void TestAnimation(string source, EntryTier tier, string nickname)
-    {
-        if (AnimationReloading || AnimationBusy || !HasVideoConnections || shutdown.IsCancellationRequested) return;
-        PendTestPlay();
-        Func<EntryTier, string, Task> play = source == PlaybackSource.Gift ? client.WebService.TestPlayGiftAsync : client.WebService.TestPlayEntryAsync;
-        play(tier, nickname).RaiseFailure();
-    }
+    internal void TestEntryAnimation(EntryTier tier, string nickname) => TestPlay(PlaybackSource.Entry, () => client.WebService.TestPlayEntryAsync(tier, nickname));
 
-    internal void StopAnimation(string id) => client.WebService.StopTestPlayAsync(id).RaiseFailure();
+    internal void TestGiftAnimation(GiftTier tier, string nickname) => TestPlay(PlaybackSource.Gift, () => client.GiftAnimation.TestPlayAsync(tier, nickname));
+
+    /// <summary>Whether a test play of <paramref name="source"/> can start: its page is open in a streaming software and has
+    /// nothing to play, and the settings are not being applied.</summary>
+    internal bool CanTestPlay(string source) => !AnimationReloading && !shutdown.IsCancellationRequested && PageOf(source) is { Busy: false } page
+        && page.Connected(this);
+
+    internal void StopAnimation(SourcePlayback playing) => PageOf(playing.Source).Stop(playing.Id).RaiseFailure();
 
     internal void TestShow(string show, string? variant, string nickname) => client.WebService.TestShowAsync(show, variant, nickname).RaiseFailure();
 
@@ -195,11 +198,34 @@ public partial class WebServiceViewModel(AetherClient client, ILogger logger, Ti
 
     internal void SummonPrankster() => client.WebService.SummonAsync().RaiseFailure();
 
-    // Disable immediately, before the queued update crosses back to the UI thread.
-    private void PendTestPlay()
+    private void TestPlay(string source, Func<Task> play)
     {
-        testPlayPending = true;
+        if (!CanTestPlay(source)) return;
+        // Disable immediately, before the queued update crosses back to the UI thread.
+        PageOf(source).TestPending = true;
         NotifyAnimationRows();
+        play().RaiseFailure();
+    }
+
+    private PagePlayback PageOf(string source) => source == PlaybackSource.Gift ? giftAnimationPlayback : videoPlayback;
+
+    /// <summary>What one page plays as the GUI follows it: the playback now, what is still to play and a test play asked for;
+    /// whether a streaming software has it open, and how a test play on it stops.</summary>
+    private sealed class PagePlayback(Func<WebServiceViewModel, bool> connected, Func<string, Task> stop)
+    {
+        public HashSet<string> Pending { get; } = [];
+        public SourcePlayback? Playing { get; set; }
+        public bool TestPending { get; set; }
+        public bool Busy => TestPending || Pending.Count > 0;
+        public bool Connected(WebServiceViewModel service) => connected(service);
+        public Task Stop(string id) => stop(id);
+
+        public void Clear()
+        {
+            Pending.Clear();
+            Playing = null;
+            TestPending = false;
+        }
     }
 
     private void NotifyAnimationRows()

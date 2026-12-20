@@ -208,6 +208,8 @@ function moonlight(add) {
   const chase=flight+escape+'centre=mix(centre,pair,join);';
   // Start and finish at the two intersections of the unit disk and its cutout.
   const offset=.47, radiusSq=.845, tip=Math.acos((1+offset**2-radiusSq)/(2*offset));
+  // Where the moon's centre is, how wide it breathes and how far it rocks: its outline, and the tips the wings start from.
+  const moonAt='tall?vec2(865.,266.):vec2(582.,344.)', moonSize='(286.+9.*sin(.83*live))', moonTurn='-.43+.07*sin(live)';
   add(38900,i=>{
     const u=rand(), a=tip+u*(tau-2*tip), r=i%5===0 ? .994+rand()*.006 : rand();
     const x=Math.cos(a), y=Math.sin(a);
@@ -215,8 +217,8 @@ function moonlight(add) {
     const k=inner+(1-inner)*r;
     return [x*k,y*k,r,i%5,u];
   },`
-    p=spin(-.43+.07*sin(live))*p*(286.+9.*sin(.83*live));
-    p+=tall?vec2(865.,266.):vec2(582.,344.);
+    p=spin(${moonTurn})*p*${moonSize};
+    p+=${moonAt};
     color=mix(vec3(.055,.47,.81),vec3(.51,1.,.91),z);
     if(id==0.)color=vec3(.91,.98,1.);
     a=.16+.31*z+.34*wave(3.*live+s*171.);
@@ -337,7 +339,7 @@ function moonlight(add) {
     if(age<.1){
       float rise=sat(1.+(age-.17*f)/.48);
       float theta=-side*${tip};
-      vec2 tip=(tall?vec2(865.,266.):vec2(582.,344.))+spin(theta-.43+.07*sin(live))[0]*(286.+9.*sin(.83*live));
+      vec2 tip=(${moonAt})+spin(theta${moonTurn})[0]*${moonSize};
       vec2 path=mix(tip,origin,rise)+vec2(-31.,side*123.)*sin(3.14159*rise)+point*(3.+27.*f*f);
       float flare=smoothstep(-.01,.1,age);
       p=mix(path,p,flare);

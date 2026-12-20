@@ -21,7 +21,7 @@ public sealed partial class Settings
 {
     private const string Template = """
         # 设置文件格式版本，由程序维护
-        format_version: 4
+        format_version: 5
 
         # 日志设置，修改后重启程序生效
         log:
@@ -72,7 +72,7 @@ public sealed partial class Settings
           enabled: false
           # 粉丝团等级门槛：30、40、50 或 60，0 表示不按等级
           fan_club_level: 30
-          # 音量，0 到 100，0 表示静音；进场动画、欢迎动画和送礼动画共用
+          # 音量，0 到 100，0 表示静音；进场动画和欢迎动画共用
           volume: 80
 
         # 动画名单：一行一位，值是 30、40、50、60，0 表示不播，或视频文件名；只在 GUI 里生效
@@ -88,6 +88,15 @@ public sealed partial class Settings
           tier_40_spend: 500
           tier_50_spend: 2000
           tier_60_spend: 10000
+          # 音量，0 到 100，0 表示静音；只管送礼动画
+          volume: 80
+          # 帧率，30 或 60；两种帧率的画面、时长和声音都一样，只差流畅度
+          fps: 30
+          # 感谢文字，亮在送礼人名字上面，一个人送、几个人一起送各一句；非空文字，最多 12 个字，一个表情算 1 个
+          thanks_single: 谢谢你的礼物
+          thanks_joint: 谢谢你们的礼物
+          # 祝福，只有星愿之树有，亮在名字下面；非空文字，最多 20 个字
+          blessing_60: 愿世间所有的美好，都向你奔赴
 
         # 桌宠，只在 GUI 里生效，保存后立即生效；桌宠页 /desktop-pet 加成浏览器素材，放在直播画面一角
         # 改过的台词跟在分组最后，一类一行：lines.角色编号.台词类的英文 id: ["第一句", "第二句"]，没写的类用角色自带的台词
@@ -114,7 +123,7 @@ public sealed partial class Settings
           # 日常小动作出事的几率，0 到 100（%），0 表示不出事
           mishap_percent: 25
 
-        # 网页服务，视频页 /video、抽奖页 /lottery、礼物榜页 /gift-board、桌宠页 /desktop-pet 都从这里打开；只在 GUI 里生效，先开 Aether 再开推流软件
+        # 网页服务，视频页 /video、送礼动画页 /gift-animation、抽奖页 /lottery、礼物榜页 /gift-board、桌宠页 /desktop-pet 都从这里打开；只在 GUI 里生效，先开 Aether 再开推流软件
         web_service:
           # 端口 1–65535；保存后立即生效，所有浏览器素材的地址都要跟着改
           port: 17890
@@ -162,12 +171,27 @@ public sealed partial class Settings
     private static readonly Definition<int> AnimationLevel = Register(Definition.Number("entry_animation.fan_club_level", 30, "必须是 0、30、40、50、60。", value => value == 0 || EntryTier.Parse(value) is not null));
     private static readonly Definition<int> AnimationVolume = Register(Definition.Percent("entry_animation.volume", 80));
     private static readonly Definition<bool> GiftOn = Register(Definition.Boolean("gift_animation.enabled", false));
-    private static readonly Definition<int>[] GiftThresholds = EntryTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
+    private static readonly Definition<int>[] GiftThresholds = GiftTier.All.Select((tier, index) => Register(Definition.Number($"gift_animation.tier_{tier}_spend", new[] { 100, 500, 2000, 10000 }[index], "必须为正整数。", value => value > 0))).ToArray();
+    private static readonly Definition<int> GiftVolume = Register(Definition.Percent("gift_animation.volume", 80));
+    private static readonly Definition<int> GiftFps = Register(Definition.Choice("gift_animation.fps", 30, new[] { 30, 60 }));
+    private static readonly Definition<string> GiftThanksSingle = Register(Definition.RequiredText("gift_animation.thanks_single", "谢谢你的礼物", AtMost(12)));
+    private static readonly Definition<string> GiftThanksJoint = Register(Definition.RequiredText("gift_animation.thanks_joint", "谢谢你们的礼物", AtMost(12)));
+    private static readonly Definition<string> GiftBlessing = Register(Definition.RequiredText("gift_animation.blessing_60", "愿世间所有的美好，都向你奔赴", AtMost(20)));
+    // Characters as the eye counts them: an emoji of several chars is one.
+    private static Func<string, string?> AtMost(int count) => text => new StringInfo(text).LengthInTextElements > count ? $"最多 {count} 个字" : null;
     public Setting<bool> EntryAnimationEnabled => Get(AnimationOn);
     public Setting<int> EntryAnimationFanClubLevel => Get(AnimationLevel);
     public Setting<int> EntryAnimationVolume => Get(AnimationVolume);
     public Setting<bool> GiftAnimationEnabled => Get(GiftOn);
     public IReadOnlyList<Setting<int>> GiftAnimationThresholds => GiftThresholds.Select(Get).ToArray();
+    public Setting<int> GiftAnimationVolume => Get(GiftVolume);
+    public Setting<int> GiftAnimationFps => Get(GiftFps);
+    /// <summary>The 感谢文字 over one giver's name.</summary>
+    public Setting<string> GiftAnimationThanksSingle => Get(GiftThanksSingle);
+    /// <summary>The 感谢文字 over the names of several giving together.</summary>
+    public Setting<string> GiftAnimationThanksJoint => Get(GiftThanksJoint);
+    /// <summary>The 祝福 under the name in 星愿之树.</summary>
+    public Setting<string> GiftAnimationBlessing => Get(GiftBlessing);
     private static readonly Definition<bool> DesktopPetOn = Register(Definition.Boolean("desktop_pet.enabled", false));
     private static readonly Definition<IReadOnlyList<string>> PetShowsOff = Register(Definition.TextList("desktop_pet.shows_off", [],
         ids => ids.FirstOrDefault(id => !ShowTable.Current.Shows.Any(show => show.Id == id && show.CanTurnOff)) is { } wrong
@@ -218,6 +242,8 @@ public sealed partial class Settings
         return character.Lines.ToDictionary(kind => kind.Key, kind => changed.TryGetValue(kind.Key, out var mine) ? mine.Value : kind.Value);
     }
     public bool CanEditDesktopPetLines => PetLines.CanEdit(this);
+    /// <summary>Whether the 送礼动画 region would play by the same settings as under <paramref name="other"/>.</summary>
+    public bool SameGiftAnimation(Settings other) => GiftAnimationSettings.Of(this).Same(GiftAnimationSettings.Of(other));
     /// <summary>Whether the 桌宠页 would be told the same settings and lines as under <paramref name="other"/>.</summary>
     public bool SameDesktopPet(Settings other)
     {
@@ -265,6 +291,8 @@ public sealed partial class Settings
     private string source = "";
     private Encoding encoding = Encoding.UTF8;
     private YamlMappingNode? root;
+    // The format_version the file was read with, 0 for none; SettingsUpgrade.AsCurrent marks what is written to an older one.
+    private int formatVersion;
 
     public static string FilePath(string dataDirectory) => Path.Combine(dataDirectory, "aether.yml");
 

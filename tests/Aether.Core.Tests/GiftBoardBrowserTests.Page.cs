@@ -141,12 +141,8 @@ public sealed partial class GiftBoardBrowserTests
             Assert.Equal("", await PlayingAsync());
         }
 
-        /// <summary>A mouse click: the browser lets a page play sound only after the viewer has touched it.</summary>
-        public async Task ClickAsync()
-        {
-            await Browser.CommandAsync("Input.dispatchMouseEvent", new { type = "mousePressed", x = 10, y = 10, button = "left", clickCount = 1 });
-            await Browser.CommandAsync("Input.dispatchMouseEvent", new { type = "mouseReleased", x = 10, y = 10, button = "left", clickCount = 1 });
-        }
+        /// <inheritdoc cref="ChromeBrowser.ClickAsync"/>
+        public Task ClickAsync() => Browser.ClickAsync();
 
         /// <summary>How opaque the page is, 0 to 255, at each point, from a screenshot.</summary>
         public async Task<int[]> AlphaAsync(IEnumerable<(int X, int Y)> points) => [.. (await PixelsAsync(points)).Select(pixel => pixel[3])];

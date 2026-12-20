@@ -7,7 +7,7 @@ namespace Aether.Core;
 
 internal static class SettingsUpgrade
 {
-    internal const int CurrentVersion = 4;
+    internal const int CurrentVersion = 5;
 
     // The 0.2.x spellings, frozen here rather than read from Settings.WelcomeGuards, which may change.
     private static readonly string[] V0Guards = ["关闭", "舰长", "提督", "总督"];
@@ -28,6 +28,12 @@ internal static class SettingsUpgrade
     private const int V3LuckyPercent = 10;
     private const string V4LuckyPercent = "30";
 
+    // The v0.6.9 Template's comment on entry_animation.volume and its default, the last of format 4, and what format 5 writes over
+    // the comment. Frozen as V0Guards is.
+    private const string V4VolumeComment = "# 音量，0 到 100，0 表示静音；进场动画、欢迎动画和送礼动画共用";
+    private const string V5VolumeComment = "# 音量，0 到 100，0 表示静音；进场动画和欢迎动画共用";
+    private const int V4Volume = 80;
+
     internal static string Apply(string source, int version, string path)
     {
         var original = source;
@@ -39,6 +45,7 @@ internal static class SettingsUpgrade
                 1 => UpgradeV1(source, path),
                 2 => UpgradeV2(source, path),
                 3 => UpgradeV3(source, path),
+                4 => UpgradeV4(source, path),
                 _ => throw new InvalidOperationException("缺少设置文件升级步骤。"),
             };
             version++;
@@ -46,6 +53,11 @@ internal static class SettingsUpgrade
         // A file no step changed keeps its version and every byte.
         return source == original ? source : WithVersion(source, path);
     }
+
+    /// <summary>What the program writes to a file it read as format <paramref name="version"/>, its steps run: marked the current
+    /// format. A file no step changed keeps its older format, and its steps run at every read; they would take what was written
+    /// to it since, in the current format, for that older one's.</summary>
+    internal static string AsCurrent(string source, int version, string path) => version < CurrentVersion ? WithVersion(source, path) : source;
 
     private static string UpgradeV0(string source, string path)
     {
@@ -113,21 +125,29 @@ internal static class SettingsUpgrade
 
     /// <summary>The 帮它的关键字 came after format 1, 「捣蛋」 where a file leaves it out, and may be no 盲盒查询 keyword. A file that
     /// leaves it out beside a 盲盒查询 keyword of 「捣蛋」 is given the first of <see cref="V1HelperKeywords"/> no 盲盒查询 keyword
-    /// is (none is the 报名抽奖's default, 「抽奖」), first in its desktop_pet group, an empty one too, or in a new one.</summary>
+    /// is (none is the 报名抽奖's default, 「抽奖」).</summary>
     private static string UpgradeV1(string source, string path)
     {
         var root = RootOf(source);
         var queries = V1BlindBoxQueries.Select(name => (Settings.ChildOf(Settings.ChildOf(root, "blind_box"), name) as YamlScalarNode)?.Value?.Trim()).ToArray();
-        var group = Settings.ChildOf(root, "desktop_pet");
-        if (!queries.Contains("捣蛋") || Settings.ChildOf(group, "prankster_keyword") is not null) return source;
+        if (!queries.Contains("捣蛋") || Settings.ChildOf(Settings.ChildOf(root, "desktop_pet"), "prankster_keyword") is not null) return source;
+        return WithFirstLine(source, path, "desktop_pet", "prankster_keyword: " + V1HelperKeywords.First(keyword => !queries.Contains(keyword)));
+    }
+
+    /// <summary>Writes <paramref name="line"/> first in the group <paramref name="groupName"/>, an empty one too, or in a new one at
+    /// the end.</summary>
+    private static string WithFirstLine(string source, string path, string groupName, string line)
+    {
+        var root = RootOf(source);
         if (root.Style != MappingStyle.Block || !root.Anchor.IsEmpty) throw CannotEdit(path, root);
+        var group = Settings.ChildOf(root, groupName);
         var tokens = Settings.Scan(source);
         var newline = Settings.NewlineOf(source);
         var indent = IndentOf(tokens.OfType<Tokens.BlockMappingStart>().First());
-        var line = "prankster_keyword: " + V1HelperKeywords.First(keyword => !queries.Contains(keyword)) + newline;
+        line += newline;
         var (at, text) = group switch
         {
-            null => ((int)(tokens.OfType<Tokens.DocumentEnd>().FirstOrDefault()?.Start.Index ?? source.Length), indent + "desktop_pet:" + newline + indent + "  " + line),
+            null => ((int)(tokens.OfType<Tokens.DocumentEnd>().FirstOrDefault()?.Start.Index ?? source.Length), indent + groupName + ":" + newline + indent + "  " + line),
             // (every setting of it commented out, which Settings reads as an empty group)
             YamlScalarNode { Style: ScalarStyle.Plain, Value: "" } when group.Anchor.IsEmpty => (AfterGroupKey(), indent + "  " + line),
             YamlMappingNode { Style: MappingStyle.Block } mapping when mapping.Anchor.IsEmpty =>
@@ -137,7 +157,18 @@ internal static class SettingsUpgrade
         var lead = at > 0 && !Settings.LineBreaks.Contains(source[at - 1]) ? newline : "";
         return source.Insert(at, lead + text);
 
-        int AfterGroupKey() => LineEnd(source, (int)root.Children.Keys.First(key => key is YamlScalarNode { Value: "desktop_pet" }).End.Index);
+        // Below the line the root writes the group's key on, an alias where it is one. The colon of an explicit key (? name)
+        // stands a line below it, where a line written between them would join the key: that one is refused. A tag of the
+        // group's may stand on a line of its own below the key, above what the group holds: the line goes below that.
+        int AfterGroupKey()
+        {
+            var key = root.Children.Keys.First(key => key is YamlScalarNode { Value: var name } && name == groupName);
+            int written = WrittenAt(tokens, root, key, path), below = LineEnd(source, written);
+            var colon = tokens.FindIndex(token => token is Tokens.Value && token.Start.Index >= written && token.Start.Index < below);
+            if (colon < 0) throw CannotEdit(path, key);
+            var tag = tokens.Skip(colon + 1).TakeWhile(token => token is Tokens.Tag or Tokens.Comment).OfType<Tokens.Tag>().LastOrDefault();
+            return tag is null ? below : LineEnd(source, (int)tag.Start.Index);
+        }
     }
 
     /// <summary>Format 3 has no 帮它的关键字: a viewer takes the 捣蛋鬼's side with a 小花花 or a danmaku of 2. Its line goes, with
@@ -211,38 +242,50 @@ internal static class SettingsUpgrade
         return Edited(source, edits);
     }
 
-    /// <summary>Where <paramref name="group"/> writes <paramref name="key"/>. An aliased key's node has the place of its anchor,
-    /// the last of its name before the alias, as YAML lets a name be anchored again; so the key is the alias among the group's
-    /// own keys whose anchor that is. YamlDotNet ends a collection node where it starts, so the group's own are told by depth.
-    /// A key written where its node is stands on the line of its name, which its tag or anchor may come a line above. A key
-    /// it cannot place is refused.</summary>
-    private static int WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key, string path)
+    /// <summary>Format 5 gives the 送礼动画 a volume of its own, which the 进场动画 and 欢迎动画 no longer share: gift_animation.volume
+    /// takes entry_animation.volume as format 4 read it, and the Template's comment right above the latter stops saying it covers
+    /// the 送礼动画. A file without a gift_animation group is given one only for a volume other than format 4's default of 80: Load
+    /// appends the Template's, with 80, to a file without it. Format 4 read no gift_animation.volume, so one a file has all the
+    /// same was no one's choice: it takes the entry animation's too, its scalar alone replaced, as UpgradeV3 replaces one.</summary>
+    private static string UpgradeV4(string source, string path)
     {
-        var name = (int)tokens.OfType<Tokens.Scalar>().First(token => Within(token, key)).Start.Index;
-        if (key.Anchor.IsEmpty) return name;
-        var depth = 0;
-        for (var i = tokens.FindIndex(token => token.Start.Index >= group.Start.Index); i < tokens.Count; i++)
-        {
-            if (tokens[i] is Tokens.BlockMappingStart or Tokens.BlockSequenceStart or Tokens.FlowMappingStart or Tokens.FlowSequenceStart) depth++;
-            // (at the group's end with no alias of it: the key is anchored where it is written, in the group)
-            else if (tokens[i] is Tokens.BlockEnd or Tokens.FlowMappingEnd or Tokens.FlowSequenceEnd && --depth == 0)
-                return name >= group.Start.Index && name < tokens[i].End.Index ? name : throw CannotEdit(path, key);
-            else if (depth == 1 && tokens[i] is Tokens.AnchorAlias alias && alias.Value == key.Anchor && IsKeyOf(tokens.GetRange(0, i)))
-                return (int)alias.Start.Index;
-        }
-        throw CannotEdit(path, key);
-
-        // Whether the alias after these tokens stands for a key, past any comment, and its anchor is key's.
-        bool IsKeyOf(List<Tokens.Token> before)
-        {
-            if (before.Last(token => token is not Tokens.Comment) is not Tokens.Key) return false;
-            var anchor = before.Last(token => token is Tokens.Anchor named && named.Value == key.Anchor);
-            return anchor.Start.Index >= key.Start.Index && anchor.Start.Index < key.End.Index;
-        }
+        source = WithoutGiftInVolumeComment(source, path);
+        var root = RootOf(source);
+        // (a value format 4 refused, it read as 80 too)
+        var volume = V4Percent(Settings.ChildOf(Settings.ChildOf(root, "entry_animation"), "volume")) ?? V4Volume;
+        var written = volume.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var gift = Settings.ChildOf(root, "gift_animation");
+        if (gift is not YamlMappingNode group || Settings.ChildOf(group, "volume") is not { } current)
+            return gift is null && volume == V4Volume ? source : WithFirstLine(source, path, "gift_animation", "volume: " + written);
+        if (V4Percent(current) == volume) return source;
+        if (!group.Anchor.IsEmpty) throw CannotEdit(path, group);
+        return Edited(source, [ScalarEdit(Settings.Scan(source), current, written, path)]);
     }
 
-    /// <summary>Marks a file the steps changed as the current format: its format_version, or one above the comments that lead its
-    /// first group, as in Template, so they stay with the group they describe.</summary>
+    /// <summary>A volume as format 4's Definition.Percent read it, frozen here as V0Guards is; null for one it refused.</summary>
+    private static int? V4Percent(YamlNode? volume) => volume is YamlScalarNode { Value: { } text }
+        && int.TryParse(text.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var percent)
+        && percent is >= 0 and <= 100 ? percent : null;
+
+    /// <summary>The Template's comment right above entry_animation.volume, written as format 4 wrote it, says it covers the 进场动画 and
+    /// 欢迎动画 only; a comment the user changed stays, and so does that of a group shared through an anchor, whose text stands
+    /// under another key as well.</summary>
+    private static string WithoutGiftInVolumeComment(string source, string path)
+    {
+        if (Settings.ChildOf(RootOf(source), "entry_animation") is not YamlMappingNode { Anchor.IsEmpty: true } group
+            || group.Children.Keys.FirstOrDefault(key => key is YamlScalarNode { Value: "volume" }) is not { } key) return source;
+        var tokens = Settings.Scan(source);
+        var comment = CommentAbove(tokens, source, LineStart(source, WrittenAt(tokens, group, key, path)), V4VolumeComment);
+        return comment is null ? source : Edited(source, [((int)comment.Start.Index, (int)(comment.End.Index - comment.Start.Index), V5VolumeComment)]);
+    }
+
+    /// <summary>Where <paramref name="group"/> writes <paramref name="key"/> (<see cref="Settings.WrittenAt"/>); a key it cannot
+    /// place is refused.</summary>
+    private static int WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key, string path) =>
+        (int)(Settings.WrittenAt(tokens, group, key) ?? throw CannotEdit(path, key)).Index;
+
+    /// <summary>Marks a file the steps changed, or the program writes to, as the current format: its format_version, or one above
+    /// the comments that lead its first group, as in Template, so they stay with the group they describe.</summary>
     private static string WithVersion(string source, string path)
     {
         var root = RootOf(source);
@@ -275,17 +318,19 @@ internal static class SettingsUpgrade
         tokens.OfType<Tokens.Comment>().FirstOrDefault(token => token.End.Index < from && LineEnd(source, (int)token.End.Index) == from
             && source[LineStart(source, (int)token.Start.Index)..(int)token.End.Index].TrimStart(' ') == text);
 
-    /// <summary>Replaces only <paramref name="node"/>'s scalar token, keeping its tag and the whitespace around it.</summary>
+    /// <summary>Replaces only <paramref name="node"/>'s scalar token, keeping its tag and the whitespace around it. A value left
+    /// empty has none: it is where its colon ends, and <paramref name="value"/> is written there, before any comment on its
+    /// line.</summary>
     private static (int Start, int Length, string Value) ScalarEdit(List<Tokens.Token> tokens, YamlNode node, string value, string path)
     {
         // Alias nodes point at their anchor definition, which may belong to an unrelated setting.
         if (!node.Anchor.IsEmpty) throw CannotEdit(path, node);
-        var scalar = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Within(token, node));
+        var scalar = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Settings.Within(token, node));
+        if (scalar is null && tokens.OfType<Tokens.Value>().Any(colon => colon.End.Index == node.Start.Index))
+            return ((int)node.Start.Index, 0, " " + value);
         if (scalar is null || scalar.Start.Line != scalar.End.Line) throw CannotEdit(path, node);
         return ((int)scalar.Start.Index, (int)(scalar.End.Index - scalar.Start.Index), value);
     }
-
-    private static bool Within(Tokens.Token token, YamlNode node) => token.Start.Index >= node.Start.Index && token.End.Index <= node.End.Index;
 
     private static YamlMappingNode RootOf(string source)
     {

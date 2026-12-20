@@ -16,4 +16,11 @@ internal static class ServerSentEvents
         }
         throw new EndOfStreamException();
     }
+
+    /// <summary>The data of the next event named <paramref name="name"/> ("" for a message without one), past any other.</summary>
+    public static async Task<JsonElement> Event(StreamReader reader, string name)
+    {
+        while (true)
+            if (await Event(reader) is var (next, data) && next == name) return data;
+    }
 }

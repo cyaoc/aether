@@ -12,8 +12,10 @@ internal sealed class Subscribers<T>
     public void Add(ChannelWriter<T> subscriber, T current)
     {
         subscriber.TryWrite(current);
-        subscribers.Add(subscriber);
+        Add(subscriber);
     }
+
+    public void Add(ChannelWriter<T> subscriber) => subscribers.Add(subscriber);
 
     public void Remove(ChannelWriter<T> subscriber) => subscribers.Remove(subscriber);
 

@@ -208,6 +208,15 @@ public abstract class SettingsPage : TemplatedControl
         input.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) Validate(); };
     }
 
+    /// <summary>Radio buttons of one group, each standing for the number its Tag holds; one is always picked, so they need no error
+    /// label.</summary>
+    protected void Bind(IReadOnlyList<RadioButton> choices, TextBlock readOnly, Func<Settings, Setting<int>> select)
+    {
+        Register(setting => Show(choices, readOnly, setting), () => choices.FirstOrDefault(choice => choice.IsChecked == true)?.Tag as string, null, select);
+        foreach (var choice in choices)
+            choice.PropertyChanged += (_, e) => { if (e.Property == ToggleButton.IsCheckedProperty) Validate(); };
+    }
+
     /// <summary>A number the file turns off with 0. Off, the switch says so and the box keeps the setting's default to turn it back
     /// on with; on, the box must hold a positive number.</summary>
     protected void Bind(ToggleSwitch on, NumericUpDown input, TextBlock readOnly, TextBlock? error, Func<Settings, Setting<int>> select)
@@ -269,6 +278,16 @@ public abstract class SettingsPage : TemplatedControl
     {
         input.Value = setting.Value;
         input.IsEnabled = setting.CanEdit;
+        readOnly.IsVisible = !setting.CanEdit;
+    }
+
+    private static void Show(IReadOnlyList<RadioButton> choices, TextBlock readOnly, Setting<int> setting)
+    {
+        foreach (var choice in choices)
+        {
+            choice.IsChecked = choice.Tag as string == setting.Value.ToString(CultureInfo.InvariantCulture);
+            choice.IsEnabled = setting.CanEdit;
+        }
         readOnly.IsVisible = !setting.CanEdit;
     }
 

@@ -109,7 +109,7 @@ public sealed class WelcomeAnimationSettingsTests
         Directory.CreateDirectory(h.DataDirectory);
         File.WriteAllText(Settings.FilePath(h.DataDirectory), readOnly
             ? "entry_animation_viewers: {42: video.mp4}\n"
-            : "gift_animation:\nentry_animation_viewers:\n  42: video.mp4\n");
+            : "gift_animation:\n  volume: 80\nentry_animation_viewers:\n  42: video.mp4\n");
         var vm = h.CreateViewModel();
         var page = new AnimationSettingsPage(h.DataDirectory) { DataContext = vm };
         var window = new Window { Content = page, Width = 976, Height = 720 };
@@ -412,7 +412,7 @@ public sealed class WelcomeAnimationSettingsTests
 
     [Theory]
     [InlineData("entry_animation:\n  enabled: |-\n    true\nweb_service:\n  port: |-\n    17891\nentry_animation_viewers: {42: video.mp4}\n")]
-    [InlineData("entry_animation: {enabled: true}\nweb_service: {port: 17891}\ngift_animation:\nentry_animation_viewers:\n  &viewer 42: video.mp4\nother: *viewer\n")]
+    [InlineData("entry_animation: {enabled: true}\nweb_service: {port: 17891}\ngift_animation:\n  volume: 80\nentry_animation_viewers:\n  &viewer 42: video.mp4\nother: *viewer\n")]
     public Task Noneditable_settings_keep_controls_read_only_and_explain_where_to_edit(string yaml) => HeadlessApp.Session.Dispatch(() =>
     {
         using var harness = new GuiHarness();

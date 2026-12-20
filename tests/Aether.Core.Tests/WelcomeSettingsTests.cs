@@ -140,11 +140,11 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
         Assert.Contains("# 本直播间粉丝团等级达到多少就欢迎，0 表示不按粉丝团等级欢迎\n  fan_club_level: 0", section);
         Assert.Contains("# 荣耀等级达到多少就欢迎，0 表示不按荣耀等级欢迎\n  wealth_level: 0", section);
         Assert.Empty(settings.UnknownKeys);
-        const string before = "auto_update:\r\nweb_service:\r\nentry_animation:\r\ngift_animation:\r\ndesktop_pet:\r\nentry_animation_viewers:\r\n# 保留\r\nlog:\r\nblind_box:\r\nsend:\r\n";
+        const string before = "auto_update:\r\nweb_service:\r\nentry_animation:\r\ngift_animation:\r\n  volume: 80\r\ndesktop_pet:\r\nentry_animation_viewers:\r\n# 保留\r\nlog:\r\nblind_box:\r\nsend:\r\n";
         File.WriteAllText(Settings.FilePath(h.DataDirectory), before);
         Assert.Null(Settings.Load(h.DataDirectory).Error);
         var after = File.ReadAllText(Settings.FilePath(h.DataDirectory));
-        Assert.Equal(before + "\r\n" + section.ReplaceLineEndings("\r\n"), after);
+        Assert.Equal(SettingsTests.Marked.ReplaceLineEndings("\r\n") + before + "\r\n" + section.ReplaceLineEndings("\r\n"), after);
         Settings.Load(h.DataDirectory);
         Assert.Equal(after, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         File.WriteAllText(Settings.FilePath(h.DataDirectory), before + "welcome_danmaku:\n");
@@ -161,7 +161,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
     public void Welcome_conditions_save_on_their_lines_and_preserve_comments_and_other_settings()
     {
         Settings.Load(h.DataDirectory);
-        const string before = "auto_update:\r\nweb_service:\r\nentry_animation:\r\ngift_animation:\r\ndesktop_pet:\r\nentry_animation_viewers:\r\n# 保留\r\nlog:\r\nblind_box:\r\nsend:\r\nwelcome_danmaku:\r\n  uids: [42]  # 老朋友\r\n  fan_club_level: 0 # 老粉\r\n  guard: 1\r\n  wealth_level: 0 # 荣耀\r\nfuture: 保留\r\n";
+        const string before = "auto_update:\r\nweb_service:\r\nentry_animation:\r\ngift_animation:\r\n  volume: 80\r\ndesktop_pet:\r\nentry_animation_viewers:\r\n# 保留\r\nlog:\r\nblind_box:\r\nsend:\r\nwelcome_danmaku:\r\n  uids: [42]  # 老朋友\r\n  fan_club_level: 0 # 老粉\r\n  guard: 1\r\n  wealth_level: 0 # 荣耀\r\nfuture: 保留\r\n";
         File.WriteAllText(Settings.FilePath(h.DataDirectory), before);
         var changes = new Dictionary<string, string>
         {
@@ -169,7 +169,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
             ["welcome_danmaku.fan_club_level"] = "21", ["welcome_danmaku.wealth_level"] = "45"
         };
         Settings.Save(h.DataDirectory, changes);
-        var expected = before.Replace("[42]", "[2147483648, 9223372036854775807]")
+        var expected = SettingsTests.Marked.ReplaceLineEndings("\r\n") + before.Replace("[42]", "[2147483648, 9223372036854775807]")
             .Replace("fan_club_level: 0", "fan_club_level: 21").Replace("wealth_level: 0", "wealth_level: 45");
         Assert.Equal(expected, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         var loaded = Settings.Load(h.DataDirectory);
@@ -196,7 +196,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
         {
             ["welcome_danmaku.uids"] = "[12345, 67890]", ["welcome_danmaku.fan_club_level"] = "21", ["welcome_danmaku.wealth_level"] = "45"
         });
-        Assert.Equal("welcome_danmaku:\n  guard: 2 # 保留\n  uids: [12345, 67890]\n  fan_club_level: 21\n  wealth_level: 45\nfuture: 保留\n",
+        Assert.Equal(SettingsTests.Marked + "welcome_danmaku:\n  guard: 2 # 保留\n  uids: [12345, 67890]\n  fan_club_level: 21\n  wealth_level: 45\nfuture: 保留\n",
             File.ReadAllText(Settings.FilePath(h.DataDirectory)));
     }
 
@@ -248,7 +248,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
     public void A_single_line_uid_list_in_a_flow_group_loads_but_cannot_be_line_edited()
     {
         Settings.Load(h.DataDirectory);
-        const string yaml = "auto_update:\nweb_service:\nentry_animation:\ngift_animation:\ndesktop_pet:\nentry_animation_viewers:\nlog:\nblind_box:\nsend:\nwelcome_danmaku: {uids: [12345]}\n";
+        const string yaml = "auto_update:\nweb_service:\nentry_animation:\ngift_animation:\n  volume: 80\ndesktop_pet:\nentry_animation_viewers:\nlog:\nblind_box:\nsend:\nwelcome_danmaku: {uids: [12345]}\n";
         File.WriteAllText(Settings.FilePath(h.DataDirectory), yaml);
         var loaded = Settings.Load(h.DataDirectory);
         Assert.Null(loaded.Error);
@@ -270,7 +270,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
             ["welcome_danmaku.enabled"] = "true", ["welcome_danmaku.texts"] = Settings.TextListText(["欢迎{大航海}{昵称}"]),
             ["welcome_danmaku.guard"] = "2"
         });
-        var expected = before.Replace("false", "true").Replace("['欢迎{昵称}']", "[\"欢迎{大航海}{昵称}\"]")
+        var expected = SettingsTests.Marked + before.Replace("false", "true").Replace("['欢迎{昵称}']", "[\"欢迎{大航海}{昵称}\"]")
             .Replace("guard: 1", "guard: 2");
         Assert.Equal(expected, File.ReadAllText(Settings.FilePath(h.DataDirectory)));
         var loaded = Settings.Load(h.DataDirectory);
@@ -286,7 +286,7 @@ public sealed class WelcomeSettingsTests : IAsyncDisposable
     public void Old_max_length_is_only_an_unknown_key_and_is_preserved(string value)
     {
         Settings.Load(h.DataDirectory);
-        var yaml = $"auto_update:\nweb_service:\nentry_animation:\ngift_animation:\ndesktop_pet:\nentry_animation_viewers:\nlog:\nblind_box:\nsend:\nwelcome_danmaku:\n  max_length: {value} # 保留\n";
+        var yaml = $"auto_update:\nweb_service:\nentry_animation:\ngift_animation:\n  volume: 80\ndesktop_pet:\nentry_animation_viewers:\nlog:\nblind_box:\nsend:\nwelcome_danmaku:\n  max_length: {value} # 保留\n";
         File.WriteAllText(Settings.FilePath(h.DataDirectory), yaml);
         var settings = Settings.Load(h.DataDirectory, h.Logger);
         Assert.Null(settings.Error);

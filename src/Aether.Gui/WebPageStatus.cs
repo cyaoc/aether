@@ -25,8 +25,10 @@ public sealed record WebPageStatus(WebServiceStatus Service, int Connections, We
 /// <param name="OffEffect">What the streamer cannot do while the service is off.</param>
 public sealed record WebPageTexts(string Name, string IconKey, string Purpose, string Size, string WaitingText, string OffEffect)
 {
-    public static readonly WebPageTexts Video = new("视频页", "Icon.Animation", "欢迎动画、进场动画和送礼动画在这里播放", "1920 × 1080",
+    public static readonly WebPageTexts Video = new("视频页", "Icon.Animation", "欢迎动画和进场动画在这里播放", "1920 × 1080",
         "视频页还没有推流软件连着，先在直播姬里加好再试播", "试播和进场都播不了");
+    public static readonly WebPageTexts GiftAnimation = new("送礼动画页", "Icon.Gift", "送礼动画在这里播放", "横屏 1920 × 1080 · 竖屏 1080 × 1920",
+        "送礼动画页：还没有推流软件连着", "试播和送礼动画都播不了");
     public static readonly WebPageTexts Lottery = new("抽奖页", "Icon.Lottery", "报名、开奖和中奖名单", "横屏 1920 × 1080 · 竖屏 1080 × 1920",
         "抽奖页：还没有推流软件连着", "抽奖页显示不了");
     public static readonly WebPageTexts GiftBoard = new("礼物榜页", "Icon.Trophy", "送礼观众的排行", "480 × 1000，可以等比放大",

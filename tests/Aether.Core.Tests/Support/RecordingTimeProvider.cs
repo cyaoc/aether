@@ -5,7 +5,7 @@ namespace Aether.Core.Tests.Support;
 
 internal sealed class RecordingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
 {
-    private readonly ConcurrentQueue<TimeSpan> timerDelays = new();
+    private readonly ConcurrentQueue<(TimeSpan Delay, DateTimeOffset Due)> timers = new();
     public TimeSpan? HoldCallbacksFor { get; set; }
     private readonly ConcurrentQueue<Action> heldCallbacks = new();
 
@@ -16,13 +16,14 @@ internal sealed class RecordingTimeProvider(DateTimeOffset start) : FakeTimeProv
             if (HoldCallbacksFor == dueTime) heldCallbacks.Enqueue(() => callback(value));
             else callback(value);
         }, state, dueTime, period);
-        timerDelays.Enqueue(dueTime);
+        timers.Enqueue((dueTime, GetUtcNow() + dueTime));
         return timer;
     }
 
-    public void RunHeldCallbacks()
+    /// <summary>Runs the callbacks held so far in the order they came due, only the first <paramref name="count"/> when given.</summary>
+    public void RunHeldCallbacks(int count = int.MaxValue)
     {
-        while (heldCallbacks.TryDequeue(out var callback)) callback();
+        while (count-- > 0 && heldCallbacks.TryDequeue(out var callback)) callback();
     }
 
     // A background loop can report its status before it arms its delay; advancing sooner shifts the timer's deadline.
@@ -31,5 +32,10 @@ internal sealed class RecordingTimeProvider(DateTimeOffset start) : FakeTimeProv
         Eventually.TrueAsync(() => TimerCount(dueTime) >= count);
 
     /// <summary>How many timers of <paramref name="dueTime"/> were created so far.</summary>
-    public int TimerCount(TimeSpan dueTime) => timerDelays.Count(delay => delay == dueTime);
+    public int TimerCount(TimeSpan dueTime) => timers.Count(timer => timer.Delay == dueTime);
+
+    /// <summary>Whether the timer of <paramref name="dueTime"/> created last is due once the clock has moved on by
+    /// <paramref name="step"/>.</summary>
+    public bool DueWithin(TimeSpan dueTime, TimeSpan step) =>
+        timers.LastOrDefault(timer => timer.Delay == dueTime) is var last && last.Delay == dueTime && last.Due <= GetUtcNow() + step;
 }

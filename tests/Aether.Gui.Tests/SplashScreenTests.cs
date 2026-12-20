@@ -320,7 +320,8 @@ public sealed class SplashScreenTests
             check.SetResult();
             await WaitForAsync(() => viewModel.SplashOpacity == 0);
             Assert.True(viewModel.LoginCommand.IsRunning);
-            Assert.True(viewModel.WebService.WebServiceStatus.Running);
+            // The web service starts alongside the fade, which needs no wait once the splash has shown long enough.
+            await WaitForAsync(() => viewModel.WebService.WebServiceStatus.Running);
             await FinishFadeAsync(clock, viewModel);
             await startup.WaitAsync(TimeSpan.FromSeconds(5));
         }

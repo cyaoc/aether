@@ -15,6 +15,8 @@ internal sealed class WatchHarness : IAsyncDisposable
     public const string SyncDanmaku = """{"cmd":"DANMU_MSG","info":[[],"同步",[0,"观众"]]}""";
     public AetherClient Client { get; }
     private readonly List<AetherClient> sharing = [];
+    // The client each watch is on, whose regions a sync waits for.
+    private readonly Dictionary<IAsyncEnumerator<WatchUpdate>, AetherClient> watched = [];
     /// <summary>Whether the room connection runs the 直播画面功能, as the GUI's does.</summary>
     public bool EnableStreamOverlay { get; set; }
 
@@ -46,13 +48,20 @@ internal sealed class WatchHarness : IAsyncDisposable
     }
 
     /// <summary>Watches room 6 on <paramref name="client"/> (this harness's own by default) until <see cref="Stop"/>.</summary>
-    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false) =>
-        WatchUpdates(client ?? Client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+    public IAsyncEnumerator<WatchUpdate> Watch(AetherClient? client = null, bool includeSendQueueUpdates = false, bool includeGiftRounds = false)
+    {
+        client ??= Client;
+        var updates = WatchUpdates(client, includeSendQueueUpdates, includeGiftRounds).GetAsyncEnumerator(Stop.Token);
+        watched.Add(updates, client);
+        return updates;
+    }
 
     // Tests of receiving and sending HTTP keep their existing stream; progress tests opt into the full stream.
     private async IAsyncEnumerable<WatchUpdate> WatchUpdates(AetherClient client, bool includeSendQueueUpdates, bool includeGiftRounds)
     {
-        await foreach (var update in client.WatchAsync(6, EnableStreamOverlay, Stop.Token))
+        // Without the 直播画面功能 through the CLI's own overload, which leaves them off (ADR 0003).
+        var watch = EnableStreamOverlay ? client.WatchAsync(6, enableStreamOverlay: true, Stop.Token) : client.WatchAsync(6, Stop.Token);
+        await foreach (var update in watch)
             if ((includeSendQueueUpdates || update is not SendQueueUpdate)
                 && (includeGiftRounds || update is not GiftRoundEnded)) yield return update;
     }
@@ -68,8 +77,8 @@ internal sealed class WatchHarness : IAsyncDisposable
         return updates;
     }
 
-    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives: every earlier message has been
-    /// handled, and reported nothing.</summary>
+    /// <summary>Pushes room messages, then a danmaku, and returns once that danmaku arrives and its frame is all in: every earlier
+    /// message has been handled, and reported nothing.</summary>
     public async Task PushAndSyncAsync(IAsyncEnumerator<WatchUpdate> updates, params string[] messages) =>
         Assert.Empty(await PushAndCollectAsync(updates, messages));
 
@@ -82,10 +91,39 @@ internal sealed class WatchHarness : IAsyncDisposable
         while (true)
         {
             var update = await NextAsync(updates);
-            if (update is Danmaku { Content: "同步" }) return earlier;
+            if (update is Danmaku { Content: "同步" })
+            {
+                // Reported before its frame's steps run, among them the frame's end, which may end rounds over by then.
+                await watched[updates].IdleAsync();
+                return earlier;
+            }
             earlier.Add(update);
         }
     }
+
+    /// <summary>Pushes <paramref name="frame"/> as one frame which the room connection, behind, stops in where it logs
+    /// <paramref name="heldAt"/>, a message of it or a part of one, until <paramref name="whileHeld"/> is done. It goes on as
+    /// well when that fails, or when the frame does not get there within 5 s: a room connection left stopped never lets the
+    /// test's cleanup end.</summary>
+    public async Task PushHeldAsync(string heldAt, Func<Task> whileHeld, params string[] frame)
+    {
+        var held = Logger.Hold = new(heldAt);
+        try
+        {
+            await Server.PushRoomMessagesAsync(frame);
+            await held.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5), Stop.Token);
+            await whileHeld();
+        }
+        finally { held.Release.SetResult(); }
+    }
+
+    /// <summary>Like <see cref="PushHeldAsync(string, Func{Task}, string[])"/>, the room connection stopped until the clock has
+    /// moved on by <paramref name="late"/>.</summary>
+    public Task PushHeldAsync(string heldAt, TimeSpan late, params string[] frame) => PushHeldAsync(heldAt, () =>
+    {
+        Time.Advance(late);
+        return Task.CompletedTask;
+    }, frame);
 
     /// <summary>Returns the next update within 5 s of <paramref name="whileReading"/>, which runs once the read has started.
     /// A read still pending on the way out stops the watch first, so disposing the enumerator never races it.</summary>
@@ -106,6 +144,34 @@ internal sealed class WatchHarness : IAsyncDisposable
             }
         }
         return updates.Current;
+    }
+
+    /// <summary>The next update of a playback in one of <paramref name="states"/>, past any other.</summary>
+    public static async Task<SourcePlayback> NextPlaybackAsync(IAsyncEnumerator<WebServiceUpdate> updates, params PlaybackState[] states)
+    {
+        do { Assert.True(await updates.MoveNextAsync()); }
+        while (updates.Current is not SourcePlayback playback || !states.Contains(playback.State));
+        return (SourcePlayback)updates.Current;
+    }
+
+    /// <summary>How often the web service writes a heartbeat to each page open, each write given 5 seconds on this clock.</summary>
+    public static readonly TimeSpan Beat = TimeSpan.FromSeconds(15);
+
+    /// <summary>Moves the clock on by <paramref name="duration"/> in steps of at most 20 seconds, each synced with the room, so the
+    /// room connection's heartbeats keep it up. A heartbeat of the web service's that comes due in a step is written before the
+    /// next, which the heartbeat after it waiting shows: no write to a page open is in flight past its 5 seconds as the clock
+    /// moves on. Not for a page that was closed, whose write may hang (<see cref="DesktopPetEvents.BeatUntilAsync"/>).</summary>
+    public async Task AdvanceAsync(IAsyncEnumerator<WatchUpdate> updates, TimeSpan duration)
+    {
+        while (duration > TimeSpan.Zero)
+        {
+            var step = duration > TimeSpan.FromSeconds(20) ? TimeSpan.FromSeconds(20) : duration;
+            var (beats, due) = (Time.TimerCount(Beat), Client.WebService.Status.Running && Time.DueWithin(Beat, step));
+            Time.Advance(step);
+            if (due) await Time.WaitForTimerAsync(Beat, beats + 1);
+            await PushAndSyncAsync(updates);
+            duration -= step;
+        }
     }
 
     /// <summary>Saves <paramref name="changes"/> to the settings file and applies it the way a shell does after a save. The web

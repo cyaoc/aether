@@ -16,9 +16,22 @@ internal sealed class Regions(TimeProvider time, ILogger logger)
     /// <param name="state">Makes the region's state, given the timers it may post its steps with.</param>
     public Region<TState> Create<TState>(Func<StepTimers, TState> state) => new(state, time, pending, logger);
 
-    /// <summary>Waits until every region has run the steps queued so far, and those they queue for each other. It does not wait
-    /// for outside flows, such as a network request.</summary>
+    /// <summary>Waits until every region has run the steps queued so far, and those they queue for each other, among them the
+    /// steps of a frame still being handled. It does not wait for outside flows, such as a network request.</summary>
     public Task IdleAsync() => pending.IdleAsync();
+
+    /// <summary>Counts a frame a room connection handles as a step still to run, from before it is stamped until it ends: its
+    /// steps come one by one, and a moment between them is no idle.</summary>
+    public IDisposable Handling()
+    {
+        pending.Add();
+        return new Handled(pending);
+    }
+
+    private sealed class Handled(PendingSteps pending) : IDisposable
+    {
+        public void Dispose() => pending.Remove();
+    }
 }
 
 /// <summary>ADR 0017: one region's state, run one step at a time in the order the steps came. A step is a synchronous function
@@ -98,11 +111,18 @@ internal sealed class Region<TState>
     /// <summary>One reader's updates (ADR 0017 convention 11): a step writes it the current state and adds it to the list, so it
     /// neither misses a change nor sees one twice; once it stops reading, a posted step takes it off.</summary>
     public IAsyncEnumerable<T> SubscribeAsync<T>(Func<TState, Subscribers<T>> subscribers, Func<TState, T> current,
+        CancellationToken token) => Subscribe(subscribers, (state, subscriber) => subscribers(state).Add(subscriber, current(state)), token);
+
+    /// <summary>One reader's updates from the step that adds it, for updates with no current state to write it first.</summary>
+    public IAsyncEnumerable<T> SubscribeAsync<T>(Func<TState, Subscribers<T>> subscribers, CancellationToken token) =>
+        Subscribe(subscribers, (state, subscriber) => subscribers(state).Add(subscriber), token);
+
+    private IAsyncEnumerable<T> Subscribe<T>(Func<TState, Subscribers<T>> subscribers, Action<TState, ChannelWriter<T>> add,
         CancellationToken token) => Subscribers<T>.ReadAsync(
             subscriber => Run(state =>
             {
                 readers.Add(subscribers(state).Complete);
-                subscribers(state).Add(subscriber, current(state));
+                add(state, subscriber);
             }),
             subscriber => Post(state => subscribers(state).Remove(subscriber)), token);
 
@@ -150,7 +170,15 @@ internal sealed class StepTimers(TimeProvider time, Action<Action> post)
     public TimeProvider Time => time;
 
     /// <summary>Posts <paramref name="step"/> once <paramref name="due"/>; Change arms it again, Dispose stops it.</summary>
-    public ITimer Start(TimeSpan due, Action step) => time.CreateTimer(_ => post(step), null, due, Timeout.InfiniteTimeSpan);
+    public ITimer Start(TimeSpan due, Action step) => Start(due, _ => step());
+
+    /// <summary>As above, the step told the clock as it was posted: however late the region runs it, all that was received by
+    /// then waits ahead of it, and what came since may wait behind.</summary>
+    public ITimer Start(TimeSpan due, Action<long> step) => time.CreateTimer(_ =>
+    {
+        var posted = time.GetTimestamp();
+        post(() => step(posted));
+    }, null, due, Timeout.InfiniteTimeSpan);
 
     /// <summary>Posts <paramref name="step"/> now, as an outside flow brings back what it found.</summary>
     public void Post(Action step) => post(step);

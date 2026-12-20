@@ -339,7 +339,9 @@ public sealed class GiftBoardRecordingTests
         command.ExecuteNonQuery();
 
         await using var updates = await h.WatchConnectedAsync();
-        await h.PushAndSyncAsync(updates);
+        // Not PushAndSyncAsync, which waits for every region, the board's held up among them.
+        await h.Server.PushRoomMessageAsync(WatchHarness.SyncDanmaku);
+        Assert.Equal("同步", Assert.IsType<Danmaku>(await h.NextAsync(updates)).Content);
 
         command.CommandText = "ROLLBACK";
         command.ExecuteNonQuery();

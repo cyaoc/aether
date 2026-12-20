@@ -10,7 +10,10 @@ namespace Aether.Core;
 
 public sealed partial class Settings
 {
-    /// <summary>Reload the file and change only the requested values, then atomically replace it.</summary>
+    private const string NotLineEditable = "不能逐行编辑，请在设置文件里修改。";
+
+    /// <summary>Reload the file and change only the requested values, then atomically replace it. A file of an older format is
+    /// upgraded first, and what is written marks it the current one.</summary>
     /// <param name="snapshot">The settings a form was filled from. A value it already held was not changed by the user,
     /// so it is left alone even if the file has since been edited elsewhere.</param>
     public static void Save(string dataDirectory, IReadOnlyDictionary<string, string> changes, Settings? snapshot = null) =>
@@ -52,7 +55,8 @@ public sealed partial class Settings
         var path = FilePath(dataDirectory);
         foreach (var (name, value) in changes)
             if (Validate(definitions, name, value) is { } reason) throw new SettingsException(path, 1, name, reason);
-        var current = Load(dataDirectory, definitions);
+        // Upgraded first, as Load upgrades it: what is written below marks the file the current format.
+        var current = Read(dataDirectory, definitions, null, upgrade: true);
         if (current.Error is { } error) throw error;
         // A value the file or the snapshot already holds is no change, and keeps its spelling: '7', 007 and 7 are the same.
         var resolved = changes.Select(change =>
@@ -74,6 +78,7 @@ public sealed partial class Settings
         // Later offsets first so earlier ones stay valid; inserts at one offset keep the order they were added in.
         foreach (var (_, edit) in edits.Index().OrderByDescending(edit => edit.Item.Start).ThenByDescending(edit => edit.Index))
             text = text.Remove(edit.Start, edit.Length).Insert(edit.Start, edit.Value);
+        text = SettingsUpgrade.AsCurrent(text, current.formatVersion, path);
         var document = new YamlStream();
         document.Load(new StringReader(text));
         if (ValidateAcross((YamlMappingNode)document.Documents[0].RootNode, path) is { } acrossError) throw acrossError;
@@ -92,8 +97,8 @@ public sealed partial class Settings
                     && definition.Resolve(groupName + "." + key) == name);
                 var node = entry?.Value;
                 if (!definition.CanEdit(current, name))
-                    throw new SettingsException(path, node?.Start.Line ?? groupEntry?.Key?.Start.Line ?? 1, name,
-                        "不能逐行编辑，请在设置文件里修改。");
+                    throw new SettingsException(path, node?.Start.Line
+                        ?? (groupEntry?.Key is { } groupKey ? Written(current.root!, groupKey).Line : 1), name, NotLineEditable);
                 if (value is null)
                 {
                     if (node is null) continue;
@@ -112,7 +117,7 @@ public sealed partial class Settings
             if (missing.Length == 0) return;
             var at = (int)(tokens.OfType<Tokens.DocumentEnd>().FirstOrDefault()?.Start.Index ?? current.source.Length);
             if (group?.Children.LastOrDefault() is { Key: { } lastKey, Value: var lastValue }
-                && lastKey.Start.Line == EndOf(tokens, lastValue).Line)
+                && Written(group, lastKey).Line == EndOf(tokens, lastValue).Line)
             {
                 // Right after the group's last one-line setting, so blank lines and comments before the next group stay with it.
                 var end = (int)EndOf(tokens, lastValue).Index;
@@ -121,10 +126,11 @@ public sealed partial class Settings
                     : end + lineBreak + (current.source.AsSpan(end + lineBreak).StartsWith("\r\n") ? 2 : 1);
             }
             else if (groupEntry?.Key is { } groupKey
-                && current.root!.Children.Keys.FirstOrDefault(key => key.Start.Index > groupKey.Start.Index) is { } next)
+                && current.root!.Children.Keys.SkipWhile(key => !ReferenceEquals(key, groupKey)).Skip(1).FirstOrDefault() is { } next)
             {
                 // Insert before the next top-level key, including its indentation.
-                at = (int)tokens.OfType<Tokens.Key>().Last(key => key.Start.Index <= next.Start.Index).Start.Index;
+                var nextAt = Written(current.root, next).Index;
+                at = (int)tokens.OfType<Tokens.Key>().Last(key => key.Start.Index <= nextAt).Start.Index;
                 while (at > 0 && !LineBreaks.Contains(current.source[at - 1])) at--;
             }
             var prefix = at > 0 && !LineBreaks.Contains(current.source[at - 1]) ? newline : "";
@@ -132,13 +138,17 @@ public sealed partial class Settings
             edits.Add((at, 0, prefix + missing));
         }
 
+        // Where the key is written, not where its node is: an alias has its anchor's place, in another group.
+        Mark Written(YamlMappingNode mapping, YamlNode key) => WrittenAt(tokens, mapping, key)
+            ?? throw new SettingsException(path, key.Start.Line, "YAML", NotLineEditable);
+
         int IndentOf(YamlMappingNode mapping)
         {
             // The block token marks structural indentation even with tags or multiline explicit keys.
-            var firstKey = mapping.Children.First().Key.Start.Index;
+            var firstKey = Written(mapping, mapping.Children.First().Key).Index;
             var block = tokens.OfType<Tokens.BlockMappingStart>().FirstOrDefault(token =>
                 token.Start.Index >= mapping.Start.Index && token.Start.Index <= firstKey)
-                ?? throw new SettingsException(path, mapping.Start.Line, "YAML", "不能逐行编辑，请在设置文件里修改。");
+                ?? throw new SettingsException(path, mapping.Start.Line, "YAML", NotLineEditable);
             return (int)block.Start.Column - 1;
         }
     }
@@ -171,9 +181,42 @@ public sealed partial class Settings
         return node.End;
     }
 
+    internal static bool Within(Tokens.Token token, YamlNode node) => token.Start.Index >= node.Start.Index && token.End.Index <= node.End.Index;
+
+    /// <summary>Where <paramref name="group"/> writes <paramref name="key"/>, for Save and the upgrade alike. An aliased key's node
+    /// has the place of its anchor, the last of its name before the alias, as YAML lets a name be anchored again; so the key is
+    /// the alias among the group's own keys whose anchor that is. YamlDotNet ends a collection node where it starts, so the
+    /// group's own are told by depth. A key written where its node is stands on the line of its name, which its tag or anchor may
+    /// come a line above; an empty key has no name, and is where its node is. Null for a key it cannot place.</summary>
+    internal static Mark? WrittenAt(List<Tokens.Token> tokens, YamlMappingNode group, YamlNode key)
+    {
+        var name = tokens.OfType<Tokens.Scalar>().FirstOrDefault(token => Within(token, key))?.Start ?? key.Start;
+        if (key.Anchor.IsEmpty) return name;
+        var depth = 0;
+        for (var i = tokens.FindIndex(token => token.Start.Index >= group.Start.Index); i < tokens.Count; i++)
+        {
+            if (tokens[i] is Tokens.BlockMappingStart or Tokens.BlockSequenceStart or Tokens.FlowMappingStart or Tokens.FlowSequenceStart) depth++;
+            // (at the group's end with no alias of it: the key is anchored where it is written, in the group)
+            else if (tokens[i] is Tokens.BlockEnd or Tokens.FlowMappingEnd or Tokens.FlowSequenceEnd && --depth == 0)
+                return name.Index >= group.Start.Index && name.Index < tokens[i].End.Index ? name : null;
+            else if (depth == 1 && tokens[i] is Tokens.AnchorAlias alias && alias.Value == key.Anchor && IsKeyOf(tokens.GetRange(0, i)))
+                return alias.Start;
+        }
+        return null;
+
+        // Whether the alias after these tokens stands for a key, past any comment, and its anchor is key's.
+        bool IsKeyOf(List<Tokens.Token> before)
+        {
+            if (before.Last(token => token is not Tokens.Comment) is not Tokens.Key) return false;
+            var anchor = before.Last(token => token is Tokens.Anchor named && named.Value == key.Anchor);
+            return anchor.Start.Index >= key.Start.Index && anchor.Start.Index < key.End.Index;
+        }
+    }
+
     /// <summary>Reads the settings file, first upgrading an older format in place (<see cref="SettingsUpgrade"/>),
     /// then appending the template's section for each group a valid file lacks entirely,
-    /// so file editors see settings added by an upgrade. Failing to append leaves the file and the defaults as they are.</summary>
+    /// so file editors see settings added by an upgrade; appended to a file still of an older format, they mark it the current
+    /// one. Failing to append leaves the file and the defaults as they are.</summary>
     public static Settings Load(string dataDirectory, ILogger? logger = null)
     {
         var settings = Read(dataDirectory, Definitions, logger, upgrade: true);
@@ -199,15 +242,18 @@ public sealed partial class Settings
         }
         try
         {
-            AtomicFile.Write(FilePath(dataDirectory), [.. settings.encoding.GetPreamble(), .. settings.encoding.GetBytes(settings.source + appended)]);
+            var path = FilePath(dataDirectory);
+            AtomicFile.Write(path, [.. settings.encoding.GetPreamble(),
+                .. settings.encoding.GetBytes(SettingsUpgrade.AsCurrent(settings.source + appended, settings.formatVersion, path))]);
             // Refresh node offsets as well as values, so Save can edit the appended defaults in place.
             var refreshed = Load(dataDirectory, Definitions);
             refreshed.UpgradedFromVersion = settings.UpgradedFromVersion;
             return refreshed;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SettingsException)
         {
-            // The defaults already apply, so a read-only file or directory must not stop watching or file logging.
+            // The defaults already apply, so a read-only file or directory, or a format_version no line edit can mark, must not
+            // stop watching or file logging.
             logger?.LogWarning("设置文件缺少的分组未能补写，按默认值运行：{Error}", error.Message);
             return settings;
         }
@@ -320,6 +366,7 @@ public sealed partial class Settings
                 if (version > SettingsUpgrade.CurrentVersion)
                     throw new SettingsException(path, value.Start.Line, "format_version", "文件版本高于当前程序，请使用更新版本的 Aether。");
             }
+            settings.formatVersion = version;
             var original = settings.source;
             if (upgrade && version < SettingsUpgrade.CurrentVersion)
             {

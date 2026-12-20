@@ -10,16 +10,16 @@ internal sealed class VideoQueue(WebService service, ChannelWriter<VideoQueue.Pl
     private TaskCompletionSource<(PlaybackState State, string? Reason)>? reported;
 
     public sealed record Playback(string Id, PlaybackContent Content, string Source, long ReceivedAt,
-        Func<string?>? SkipReason, Action<VideoPlayback>? Updated);
+        CancellationToken RoomStopped, Action<VideoPlayback>? Updated);
 
-    public void Enqueue(string fileName, string source) => Enqueue(new PlaybackContent.Video(fileName), source, timeProvider.GetTimestamp(), null, null);
+    public void Enqueue(string fileName, string source) =>
+        Enqueue(new PlaybackContent.Video(fileName), source, timeProvider.GetTimestamp(), CancellationToken.None, null);
 
-    public void Enqueue(PlaybackContent content, string source, long receivedAt, Func<string?>? skipReason, Action<VideoPlayback>? updated)
+    public void Enqueue(PlaybackContent content, string source, long receivedAt, CancellationToken roomStopped, Action<VideoPlayback>? updated)
     {
         if (content is PlaybackContent.Video video && Settings.ValidateVideoFileName(video.FileName) is { } error) throw new ArgumentException(error, nameof(content));
-        var item = new Playback(Ids.New(), content, source, receivedAt, skipReason, updated);
-        if (!service.Status.Running) Report(item, PlaybackState.Skipped, service.Status.Error ?? "网页服务未运行");
-        else if (service.Status.VideoConnections == 0) Report(item, PlaybackState.Skipped, "没有推流软件连着");
+        var item = new Playback(Ids.New(), content, source, receivedAt, roomStopped, updated);
+        if (PlaybackSource.WhyNotQueued(service.Status, service.Status.VideoConnections) is { } reason) Report(item, PlaybackState.Skipped, reason);
         else { Report(item, PlaybackState.Queued); queue.TryWrite(item); }
     }
 
@@ -27,11 +27,8 @@ internal sealed class VideoQueue(WebService service, ChannelWriter<VideoQueue.Pl
     /// reported.</summary>
     public bool Play(Playback item, bool exists, TaskCompletionSource<(PlaybackState State, string? Reason)> report)
     {
-        // The source's reason first: an entry from an ended room connection reports that, not its queue wait.
-        var reason = item.SkipReason?.Invoke()
-            ?? (timeProvider.GetElapsedTime(item.ReceivedAt) > TimeSpan.FromSeconds(30) ? "排队超过 30 秒"
-            : service.Status.VideoConnections == 0 ? "没有推流软件连着"
-            : !exists ? "视频文件不存在" : null);
+        var reason = PlaybackSource.WhySkipped(item.RoomStopped, timeProvider.GetElapsedTime(item.ReceivedAt), service.Status.VideoConnections)
+            ?? (!exists ? "视频文件不存在" : null);
         if (reason is not null)
         {
             Report(item, PlaybackState.Skipped, reason);
