@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 
 namespace Aether.Gui.Tests;
@@ -30,6 +31,49 @@ public sealed class FlyoutButtonTests
         await Task.Delay(LaterClick, TestContext.Current.CancellationToken);
         GuiHarness.PressAndRelease(button);
         Assert.False(button.Flyout.IsOpen);
+    });
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(12)]
+    [InlineData(25)]
+    public Task Double_click_in_place_leaves_the_flyout_open_when_the_first_click_moves_the_button(double y) => InSmallestWindow((window, _) =>
+    {
+        var button = Show(window, "AddConditionButton");
+        var menu = (MenuFlyout)button.Flyout!;
+        menu.ShowAt(button);
+        GuiHarness.Flush();
+        // 指定观众: its empty UID keeps the focus, and leaving it shows an error that pushes the button down.
+        GuiHarness.MenuItems(menu).First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        GuiHarness.Flush();
+        button.BringIntoView();
+        GuiHarness.Flush();
+        var top = button.TranslatePoint(default, window)!.Value.Y;
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, y), window)!.Value;
+        GuiHarness.PressAndRelease(window, point);
+        Assert.True(menu.IsOpen);
+        Assert.True(button.TranslatePoint(default, window)!.Value.Y > top, "the button did not move");
+        GuiHarness.PressAndRelease(window, point);
+        Assert.True(menu.IsOpen);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("SaveButton")]
+    [InlineData("LoadButton")]
+    [InlineData("PickerButton")]
+    [InlineData("AddConditionButton")]
+    public Task Resizing_the_window_closes_the_flyout(string name) => InSmallestWindow((window, _) =>
+    {
+        (window.Width, window.Height) = (1200, 720);
+        var button = Show(window, name);
+        GuiHarness.PressAndRelease(button);
+        Assert.True(button.Flyout!.IsOpen);
+        (window.Width, window.Height) = (1040, 600);
+        GuiHarness.Flush();
+        Assert.False(button.Flyout.IsOpen);
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -114,12 +158,12 @@ public sealed class FlyoutButtonTests
         {
             var button = Show(window, name);
             button.Flyout!.ShowAt(button);
-            if (name == "PickerButton")
-                await GuiHarness.WaitForAsync(() => button.FindAncestorOfType<OnlineRankPicker>()!.FindControl<ListBox>("RankList")!.ItemCount == 100);
+            var rank = button.FindAncestorOfType<OnlineRankPicker>()?.FindControl<ListBox>("RankList");
+            if (rank is not null) await GuiHarness.WaitForAsync(() => rank.ItemCount == 100);
             GuiHarness.Flush();
             var card = AssertInside(window, ((PopupFlyoutBase)button.Flyout).Popup, name);
-            if (name == "PickerButton") Assert.False(button.FindAncestorOfType<OnlineRankPicker>()!.FindControl<ListBox>("RankList")!.GetVisualAncestors()
-                .OfType<ScrollViewer>().Any(viewer => viewer.Extent.Height > viewer.Viewport.Height), "the online rank scrolls outside its list");
+            if (rank is not null) Assert.False(rank.GetVisualAncestors().OfType<ScrollViewer>()
+                .Any(viewer => viewer.Extent.Height > viewer.Viewport.Height), "the online rank scrolls outside its list");
             Assert.False(card.Intersects(new Rect(button.TranslatePoint(default, window)!.Value, button.Bounds.Size)), name);
             button.Flyout.Hide();
         }

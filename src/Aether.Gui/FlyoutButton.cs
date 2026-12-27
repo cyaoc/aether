@@ -22,6 +22,8 @@ internal static class FlyoutButton
     {
         var flyout = (PopupFlyoutBase)button.Flyout!;
         var opened = 0L;
+        var pressed = default(Rect);
+        var swallowed = false;
         var (below, gap) = (flyout.Placement, flyout.VerticalOffset);
         var above = below == PlacementMode.BottomEdgeAlignedRight ? PlacementMode.TopEdgeAlignedRight : PlacementMode.TopEdgeAlignedLeft;
         flyout.OverlayInputPassThroughElement = group ?? button;
@@ -44,15 +46,53 @@ internal static class FlyoutButton
         flyout.Opened += (_, _) =>
         {
             opened = Stopwatch.GetTimestamp();
+            var window = TopLevel.GetTopLevel(button)!;
+            // A click on the flyout does not pass through the window, though it is drawn there.
+            Control[] clicked = [window, flyout.Popup.Child!];
+            foreach (var target in clicked)
+            {
+                target.AddHandler(InputElement.PointerPressedEvent, Swallow, RoutingStrategies.Tunnel);
+                target.AddHandler(InputElement.PointerReleasedEvent, SwallowRelease, RoutingStrategies.Tunnel);
+            }
+            window.SizeChanged += Close;
+            flyout.Closed += Detach;
+            void Detach(object? sender, EventArgs e)
+            {
+                flyout.Closed -= Detach;
+                foreach (var target in clicked)
+                {
+                    target.RemoveHandler(InputElement.PointerPressedEvent, Swallow);
+                    target.RemoveHandler(InputElement.PointerReleasedEvent, SwallowRelease);
+                }
+                window.SizeChanged -= Close;
+            }
             // A flyout with nothing to focus leaves the focus elsewhere in the window; Esc on the button closes it.
             Dispatcher.UIThread.Post(() =>
             {
                 if (flyout.IsOpen && !flyout.Popup.Child!.IsKeyboardFocusWithin) button.Focus();
             }, DispatcherPriority.Loaded);
         };
-        button.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        button.AddHandler(InputElement.PointerPressedEvent, (_, _) => pressed = Place((Visual)TopLevel.GetTopLevel(button)!), RoutingStrategies.Tunnel);
+
+        Rect Place(Visual window) => new(button.TranslatePoint(default, window) ?? default, button.Bounds.Size);
+
+        // The first click can move the button, by an error shown above it, so the second may land on the flyout where the button was.
+        // A menu item needs only the release to be picked, so that goes too.
+        void Swallow(object? sender, PointerPressedEventArgs e)
         {
-            if (flyout.IsOpen && Stopwatch.GetElapsedTime(opened) < DoubleClick) e.Handled = true;
-        }, RoutingStrategies.Tunnel);
+            var window = (Visual)TopLevel.GetTopLevel(button)!;
+            var point = e.GetPosition(window);
+            swallowed = Stopwatch.GetElapsedTime(opened) < DoubleClick && (pressed.Contains(point) || Place(window).Contains(point));
+            e.Handled |= swallowed;
+        }
+
+        void SwallowRelease(object? sender, PointerReleasedEventArgs e)
+        {
+            e.Handled |= swallowed;
+            swallowed = false;
+        }
+
+        // The side and height were chosen for the window as it was.
+        void Close(object? sender, SizeChangedEventArgs e) => flyout.Hide();
     }
 }

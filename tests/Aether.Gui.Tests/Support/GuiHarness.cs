@@ -245,7 +245,11 @@ internal sealed class GuiHarness : IDisposable
         button.BringIntoView();
         Flush();
         var window = (Window)TopLevel.GetTopLevel(button)!;
-        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, 2), window)!.Value;
+        PressAndRelease(window, button.TranslatePoint(new Point(button.Bounds.Width / 2, 2), window)!.Value);
+    }
+
+    public static void PressAndRelease(Window window, Point point)
+    {
         window.MouseDown(point, MouseButton.Left);
         Flush();
         window.MouseUp(point, MouseButton.Left);
