@@ -17,8 +17,7 @@ internal static class FlyoutButton
     private const double WindowGap = 8;
 
     /// <param name="group">The buttons a click still reaches while the flyout is open; the button alone when left out.</param>
-    /// <param name="fullHeight">The height of a flyout that opens before it has all its content.</param>
-    public static void Attach(Button button, InputElement? group = null, double fullHeight = 0)
+    public static void Attach(Button button, InputElement? group = null)
     {
         var flyout = (PopupFlyoutBase)button.Flyout!;
         var opened = 0L;
@@ -78,7 +77,7 @@ internal static class FlyoutButton
             var card = flyout.Popup.Child!;
             card.MaxHeight = double.PositiveInfinity;
             card.Measure(Size.Infinity);
-            var height = Math.Max(fullHeight, card.DesiredSize.Height - card.Margin.Top - card.Margin.Bottom);
+            var height = card.DesiredSize.Height - card.Margin.Top - card.Margin.Bottom;
             var roomAbove = place.Top - gap - WindowGap;
             var roomBelow = window.ClientSize.Height - place.Bottom - gap - WindowGap;
             var flip = height > roomBelow && roomAbove > roomBelow;

@@ -4,6 +4,7 @@ using Aether.Gui.Tests.Support;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Automation.Peers;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input.Raw;
 using Avalonia.Input;
@@ -197,6 +198,42 @@ public sealed class OnlineRankPickerTests
             button.Flyout.Hide();
             page.FindControl<TextBox>("UidInput")!.Text = "123";
             Assert.Equal("123", vm.Lottery.Uid);
+        }
+        finally { window.Close(); await vm.ShutdownAsync(); }
+        return true;
+    }, TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(100, 720)]
+    [InlineData(2, 720)]
+    [InlineData(0, 720)]
+    [InlineData(-1, 720)]
+    [InlineData(100, 600)]
+    public Task Flyout_keeps_its_place_and_size_when_the_answer_arrives(int viewers, int height) => HeadlessApp.Session.Dispatch(async () =>
+    {
+        using var h = new GuiHarness();
+        var response = new TaskCompletionSource<HttpResponseMessage>();
+        h.OnlineRankResponse = (_, _) => response.Task;
+        var vm = h.CreateViewModel();
+        vm.Apply(new Connected(7734200, 24680));
+        vm.Lottery.Apply(new LotteryUpdate(new(7734200, true, Pool())));
+        var page = new LotteryPanel { DataContext = vm };
+        var window = new Window { Content = page, Width = 976, Height = height };
+        window.Show();
+        try
+        {
+            var picker = page.FindControl<OnlineRankPicker>("OnlinePicker")!;
+            var button = OnlineRankList.Button(picker);
+            button.Flyout!.ShowAt(button);
+            GuiHarness.Flush();
+            Assert.True(picker.FindControl<Grid>("Loading")!.IsVisible);
+            var card = ((PopupFlyoutBase)button.Flyout).Popup.Child!;
+            var before = new Rect(card.TranslatePoint(default, window)!.Value, card.Bounds.Size);
+            response.SetResult(viewers < 0 ? GuiHarness.Json("""{"code":-400,"message":"请求错误"}""")
+                : OnlineRankList.Response(430, OnlineRankList.Top100()[..viewers]));
+            await GuiHarness.WaitForAsync(() => !picker.FindControl<Grid>("Loading")!.IsVisible);
+            GuiHarness.Flush();
+            Assert.Equal(before, new Rect(card.TranslatePoint(default, window)!.Value, card.Bounds.Size));
         }
         finally { window.Close(); await vm.ShutdownAsync(); }
         return true;

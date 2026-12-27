@@ -162,13 +162,13 @@ public sealed partial class VisualReviewTests
                 GuiHarness.Flush();
                 var picker = window.GetVisualDescendants().OfType<OnlineRankPicker>().Single(x => x.IsEffectivelyVisible);
                 var button = picker.FindControl<Button>("PickerButton")!;
-                foreach (var state in new[] { "list", "loading", "error", "empty" })
+                foreach (var state in new[] { "list", "few", "loading", "error", "empty" })
                 {
                     h.OnlineRankResponse = async (_, token) =>
                     {
                         if (state == "loading") return await GuiHarness.NoResponse(token);
                         if (state == "error") return GuiHarness.Json("""{"code":-400,"message":"请求错误"}""");
-                        return OnlineRankList.Response(430, state == "empty" ? [] : OnlineRankList.Top100(first: 1));
+                        return OnlineRankList.Response(430, state == "empty" ? [] : OnlineRankList.Top100(first: 1)[..(state == "few" ? 2 : 100)]);
                     };
                     button.Flyout!.ShowAt(button);
                     if (state != "loading")
