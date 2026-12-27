@@ -96,10 +96,7 @@ public sealed class FlyoutButtonTests
         var save = Show(window, "SaveButton");
         var load = Show(window, "LoadButton");
         var pressed = save.TranslatePoint(new Point(save.Bounds.Width / 2, 2), window)!.Value;
-        window.MouseDown(pressed, mouse);
-        GuiHarness.Flush();
-        window.MouseUp(pressed, mouse);
-        GuiHarness.Flush();
+        GuiHarness.PressAndRelease(window, pressed, mouse);
         Assert.Equal(mouse == MouseButton.Left, save.Flyout!.IsOpen);
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         // Wide enough to bring 载入方案 where 存为方案 was.

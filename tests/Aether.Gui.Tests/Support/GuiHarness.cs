@@ -248,11 +248,11 @@ internal sealed class GuiHarness : IDisposable
         PressAndRelease(window, button.TranslatePoint(new Point(button.Bounds.Width / 2, 2), window)!.Value);
     }
 
-    public static void PressAndRelease(Window window, Point point)
+    public static void PressAndRelease(Window window, Point point, MouseButton mouse = MouseButton.Left)
     {
-        window.MouseDown(point, MouseButton.Left);
+        window.MouseDown(point, mouse);
         Flush();
-        window.MouseUp(point, MouseButton.Left);
+        window.MouseUp(point, mouse);
         Flush();
     }
 
