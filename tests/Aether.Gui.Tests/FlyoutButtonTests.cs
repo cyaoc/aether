@@ -13,14 +13,14 @@ namespace Aether.Gui.Tests;
 /// <summary>Popups are drawn in their own window, and a button's flyout survives a double click (#455).</summary>
 public sealed class FlyoutButtonTests
 {
+    /// <summary>Every button that opens a flyout.</summary>
+    public static TheoryData<string> FlyoutButtons => new("SaveButton", "LoadButton", "PickerButton", "AddConditionButton");
+
     // Longer than the double click a button lets pass.
     private static readonly TimeSpan LaterClick = TimeSpan.FromMilliseconds(600);
 
     [Theory]
-    [InlineData("SaveButton")]
-    [InlineData("LoadButton")]
-    [InlineData("PickerButton")]
-    [InlineData("AddConditionButton")]
+    [MemberData(nameof(FlyoutButtons))]
     public Task Double_click_leaves_the_flyout_open_and_a_later_click_closes_it(string name) => InSmallestWindow(async (window, vm) =>
     {
         var button = Show(window, name);
@@ -60,10 +60,7 @@ public sealed class FlyoutButtonTests
     });
 
     [Theory]
-    [InlineData("SaveButton")]
-    [InlineData("LoadButton")]
-    [InlineData("PickerButton")]
-    [InlineData("AddConditionButton")]
+    [MemberData(nameof(FlyoutButtons))]
     public Task Resizing_the_window_closes_the_flyout(string name) => InSmallestWindow((window, _) =>
     {
         (window.Width, window.Height) = (1200, 720);
@@ -91,11 +88,52 @@ public sealed class FlyoutButtonTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task Opening_by_key_does_not_drop_a_click_where_the_button_was_last_pressed() => InSmallestWindow((window, _) =>
+    {
+        var save = Show(window, "SaveButton");
+        var load = Show(window, "LoadButton");
+        var pressed = save.TranslatePoint(new Point(save.Bounds.Width / 2, 2), window)!.Value;
+        GuiHarness.PressAndRelease(save);
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        // Wide enough to bring 载入方案 where 存为方案 was.
+        window.Width = 1154;
+        GuiHarness.Flush();
+        Assert.True(new Rect(load.TranslatePoint(default, window)!.Value, load.Bounds.Size).Contains(pressed));
+        save.Focus();
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        GuiHarness.Flush();
+        Assert.True(save.Flyout!.IsOpen);
+        GuiHarness.PressAndRelease(window, pressed);
+        Assert.False(save.Flyout.IsOpen);
+        Assert.True(load.Flyout!.IsOpen);
+        return Task.CompletedTask;
+    });
+
     [Theory]
-    [InlineData("SaveButton")]
-    [InlineData("LoadButton")]
-    [InlineData("PickerButton")]
-    [InlineData("AddConditionButton")]
+    [InlineData("[1]")]
+    [InlineData("[1, 2]")]
+    [InlineData("[1, 2, 3]")]
+    public Task Flyout_opens_at_its_full_height_the_first_time(string uids) => InSmallestWindow((window, _) =>
+    {
+        var button = Show(window, "AddConditionButton");
+        var heights = new double[2];
+        for (var i = 0; i < heights.Length; i++)
+        {
+            button.Flyout!.ShowAt(button);
+            GuiHarness.Flush();
+            heights[i] = AssertInside(window, ((PopupFlyoutBase)button.Flyout).Popup, uids).Height;
+            button.Flyout.Hide();
+            GuiHarness.Flush();
+        }
+        Assert.Equal(heights[1], heights[0]);
+        Assert.True(heights[0] > 200, $"{heights[0]}");
+        return Task.CompletedTask;
+    }, uids: uids);
+
+    [Theory]
+    [MemberData(nameof(FlyoutButtons))]
     public Task Escape_closes_the_flyout_at_once(string name) => InSmallestWindow((window, _) =>
     {
         var button = Show(window, name);
@@ -154,7 +192,7 @@ public sealed class FlyoutButtonTests
         Assert.Contains("TestShowInput", seen);
         // The online rank opens only while connected, and the recent rooms only while not.
         Connect(vm);
-        foreach (var name in new[] { "SaveButton", "LoadButton", "PickerButton", "AddConditionButton" })
+        foreach (string name in FlyoutButtons)
         {
             var button = Show(window, name);
             button.Flyout!.ShowAt(button);
@@ -199,7 +237,8 @@ public sealed class FlyoutButtonTests
     }
 
     /// <summary>The main window at its smallest, with more 奖品方案 and online viewers than fit under their buttons.</summary>
-    private static Task InSmallestWindow(Func<MainWindow, MainWindowViewModel, Task> test, bool connected = true, int prizeSets = 20) =>
+    private static Task InSmallestWindow(Func<MainWindow, MainWindowViewModel, Task> test, bool connected = true, int prizeSets = 20,
+        string uids = "") =>
         GuiHarness.OnMainWindow(async (h, vm, window) =>
         {
             await GuiHarness.AccountReadAsync(vm);
@@ -211,6 +250,7 @@ public sealed class FlyoutButtonTests
             await test(window, vm);
         }, 1040, 600, h =>
         {
+            if (uids != "") h.SaveSettings(("welcome_danmaku.uids", uids));
             h.SaveRecentRooms("7734200", "24680");
             h.OnlineRankResponse = OnlineRankList.Answer(430, OnlineRankList.Top100());
         });

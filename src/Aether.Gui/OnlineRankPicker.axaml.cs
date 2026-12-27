@@ -39,7 +39,7 @@ public partial class OnlineRankPicker : UserControl
         InitializeComponent();
         FlyoutButton.Attach(PickerButton, fullHeight: ListHeight + AroundList);
         // Only the list scrolls, so its heading and footer stay in view.
-        PickerFlyout.Opening += (_, _) => RankList.MaxHeight = Math.Clamp(PickerFlyout.Popup.Child!.MaxHeight - AroundList, 0, ListHeight);
+        PickerFlyout.Opened += (_, _) => RankList.MaxHeight = Math.Clamp(PickerFlyout.Popup.Child!.MaxHeight - AroundList, 0, ListHeight);
         PickerFlyout.Opened += async (_, _) =>
         {
             if (!PickerButton.IsEnabled) { PickerFlyout.Hide(); return; }

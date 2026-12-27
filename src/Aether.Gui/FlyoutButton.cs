@@ -30,23 +30,11 @@ internal static class FlyoutButton
         // Avalonia's own fitting slides a tall popup over the button, where the second click would land in it, and neither shrinks
         // one drawn in the window nor turns the gap when it flips.
         flyout.PlacementConstraintAdjustment = PopupPositionerConstraintAdjustment.FlipX | PopupPositionerConstraintAdjustment.SlideX;
-        flyout.Opening += (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(button) is not { } window || button.TranslatePoint(default, window) is not { } top) return;
-            var card = flyout.Popup.Child!;
-            card.MaxHeight = double.PositiveInfinity;
-            card.Measure(Size.Infinity);
-            var height = Math.Max(fullHeight, card.DesiredSize.Height - card.Margin.Top - card.Margin.Bottom);
-            var roomAbove = top.Y - gap - WindowGap;
-            var roomBelow = window.ClientSize.Height - top.Y - button.Bounds.Height - gap - WindowGap;
-            var flip = height > roomBelow && roomAbove > roomBelow;
-            (flyout.Placement, flyout.VerticalOffset) = flip ? (above, -gap) : (below, gap);
-            card.MaxHeight = Math.Max(0, flip ? roomAbove : roomBelow);
-        };
         flyout.Opened += (_, _) =>
         {
             opened = Stopwatch.GetTimestamp();
             var window = TopLevel.GetTopLevel(button)!;
+            Fit(window);
             // A click on the flyout does not pass through the window, though it is drawn there.
             Control[] clicked = [window, flyout.Popup.Child!];
             foreach (var target in clicked)
@@ -59,6 +47,8 @@ internal static class FlyoutButton
             void Detach(object? sender, EventArgs e)
             {
                 flyout.Closed -= Detach;
+                // Opened by a key next time, the flyout has no press of its own to compare with.
+                pressed = default;
                 foreach (var target in clicked)
                 {
                     target.RemoveHandler(InputElement.PointerPressedEvent, Swallow);
@@ -75,6 +65,21 @@ internal static class FlyoutButton
         button.AddHandler(InputElement.PointerPressedEvent, (_, _) => pressed = Place((Visual)TopLevel.GetTopLevel(button)!), RoutingStrategies.Tunnel);
 
         Rect Place(Visual window) => new(button.TranslatePoint(default, window) ?? default, button.Bounds.Size);
+
+        // Once open, not before: the first time, the card has no styles or items to measure until it is in the window.
+        void Fit(TopLevel window)
+        {
+            var place = Place(window);
+            var card = flyout.Popup.Child!;
+            card.MaxHeight = double.PositiveInfinity;
+            card.Measure(Size.Infinity);
+            var height = Math.Max(fullHeight, card.DesiredSize.Height - card.Margin.Top - card.Margin.Bottom);
+            var roomAbove = place.Top - gap - WindowGap;
+            var roomBelow = window.ClientSize.Height - place.Bottom - gap - WindowGap;
+            var flip = height > roomBelow && roomAbove > roomBelow;
+            (flyout.Popup.Placement, flyout.Popup.VerticalOffset) = flip ? (above, -gap) : (below, gap);
+            card.MaxHeight = Math.Max(0, flip ? roomAbove : roomBelow);
+        }
 
         // The first click can move the button, by an error shown above it, so the second may land on the flyout where the button was.
         // A menu item needs only the release to be picked, so that goes too.
