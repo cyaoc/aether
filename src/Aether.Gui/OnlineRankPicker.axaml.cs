@@ -34,6 +34,7 @@ public partial class OnlineRankPicker : UserControl
     public OnlineRankPicker()
     {
         InitializeComponent();
+        FlyoutButton.KeepOpenOnDoubleClick(PickerButton);
         PickerFlyout.Opened += async (_, _) =>
         {
             if (!PickerButton.IsEnabled) { PickerFlyout.Hide(); return; }

@@ -27,7 +27,11 @@ internal static class Program
                 new FontFallback { FontFamily = new FontFamily("PingFang SC") },
                 new FontFallback { FontFamily = new FontFamily("Microsoft YaHei UI") }
             ]
-        }).LogToTrace();
+        })
+        // Drawn in their own window: a native popup is a new window each time, which Windows can be slow to show (#455).
+        .With(new Win32PlatformOptions { OverlayPopups = true })
+        .With(new AvaloniaNativePlatformOptions { OverlayPopups = true })
+        .LogToTrace();
 
     /// <summary>Without the desktop lifetime App starts nothing, neither the log nor the settings; only the prompt runs, until it closes.</summary>
     private static int ShowAlreadyRunning()

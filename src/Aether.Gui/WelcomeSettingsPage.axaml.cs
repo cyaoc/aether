@@ -10,6 +10,7 @@ public partial class WelcomeSettingsPage : SettingsPage
     public WelcomeSettingsPage(string dataDirectory) : base(dataDirectory)
     {
         InitializeComponent();
+        FlyoutButton.KeepOpenOnDoubleClick(AddConditionButton);
         Title = "进场欢迎";
         Bind(WelcomeInput, WelcomeReadOnly, WelcomeError, s => s.WelcomeEnabled);
         WelcomeTextRows.ItemsSource = WelcomeTexts;
