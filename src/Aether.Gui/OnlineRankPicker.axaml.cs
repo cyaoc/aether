@@ -28,13 +28,18 @@ public partial class OnlineRankPicker : UserControl
     public event EventHandler<OnlineRankViewer>? Selected;
     /// <summary>Focus on the button or in the open list is still filling in the UID, so the row does not count it as leaving.</summary>
     internal bool HoldsFocus => PickerFlyout.IsOpen || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == PickerButton;
+    private const double ListHeight = 256;
+    // The heading, the footer and the card's own padding.
+    private const double AroundList = 80;
     private readonly LatestRun read = new();
     private Flyout PickerFlyout => (Flyout)PickerButton.Flyout!;
 
     public OnlineRankPicker()
     {
         InitializeComponent();
-        FlyoutButton.KeepOpenOnDoubleClick(PickerButton);
+        FlyoutButton.Attach(PickerButton, fullHeight: ListHeight + AroundList);
+        // Only the list scrolls, so its heading and footer stay in view.
+        PickerFlyout.Opening += (_, _) => RankList.MaxHeight = Math.Clamp(PickerFlyout.Popup.Child!.MaxHeight - AroundList, 0, ListHeight);
         PickerFlyout.Opened += async (_, _) =>
         {
             if (!PickerButton.IsEnabled) { PickerFlyout.Hide(); return; }

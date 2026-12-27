@@ -20,53 +20,65 @@ public sealed class FlyoutButtonTests
     [InlineData("LoadButton")]
     [InlineData("PickerButton")]
     [InlineData("AddConditionButton")]
-    public Task Double_click_leaves_the_flyout_open_and_a_later_click_closes_it(string name) => InMainWindow(async (window, _) =>
+    public Task Double_click_leaves_the_flyout_open_and_a_later_click_closes_it(string name) => InSmallestWindow(async (window, vm) =>
     {
         var button = Show(window, name);
-        Click(window, button);
-        Click(window, button);
+        GuiHarness.PressAndRelease(button);
+        GuiHarness.PressAndRelease(button);
         Assert.True(button.Flyout!.IsOpen);
+        Assert.Equal("草稿", Assert.Single(vm.Lottery.Prizes).Name);
         await Task.Delay(LaterClick, TestContext.Current.CancellationToken);
-        Click(window, button);
+        GuiHarness.PressAndRelease(button);
         Assert.False(button.Flyout.IsOpen);
     });
 
     [Fact]
-    public Task Prize_set_buttons_switch_to_each_other_in_one_click() => InMainWindow((window, _) =>
+    public Task Prize_set_buttons_switch_to_each_other_in_one_click() => InSmallestWindow((window, _) =>
     {
         var save = Show(window, "SaveButton");
         var load = Show(window, "LoadButton");
-        Click(window, load);
-        Click(window, save);
+        GuiHarness.PressAndRelease(load);
+        GuiHarness.PressAndRelease(save);
         Assert.False(load.Flyout!.IsOpen);
         Assert.True(save.Flyout!.IsOpen);
-        Click(window, load);
+        GuiHarness.PressAndRelease(load);
         Assert.True(load.Flyout.IsOpen);
         Assert.False(save.Flyout.IsOpen);
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData("SaveButton")]
+    [InlineData("LoadButton")]
+    [InlineData("PickerButton")]
+    [InlineData("AddConditionButton")]
+    public Task Escape_closes_the_flyout_at_once(string name) => InSmallestWindow((window, _) =>
+    {
+        var button = Show(window, name);
+        GuiHarness.PressAndRelease(button);
+        Assert.True(button.Flyout!.IsOpen);
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        GuiHarness.Flush();
+        Assert.False(button.Flyout.IsOpen);
+        return Task.CompletedTask;
+    }, prizeSets: 0);
+
     [Fact]
-    public Task Click_outside_only_closes_the_flyout_and_escape_closes_it_at_once() => InMainWindow((window, _) =>
+    public Task Click_outside_only_closes_the_flyout() => InSmallestWindow((window, _) =>
     {
         var save = Show(window, "SaveButton");
         var add = Show(window, "AddButton");
         var clicks = 0;
         add.Click += (_, _) => clicks++;
-        Click(window, save);
-        Click(window, add);
+        GuiHarness.PressAndRelease(save);
+        GuiHarness.PressAndRelease(add);
         Assert.False(save.Flyout!.IsOpen);
         Assert.Equal(0, clicks);
-        Click(window, save);
-        Assert.True(save.Flyout.IsOpen);
-        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        GuiHarness.Flush();
-        Assert.False(save.Flyout.IsOpen);
         return Task.CompletedTask;
     });
 
     [Fact]
-    public Task Every_popup_fits_in_the_smallest_window() => InMainWindow((window, vm) =>
+    public Task Every_popup_fits_in_the_smallest_window() => InSmallestWindow(async (window, vm) =>
     {
         var seen = new HashSet<string>();
         for (var page = 0; page < window.Navigation.ItemCount; page++)
@@ -102,14 +114,18 @@ public sealed class FlyoutButtonTests
         {
             var button = Show(window, name);
             button.Flyout!.ShowAt(button);
+            if (name == "PickerButton")
+                await GuiHarness.WaitForAsync(() => button.FindAncestorOfType<OnlineRankPicker>()!.FindControl<ListBox>("RankList")!.ItemCount == 100);
             GuiHarness.Flush();
-            AssertInside(window, ((PopupFlyoutBase)button.Flyout).Popup, name);
+            var card = AssertInside(window, ((PopupFlyoutBase)button.Flyout).Popup, name);
+            if (name == "PickerButton") Assert.False(button.FindAncestorOfType<OnlineRankPicker>()!.FindControl<ListBox>("RankList")!.GetVisualAncestors()
+                .OfType<ScrollViewer>().Any(viewer => viewer.Extent.Height > viewer.Viewport.Height), "the online rank scrolls outside its list");
+            Assert.False(card.Intersects(new Rect(button.TranslatePoint(default, window)!.Value, button.Bounds.Size)), name);
             button.Flyout.Hide();
         }
-        return Task.CompletedTask;
     }, connected: false);
 
-    private static void AssertInside(Window window, Popup popup, string name)
+    private static Rect AssertInside(Window window, Popup popup, string name)
     {
         // The card without the margin its shadow is drawn in.
         var card = popup.Child!;
@@ -117,6 +133,7 @@ public sealed class FlyoutButtonTests
         var corner = card.TranslatePoint(default, window)!.Value;
         var bounds = new Rect(corner, card.Bounds.Size);
         Assert.True(bounds is { Width: > 0, Height: > 0 } && new Rect(window.ClientSize).Contains(bounds), $"{name}: {bounds} in {window.ClientSize}");
+        return bounds;
     }
 
     private static Button Show(MainWindow window, string name)
@@ -130,14 +147,6 @@ public sealed class FlyoutButtonTests
         return button;
     }
 
-    private static void Click(Window window, Control control)
-    {
-        var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        GuiHarness.Flush();
-    }
-
     private static void Connect(MainWindowViewModel vm)
     {
         vm.Apply(new Connected(7734200, 24680));
@@ -145,25 +154,20 @@ public sealed class FlyoutButtonTests
         GuiHarness.Flush();
     }
 
-    private static Task InMainWindow(Func<MainWindow, MainWindowViewModel, Task> test, bool connected = true) => HeadlessApp.Session.Dispatch(async () =>
-    {
-        using var h = new GuiHarness();
-        await h.SaveCredentialAsync();
-        h.NavResponse = _ => Task.FromResult(GuiHarness.AccountResponse());
-        h.OnlineRankResponse = (_, token) => GuiHarness.NoResponse(token);
-        h.SaveSettings();
-        h.SaveRecentRooms("7734200", "24680");
-        var vm = h.CreateViewModel();
-        var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = 1040, Height = 600 };
-        window.Show();
-        try
+    /// <summary>The main window at its smallest, with more 奖品方案 and online viewers than fit under their buttons.</summary>
+    private static Task InSmallestWindow(Func<MainWindow, MainWindowViewModel, Task> test, bool connected = true, int prizeSets = 20) =>
+        GuiHarness.OnMainWindow(async (h, vm, window) =>
         {
             await GuiHarness.AccountReadAsync(vm);
+            vm.Lottery.Prizes[0].Name = "限定抱枕";
+            for (var i = 0; i < prizeSets; i++) Assert.True(await vm.Lottery.SavePrizeSetAsync(LotteryMode.Pool, $"方案 {i}"));
+            vm.Lottery.Prizes[0].Name = "草稿";
             await h.IdleAsync();
             if (connected) Connect(vm);
             await test(window, vm);
-        }
-        finally { window.Close(); await vm.ShutdownAsync(); }
-        return true;
-    }, TestContext.Current.CancellationToken);
+        }, 1040, 600, h =>
+        {
+            h.SaveRecentRooms("7734200", "24680");
+            h.OnlineRankResponse = OnlineRankList.Answer(430, OnlineRankList.Top100());
+        });
 }

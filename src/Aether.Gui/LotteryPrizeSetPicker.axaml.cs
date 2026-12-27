@@ -11,8 +11,8 @@ public partial class LotteryPrizeSetPicker : UserControl
     public LotteryPrizeSetPicker()
     {
         InitializeComponent();
-        FlyoutButton.KeepOpenOnDoubleClick(LoadButton, Buttons);
-        FlyoutButton.KeepOpenOnDoubleClick(SaveButton, Buttons);
+        FlyoutButton.Attach(LoadButton, Buttons);
+        FlyoutButton.Attach(SaveButton, Buttons);
         LoadFlyout.Opening += (_, _) => { SaveFlyout.Hide(); LoadFlyout.HorizontalOffset = SaveButton.Bounds.Width + 6; };
         SaveFlyout.Opening += (_, _) => LoadFlyout.Hide();
         LoadFlyout.Opened += (_, _) => LoadButton.Classes.Add("open");

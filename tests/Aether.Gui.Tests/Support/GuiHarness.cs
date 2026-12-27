@@ -6,6 +6,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -238,6 +239,19 @@ internal sealed class GuiHarness : IDisposable
         Flush();
     }
 
+    /// <summary>A mouse click near the button's top edge, letting layout run between press and release as it does on screen.</summary>
+    public static void PressAndRelease(Button button)
+    {
+        button.BringIntoView();
+        Flush();
+        var window = (Window)TopLevel.GetTopLevel(button)!;
+        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        Flush();
+        window.MouseUp(point, MouseButton.Left);
+        Flush();
+    }
+
     /// <summary>Clicks a settings page's 保存 and waits until the save is done.</summary>
     public static async Task SaveAsync(SettingsPage page)
     {
@@ -272,13 +286,15 @@ internal sealed class GuiHarness : IDisposable
     }
 
     /// <summary>The main window over a data directory whose web service has a port of its own.</summary>
-    public static Task OnMainWindow(Func<GuiHarness, MainWindowViewModel, MainWindow, Task> check) => HeadlessApp.Session.Dispatch(async () =>
+    public static Task OnMainWindow(Func<GuiHarness, MainWindowViewModel, MainWindow, Task> check, double width = 1200, double height = 720,
+        Action<GuiHarness>? prepare = null) => HeadlessApp.Session.Dispatch(async () =>
     {
         using var h = new GuiHarness();
         await h.SaveCredentialAsync();
         h.SaveSettings();
+        prepare?.Invoke(h);
         var vm = h.CreateViewModel();
-        var window = new MainWindow(h.DataDirectory) { DataContext = vm };
+        var window = new MainWindow(h.DataDirectory) { DataContext = vm, Width = width, Height = height };
         window.Show();
         try { await check(h, vm, window); }
         finally { await vm.ShutdownAsync(); window.Close(); Flush(); }

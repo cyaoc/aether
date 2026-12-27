@@ -30,7 +30,7 @@
             <TextBlock x:Name="MessageText" FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="MessageHint" Classes="caption muted singleLine" />
           </StackPanel>
-          <ListBox x:Name="RankList" Classes="onlineRank" Focusable="True" MaxHeight="256" Padding="0" Background="Transparent" BorderThickness="0" IsVisible="False">
+          <ListBox x:Name="RankList" Classes="onlineRank" Focusable="True" Padding="0" Background="Transparent" BorderThickness="0" IsVisible="False">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:OnlineRankRow">
                 <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8">

@@ -227,6 +227,17 @@ public sealed partial class VisualReviewTests
                 GuiHarness.Flush();
                 Save(TopLevel.GetTopLevel(picker.FindControl<TextBox>("NameInput")!)!, $"{prefix}-prize-set-save-{(dark ? "dark" : "light")}");
                 save.Flyout.Hide();
+                // More sets than fit under the button in the smallest window: the menu scrolls inside.
+                (window.Width, window.Height) = (1040, 600);
+                for (var i = 1; i < 20; i++) await vm.Lottery.SavePrizeSetAsync(mode, $"方案 {i}");
+                await h.IdleAsync();
+                menu.ShowAt(load);
+                GuiHarness.Flush();
+                Save(window, $"{prefix}-prize-sets-many-1040x600-{(dark ? "dark" : "light")}");
+                save.Flyout.ShowAt(save);
+                GuiHarness.Flush();
+                Save(window, $"{prefix}-prize-set-save-1040x600-{(dark ? "dark" : "light")}");
+                save.Flyout.Hide();
             }
             finally { await vm.ShutdownAsync(); window.Close(); GuiHarness.Flush(); }
             return true;
@@ -812,6 +823,13 @@ public sealed partial class VisualReviewTests
                 var suffix = dark ? "dark" : "light";
                 Save(window, $"online-rank-animation-{suffix}");
                 Save(TopLevel.GetTopLevel(picker.FindControl<ListBox>("RankList")!)!, $"online-rank-animation-popup-{suffix}");
+                button.Flyout.Hide();
+                (window.Width, window.Height) = (1040, 600);
+                GuiHarness.Flush();
+                button.Flyout.ShowAt(button);
+                await GuiHarness.WaitForAsync(() => picker.FindControl<ListBox>("RankList")!.ItemCount == 100);
+                GuiHarness.Flush();
+                Save(window, $"online-rank-animation-1040x600-{suffix}");
                 button.Flyout.Hide();
             }
             finally { window.Close(); await vm.ShutdownAsync(); GuiHarness.Flush(); }
