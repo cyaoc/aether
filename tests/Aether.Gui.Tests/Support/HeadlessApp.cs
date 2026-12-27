@@ -15,6 +15,7 @@ internal static class HeadlessApp
         Environment.GetEnvironmentVariable("AETHER_SCREENSHOT_DIR") is { Length: > 0 } directory ? directory : null;
 
     // Only screenshots need Skia; the other tests keep headless drawing so they don't depend on the machine's fonts.
+    // OverlayPopups as Program sets it for the desktop, whatever the headless default.
     public static AppBuilder BuildAvaloniaApp() =>
-        Program.BuildAvaloniaApp().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = ScreenshotDirectory is null });
+        Program.BuildAvaloniaApp().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = ScreenshotDirectory is null, OverlayPopups = true });
 }

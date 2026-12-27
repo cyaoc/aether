@@ -188,7 +188,7 @@ public sealed class SettingsPageTests
             WelcomeTextList.Input(page, 3).Focus();
             GuiHarness.Flush();
             Assert.True(WelcomeTextList.Input(page, 3).IsFocused);
-            PressAndRelease(page, fold);
+            GuiHarness.PressAndRelease(fold);
             Assert.False(WelcomeTextList.Rows(page)[3].IsShown);
             page.FindControl<Button>("InsertNicknameButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             GuiHarness.Flush();
@@ -265,29 +265,16 @@ public sealed class SettingsPageTests
             var addText = page.FindControl<Button>("AddWelcomeTextButton")!;
             addText.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             GuiHarness.Flush();
-            PressAndRelease(page, addText);
+            GuiHarness.PressAndRelease(addText);
             Assert.True(WelcomeTextList.Error(page, 1).IsVisible);
             Assert.Equal(3, WelcomeTextList.Rows(page).Length);
 
             var uid = Add(page, WelcomeCondition.Uid);
             Assert.True(GuiHarness.FindRowControl<TextBox>(page, uid, "UidInput")!.IsFocused);
-            PressAndRelease(page, page.FindControl<Button>("AddConditionButton")!);
+            GuiHarness.PressAndRelease(page.FindControl<Button>("AddConditionButton")!);
             Assert.True(GuiHarness.FindRowControl<TextBlock>(page, uid, "ErrorMessage")!.IsVisible);
             Assert.True(Menu(page).IsOpen);
         });
-
-    /// <summary>A mouse click near the button's top edge, letting layout run between press and release as it does on screen.</summary>
-    private static void PressAndRelease(SettingsPage page, Button button)
-    {
-        button.BringIntoView();
-        GuiHarness.Flush();
-        var window = (Window)TopLevel.GetTopLevel(page)!;
-        var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, 2), window)!.Value;
-        window.MouseDown(point, MouseButton.Left);
-        GuiHarness.Flush();
-        window.MouseUp(point, MouseButton.Left);
-        GuiHarness.Flush();
-    }
 
     [Theory]
     [InlineData("", "填上欢迎语，或删掉这条")]
