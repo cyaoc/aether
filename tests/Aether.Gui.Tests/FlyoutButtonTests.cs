@@ -88,13 +88,19 @@ public sealed class FlyoutButtonTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task Opening_by_key_does_not_drop_a_click_where_the_button_was_last_pressed() => InSmallestWindow((window, _) =>
+    [Theory]
+    [InlineData(MouseButton.Left)]
+    [InlineData(MouseButton.Right)]
+    public Task Opening_by_key_does_not_drop_a_click_where_the_button_was_last_pressed(MouseButton mouse) => InSmallestWindow((window, _) =>
     {
         var save = Show(window, "SaveButton");
         var load = Show(window, "LoadButton");
         var pressed = save.TranslatePoint(new Point(save.Bounds.Width / 2, 2), window)!.Value;
-        GuiHarness.PressAndRelease(save);
+        window.MouseDown(pressed, mouse);
+        GuiHarness.Flush();
+        window.MouseUp(pressed, mouse);
+        GuiHarness.Flush();
+        Assert.Equal(mouse == MouseButton.Left, save.Flyout!.IsOpen);
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         // Wide enough to bring 载入方案 where 存为方案 was.
         window.Width = 1154;
@@ -104,7 +110,7 @@ public sealed class FlyoutButtonTests
         window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
         GuiHarness.Flush();
-        Assert.True(save.Flyout!.IsOpen);
+        Assert.True(save.Flyout.IsOpen);
         GuiHarness.PressAndRelease(window, pressed);
         Assert.False(save.Flyout.IsOpen);
         Assert.True(load.Flyout!.IsOpen);

@@ -63,6 +63,11 @@ internal static class FlyoutButton
             }, DispatcherPriority.Loaded);
         };
         button.AddHandler(InputElement.PointerPressedEvent, (_, _) => pressed = Place((Visual)TopLevel.GetTopLevel(button)!), RoutingStrategies.Tunnel);
+        // A press that opened nothing, by the right button or let go elsewhere, is not the first click of a double click.
+        button.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+        {
+            if (!flyout.IsOpen) pressed = default;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
 
         Rect Place(Visual window) => new(button.TranslatePoint(default, window) ?? default, button.Bounds.Size);
 
